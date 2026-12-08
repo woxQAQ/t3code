@@ -37,6 +37,7 @@ let
 
   rootPath = ../.;
   excludedTopLevel = [
+    "FORK.md"
     "nix"
     "flake.nix"
     "flake.lock"
