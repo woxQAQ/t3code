@@ -69,13 +69,27 @@ export const PierreEntryIcon = memo(function PierreEntryIcon(props: {
   theme: "light" | "dark";
   className?: string;
 }) {
-  const icon = resolvePierreIconForEntry(props.pathValue, props.kind, props.mimeType);
+  const icon = resolvePierreIconForEntry(props.pathValue, props.kind, props.mimeType, props.theme);
 
   if (!icon) {
     return props.kind === "directory" ? (
       <FolderIcon className={cn("size-4 text-icon-muted", props.className)} />
     ) : (
       <FileIcon className={cn("size-4 text-icon-muted", props.className)} />
+    );
+  }
+
+  if (icon.src) {
+    return (
+      <img
+        src={icon.src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        data-pierre-icon={icon.name}
+        data-icon-token={icon.token}
+        className={cn("size-4 shrink-0 select-none", props.className)}
+      />
     );
   }
 

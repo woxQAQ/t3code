@@ -55,7 +55,7 @@ export function DiffFileTree({
   const gt = useGT();
   const { resolvedTheme } = useTheme();
   const paths = entries.map((entry) => entry.path);
-  const presented = diffFileTreeModel(paths);
+  const presented = diffFileTreeModel(paths, resolvedTheme);
   const modelPaths = presented.paths;
   const icons = presented.icons;
   const directoryPaths = collectDirectoryPaths(modelPaths);
