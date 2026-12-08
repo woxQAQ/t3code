@@ -7,8 +7,8 @@ import { Button } from "~/components/ui/button";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
-  resolveSelectionActionPosition,
-  type SelectionActionPoint,
+  resolveSelectionToolbarMaxWidth,
+  resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
 
 import { formatFileCommentRange } from "./fileCommentAnnotations";
@@ -115,7 +115,10 @@ export function CodeSelectionCommentToolbar({
   const messages = useMessages();
   const [floating, setFloating] = useState<{
     readonly lines: CodeLineSelection;
-    readonly position: SelectionActionPoint;
+    readonly placement: Pick<
+      Parameters<typeof resolveSelectionToolbarPosition>[0],
+      "bounds" | "selection" | "anchorLeft"
+    >;
   } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -126,9 +129,16 @@ export function CodeSelectionCommentToolbar({
   useLayoutEffect(() => {
     const button = buttonRef.current;
     if (!button || !floating) return;
-    const rect = button.getBoundingClientRect();
-    button.style.left = `${Math.max(8, Math.min(floating.position.x, window.innerWidth - rect.width - 8))}px`;
-    button.style.top = `${Math.max(8, Math.min(floating.position.y, window.innerHeight - rect.height - 8))}px`;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    button.style.left = "0px";
+    button.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: floating.placement.bounds, viewport })}px`;
+    const position = resolveSelectionToolbarPosition({
+      ...floating.placement,
+      size: { width: button.offsetWidth, height: button.offsetHeight },
+      viewport,
+    });
+    button.style.left = `${position.x}px`;
+    button.style.top = `${position.y}px`;
   }, [floating]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes code text selections inside the file surface
@@ -139,7 +149,7 @@ export function CodeSelectionCommentToolbar({
       return;
     }
     const clear = () => setFloating(null);
-    const update = (pointer: SelectionActionPoint | null) => {
+    const update = () => {
       const explicit = getSelectionRef.current();
       const shadowResolved = resolveShadowDomCodeSelection(surface);
       const lines = explicit ?? shadowResolved?.lines ?? null;
@@ -154,20 +164,14 @@ export function CodeSelectionCommentToolbar({
         clear();
         return;
       }
-      const pointerInsideSurface =
-        pointer !== null &&
-        pointer.x >= surfaceRect.left &&
-        pointer.x <= surfaceRect.right &&
-        pointer.y >= surfaceRect.top &&
-        pointer.y <= surfaceRect.bottom;
+      const anchorRect = selectionRect ?? surfaceRect;
       setFloating({
         lines,
-        position: resolveSelectionActionPosition({
+        placement: {
           bounds: surfaceRect,
-          selectionRect,
-          pointer: pointerInsideSurface ? { x: pointer.x + 8, y: pointer.y + 8 } : null,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-        }),
+          selection: { top: anchorRect.top, bottom: anchorRect.bottom },
+          anchorLeft: anchorRect.left,
+        },
       });
     };
     const actions = observeSelectionActions({
@@ -222,7 +226,7 @@ export function CodeSelectionCommentToolbar({
       data-code-selection-comment-button
       aria-label={gt("Comment on {range}", { range: rangeText })}
       className="fixed z-50 max-w-[calc(100vw-1rem)]"
-      style={{ left: floating.position.x, top: floating.position.y }}
+      style={{ left: floating.placement.anchorLeft, top: floating.placement.selection.top }}
       onPointerDown={(event) => event.preventDefault()}
       onClick={triggerComment}
       onKeyDown={(event) => {

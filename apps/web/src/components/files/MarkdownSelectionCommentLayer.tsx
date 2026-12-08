@@ -10,8 +10,8 @@ import { Button } from "~/components/ui/button";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
-  resolveSelectionActionPosition,
-  type SelectionActionPoint,
+  resolveSelectionToolbarMaxWidth,
+  resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
 import {
   buildFileReviewComment,
@@ -31,13 +31,18 @@ export interface MarkdownCommentingTarget {
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
 }
 
+type ToolbarPlacement = Pick<
+  Parameters<typeof resolveSelectionToolbarPosition>[0],
+  "bounds" | "selection" | "anchorLeft"
+>;
+
 interface ActiveMarkdownSelection {
   readonly startLine: number;
   readonly endLine: number;
   readonly excerpt: string;
   readonly previewText: string;
   readonly exact: boolean;
-  readonly position: SelectionActionPoint;
+  readonly placement: ToolbarPlacement;
 }
 
 function chunkIndexOf(node: Node, container: HTMLElement): number | null {
@@ -48,15 +53,23 @@ function chunkIndexOf(node: Node, container: HTMLElement): number | null {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
-function clampPopoverPosition(
+function positionFloatingElement(
   element: HTMLElement,
-  point: SelectionActionPoint,
+  placement: ToolbarPlacement,
+  constrainWidth: boolean,
 ): void {
-  const rect = element.getBoundingClientRect();
-  const left = Math.max(8, Math.min(point.x, window.innerWidth - rect.width - 8));
-  const top = Math.max(8, Math.min(point.y, window.innerHeight - rect.height - 8));
-  element.style.left = `${left}px`;
-  element.style.top = `${top}px`;
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  element.style.left = "0px";
+  if (constrainWidth) {
+    element.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: placement.bounds, viewport })}px`;
+  }
+  const position = resolveSelectionToolbarPosition({
+    ...placement,
+    size: { width: element.offsetWidth, height: element.offsetHeight },
+    viewport,
+  });
+  element.style.left = `${position.x}px`;
+  element.style.top = `${position.y}px`;
 }
 
 /**
@@ -92,14 +105,14 @@ export function MarkdownSelectionCommentLayer({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clamps floating button inside viewport before paint
   useLayoutEffect(() => {
     if (toolbarRef.current && selection) {
-      clampPopoverPosition(toolbarRef.current, selection.position);
+      positionFloatingElement(toolbarRef.current, selection.placement, true);
     }
   }, [selection]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clamps floating draft popover inside viewport before paint
   useLayoutEffect(() => {
     if (popoverRef.current && draft) {
-      clampPopoverPosition(popoverRef.current, draft.position);
+      positionFloatingElement(popoverRef.current, draft.placement, false);
     }
   }, [draft]);
 
@@ -123,7 +136,7 @@ export function MarkdownSelectionCommentLayer({
       return;
     }
     const clear = () => setSelection(null);
-    const update = (pointer: SelectionActionPoint | null) => {
+    const update = () => {
       const nativeSelection = window.getSelection();
       if (!nativeSelection || nativeSelection.isCollapsed || nativeSelection.rangeCount === 0) {
         clear();
@@ -173,25 +186,15 @@ export function MarkdownSelectionCommentLayer({
         return;
       }
       const rects = range.getClientRects();
-      const lastRect = rects.item(rects.length - 1) ?? rect;
-      const pointerOnText =
-        pointer !== null &&
-        Array.from(rects).some(
-          (line) =>
-            pointer.x >= line.left - 8 &&
-            pointer.x <= line.right + 8 &&
-            pointer.y >= line.top - 8 &&
-            pointer.y <= line.bottom + 8,
-        );
+      const firstRect = rects.item(0) ?? rect;
       setSelection({
         ...resolved,
         previewText: selectedText.trim().replace(/\s+/gu, " ").slice(0, 180),
-        position: resolveSelectionActionPosition({
+        placement: {
           bounds: containerRect,
-          selectionRect: lastRect,
-          pointer: pointerOnText ? { x: pointer.x + 8, y: pointer.y + 8 } : null,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-        }),
+          selection: { top: rect.top, bottom: rect.bottom },
+          anchorLeft: firstRect.left,
+        },
       });
     };
     const actions = observeSelectionActions({
@@ -265,7 +268,7 @@ export function MarkdownSelectionCommentLayer({
         ref={popoverRef}
         data-markdown-comment-popover
         className="fixed z-50 w-[min(28rem,calc(100vw-1rem))] rounded-xl border border-border/80 bg-popover shadow-lg"
-        style={{ left: draft.position.x, top: draft.position.y }}
+        style={{ left: draft.placement.anchorLeft, top: draft.placement.selection.top }}
       >
         {draft.previewText ? (
           <div className="border-b border-border/50 px-3 py-1.5 text-2xs text-muted-foreground">
@@ -305,7 +308,7 @@ export function MarkdownSelectionCommentLayer({
       data-markdown-selection-comment-button
       aria-label={gt("Comment on {range}", { range: rangeText })}
       className="fixed z-50 max-w-[calc(100vw-1rem)]"
-      style={{ left: selection.position.x, top: selection.position.y }}
+      style={{ left: selection.placement.anchorLeft, top: selection.placement.selection.top }}
       onPointerDown={(event) => event.preventDefault()}
       onClick={openDraft}
       onKeyDown={(event) => {
