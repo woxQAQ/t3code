@@ -222,8 +222,14 @@ import {
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
-import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
-import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
+import {
+  canUseMarkdownFileShellActions,
+  markdownFileCopyMenuItems,
+} from "./chat/MarkdownFileLink.logic";
+import {
+  decodeMarkdownFragmentId,
+  handleMarkdownFragmentClick,
+} from "./chat/markdownFragments";
 import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
 import {
   extractCodeBlock,
@@ -270,6 +276,20 @@ interface ChatMarkdownProps {
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
+  /** Document-preview navigation: local file links render as standard hyperlinks and navigate in-place. */
+  documentNavigation?: MarkdownDocumentNavigation | undefined;
+}
+
+export interface MarkdownFileLinkNavigation {
+  readonly relativePath: string;
+  readonly line?: number | undefined;
+  readonly fragment?: string | undefined;
+}
+
+export interface MarkdownDocumentNavigation {
+  readonly onNavigateFile: (target: MarkdownFileLinkNavigation) => void;
+  readonly onOpenFileInNewTab?: ((target: MarkdownFileLinkNavigation) => void) | undefined;
+  readonly onNavigateFragment: (fragment: string) => void;
 }
 
 export interface ChatMarkdownContextReference {
@@ -596,6 +616,7 @@ function useChatMarkdownState(
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
+    documentNavigation,
   }: ChatMarkdownProps,
   streamingBlocks: ReadonlyArray<string> | null,
 ) {
@@ -955,16 +976,24 @@ function useChatMarkdownState(
       projects.find(
         (project) => project.environmentId === environmentId && project.id === shell?.projectId,
       )?.workspaceRoot;
-    const openAt = (path: string) =>
+    const resolveTargetPath = (path: string) =>
+      cwd && panelRoot !== undefined && cwd !== panelRoot
+        ? resolveWorkspaceFilePath(path, cwd)
+        : path;
+    const openAt = (path: string) => {
+      const targetPath = resolveTargetPath(path);
+      if (documentNavigation) {
+        documentNavigation.onNavigateFile({
+          relativePath: targetPath,
+          ...(fileLinkMeta.line !== undefined ? { line: fileLinkMeta.line } : {}),
+          ...(fileLinkMeta.fragment !== undefined ? { fragment: fileLinkMeta.fragment } : {}),
+        });
+        return;
+      }
       useRightPanelStore
         .getState()
-        .openFile(
-          threadRef,
-          cwd && panelRoot !== undefined && cwd !== panelRoot
-            ? resolveWorkspaceFilePath(path, cwd)
-            : path,
-          fileLinkMeta.line,
-        );
+        .openFile(threadRef, targetPath, fileLinkMeta.line, fileLinkMeta.fragment);
+    };
     if (
       fileLinkMeta.workspaceLookupPath === null ||
       !cwd ||
@@ -985,6 +1014,182 @@ function useChatMarkdownState(
       )
         return;
       openAt(match ?? panelPath);
+    })();
+  };
+  const openDocumentFileLink = (
+    fileLinkMeta: MarkdownFileLinkMeta,
+    panelPath: string,
+    openInNewTab: boolean,
+  ) => {
+    if (!documentNavigation) return;
+    const dispatch = (relativePath: string) => {
+      const target: MarkdownFileLinkNavigation = {
+        relativePath,
+        ...(fileLinkMeta.line !== undefined ? { line: fileLinkMeta.line } : {}),
+        ...(fileLinkMeta.fragment !== undefined ? { fragment: fileLinkMeta.fragment } : {}),
+      };
+      if (openInNewTab && documentNavigation.onOpenFileInNewTab) {
+        documentNavigation.onOpenFileInNewTab(target);
+      } else {
+        documentNavigation.onNavigateFile(target);
+      }
+    };
+
+    const isRootRelativeCandidate =
+      fileLinkMeta.workspaceRelativePath === null &&
+      panelPath.startsWith("/") &&
+      !panelPath.startsWith("//");
+    const lastSegment = panelPath.replace(/\/+$/, "").split("/").at(-1) ?? "";
+    const isExtensionlessWorkspacePath =
+      fileLinkMeta.workspaceRelativePath !== null &&
+      !panelPath.endsWith("/") &&
+      !lastSegment.includes(".");
+
+    if (
+      (!isRootRelativeCandidate && !isExtensionlessWorkspacePath) ||
+      !cwd ||
+      environmentId === null ||
+      !readEnvironmentScope(environmentId, AuthFilesystemReadScope)
+    ) {
+      dispatch(panelPath);
+      return;
+    }
+
+    const panelRef = threadRef ? rightPanelHostRef(threadRef) : null;
+    const panelKey = panelRef ? scopedThreadKey(panelRef) : null;
+    const userActionRevision = panelRef
+      ? useRightPanelStore.getState().markUserAction(panelRef)
+      : null;
+
+    void (async () => {
+      const candidates: Array<{ readonly abs: string; readonly target: string }> = [];
+      if (isRootRelativeCandidate) {
+        const stripped = panelPath.replace(/^\/+/, "");
+        candidates.push({ abs: panelPath, target: panelPath });
+        if (stripped.length > 0) {
+          candidates.push({
+            abs: resolveWorkspaceFilePath(stripped, cwd),
+            target: stripped,
+          });
+          const strippedLast = stripped.replace(/\/+$/, "").split("/").at(-1) ?? "";
+          if (!stripped.endsWith("/") && !strippedLast.includes(".")) {
+            candidates.push({
+              abs: resolveWorkspaceFilePath(`${stripped}.md`, cwd),
+              target: `${stripped}.md`,
+            });
+          }
+        }
+      } else {
+        candidates.push({ abs: resolveWorkspaceFilePath(panelPath, cwd), target: panelPath });
+        candidates.push({
+          abs: resolveWorkspaceFilePath(`${panelPath}.md`, cwd),
+          target: `${panelPath}.md`,
+        });
+      }
+
+      const metadata = await getFilesystemMetadata({
+        environmentId,
+        input: { paths: candidates.map((candidate) => candidate.abs) },
+      });
+      if (
+        panelRef !== null &&
+        panelKey !== null &&
+        (scopedThreadKey(rightPanelHostRef(threadRef!)) !== panelKey ||
+          useRightPanelStore.getState().getUserActionRevision(panelRef) !== userActionRevision)
+      ) {
+        return;
+      }
+      if (metadata._tag === "Success") {
+        const matchIndex = metadata.value.entries.findIndex((entry) => entry !== null);
+        if (matchIndex >= 0 && candidates[matchIndex]) {
+          dispatch(candidates[matchIndex].target);
+          return;
+        }
+      }
+      dispatch(panelPath);
+    })();
+  };
+  const showDocumentFileLinkContextMenu = (
+    event: React.MouseEvent<HTMLElement>,
+    fileLinkMeta: MarkdownFileLinkMeta,
+    panelPath: string,
+  ) => {
+    const api = readLocalApi();
+    if (!api) return;
+    const source = contextMenuSourceOf(event);
+    const position =
+      event.clientX === 0 && event.clientY === 0
+        ? (() => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            return { x: bounds.left, y: bounds.bottom };
+          })()
+        : { x: event.clientX, y: event.clientY };
+    const copyItems = markdownFileCopyMenuItems({
+      targetPath: fileLinkMeta.targetPath,
+      workspaceRelativePath: fileLinkMeta.workspaceRelativePath,
+    });
+    const resolveHostPath = () =>
+      resolveMarkdownFileHostPath({
+        meta: fileLinkMeta,
+        cwd,
+        findWorkspaceMatch: () => findWorkspaceFileMatch(fileLinkMeta),
+      });
+    void (async () => {
+      try {
+        const clicked = await api.contextMenu.show(
+          [
+            ...(documentNavigation?.onOpenFileInNewTab
+              ? ([{ id: "open-new-tab", label: gt("Open in new tab") }] as const)
+              : []),
+            ...(canUseShellActions
+              ? ([{ id: "open", label: preferredEditorMenuLabel }] as const)
+              : []),
+            ...(canUseShellActions && revealInFileManagerLabel !== undefined
+              ? ([{ id: "reveal", label: revealInFileManagerLabel }] as const)
+              : []),
+            ...copyItems.map(({ id, label }) => ({ id, label })),
+          ] as const,
+          position,
+          source,
+        );
+        if (clicked === "open-new-tab") {
+          openDocumentFileLink(fileLinkMeta, panelPath, true);
+          return;
+        }
+        if (clicked === "open") {
+          const result = await openInPreferredEditor(
+            markdownFileEditorTarget(fileLinkMeta, await resolveHostPath()),
+          );
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            reportMarkdownActionFailure(
+              { operation: "open-file-in-editor", target: fileLinkMeta.targetPath },
+              result.cause,
+            );
+          }
+          return;
+        }
+        if (clicked === "reveal") {
+          const result = await revealFileInFileManager((await resolveHostPath()).absolutePath);
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            reportMarkdownActionFailure(
+              { operation: "reveal-file-in-file-manager", target: fileLinkMeta.targetPath },
+              result.cause,
+            );
+          }
+          return;
+        }
+        if (clicked === "copy-relative" || clicked === "copy-full") {
+          const paths = markdownFileCopyPaths(fileLinkMeta, await resolveHostPath(), cwd);
+          await writeTextToClipboard(
+            clicked === "copy-relative" ? paths.relativePath : paths.fullPath,
+          );
+        }
+      } catch (cause) {
+        reportMarkdownActionFailure(
+          { operation: "show-file-context-menu", target: fileLinkMeta.targetPath },
+          cause,
+        );
+      }
     })();
   };
   const fileLinkChip = (
@@ -1090,9 +1295,12 @@ function useChatMarkdownState(
     canOperatePreview,
     cwd,
     diffThemeName,
+    documentNavigation,
     environmentId,
     expandMedia,
     fileLinkChip,
+    openDocumentFileLink,
+    showDocumentFileLinkContextMenu,
     sourceControlMedia,
     sourceControlMediaRepository,
     renderContextReference,
@@ -1275,11 +1483,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
       canOperateHost,
       canOperatePreview,
       cwd,
+      documentNavigation,
       environmentId,
       imageBaseDir,
       markdownFileLinkMetaByHref,
       threadRef,
+      openDocumentFileLink,
       openMarkdownMedia,
+      showDocumentFileLinkContextMenu,
       openChangeRequestLink,
       openIssueLink,
       openDeferredMarkdownLink,
@@ -1390,6 +1601,20 @@ const CHAT_MARKDOWN_COMPONENTS = {
           onClick={(event) => {
             onClick?.(event);
             if (isSameDocumentLink && href) {
+              if (
+                documentNavigation &&
+                !event.defaultPrevented &&
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                documentNavigation.onNavigateFragment(decodeMarkdownFragmentId(href));
+                return;
+              }
               handleMarkdownFragmentClick(event, href);
               return;
             }
@@ -1602,6 +1827,51 @@ const CHAT_MARKDOWN_COMPONENTS = {
       source.startsWith("[") && source.includes("](")
         ? source
         : `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, "\\$&")}](${normalizedHref})`;
+    if (documentNavigation) {
+      const docPanelPath =
+        fileLinkMeta.workspaceRelativePath ??
+        (isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null);
+      if (docPanelPath !== null) {
+        const tooltipLabel = fileLinkMeta.fragment
+          ? `${fileLinkMeta.displayPath}#${fileLinkMeta.fragment}`
+          : fileLinkMeta.displayPath;
+        const onClick = props.onClick;
+        const hasText = hastHasText(node);
+        const docLink = (
+          <a
+            {...props}
+            href={href}
+            data-markdown-copy={copyMarkdown}
+            data-markdown-image-link={!hasText || undefined}
+            onClick={(event) => {
+              onClick?.(event);
+              if (event.defaultPrevented || event.button !== 0 || event.altKey) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const openInNewTab = event.metaKey || event.ctrlKey || event.shiftKey;
+              openDocumentFileLink(fileLinkMeta, docPanelPath, openInNewTab);
+            }}
+            onAuxClick={(event) => {
+              if (event.defaultPrevented || event.button !== 1) return;
+              event.preventDefault();
+              event.stopPropagation();
+              openDocumentFileLink(fileLinkMeta, docPanelPath, true);
+            }}
+            onKeyDown={(event) => {
+              openContextMenuFromKeyboard(event);
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              showDocumentFileLinkContextMenu(event, fileLinkMeta, docPanelPath);
+            }}
+          >
+            <MarkdownLinkContext value>{children}</MarkdownLinkContext>
+          </a>
+        );
+        return <SharedTooltipTrigger render={docLink} label={tooltipLabel} variant="code" />;
+      }
+    }
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
     const chip = fileLinkChip(
       fileLinkMeta,

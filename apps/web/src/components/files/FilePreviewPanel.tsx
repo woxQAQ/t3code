@@ -1,5 +1,15 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  Code2Icon,
+  CopyIcon,
+  DownloadIcon,
+  EyeIcon,
+  HistoryIcon,
+  Table2Icon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -63,8 +73,29 @@ import {
 
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+import type { MarkdownDocumentNavigation } from "~/components/ChatMarkdown";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
+import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon";
 import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
+import {
+  preventThumbButtonFocus,
+  takeThumbButtonNavigation,
+} from "~/components/preview/thumbButtons";
+import { Button } from "~/components/ui/button";
+import {
+  Menu,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "~/components/ui/menu";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import {
+  type FileNavigationEntry,
+  type FileNavigationHistory,
+  type FileNavigationTarget,
+  type FileScrollPosition,
+} from "~/rightPanelStore";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -77,7 +108,7 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import type { ChatFileAttachment } from "~/types";
-import { isHostPath } from "@t3tools/shared/path";
+import { fileBasename, isHostPath } from "@t3tools/shared/path";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
@@ -162,8 +193,19 @@ interface FilePreviewPanelProps {
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
   revealLine: number | null;
+  revealFragment?: string | null | undefined;
+  restoreScrollPosition?: FileScrollPosition | null | undefined;
+  navigationSource?: "push" | "history" | undefined;
+  navigationHistory?: FileNavigationHistory | undefined;
   revealRequestId: number;
   onOpenFile: (relativePath: string) => void;
+  onNavigateFile?:
+    | ((target: FileNavigationTarget, currentScrollPosition: FileScrollPosition | null) => void)
+    | undefined;
+  onOpenFileInNewTab?: ((target: FileNavigationTarget) => void) | undefined;
+  onStepHistory?:
+    | ((targetIndex: number, currentScrollPosition: FileScrollPosition | null) => void)
+    | undefined;
   onNavigateFolder: (relativePath: string, folderTrail: string, keepSource: boolean) => void;
   /** Retained descendant breadcrumb path after navigating up; see navigateFolder. */
   folderTrail: string | undefined;
@@ -1197,12 +1239,17 @@ function RenderedMarkdownSurface({
   workspaceMutationId,
   readOnly,
   onPendingChange,
+  documentNavigation,
+  revealFragment,
+  restoreScrollPosition,
+  navigationSource,
+  revealRequestId,
+  scrollPositionReaderRef,
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
   | "composerDraftTarget"
   | "revealLine"
-  | "revealRequestId"
   | "wordWrap"
   | "onPostRender"
   | "onEditorChange"
@@ -1210,6 +1257,11 @@ function RenderedMarkdownSurface({
   threadRef: ScopedThreadRef;
   readOnly: boolean;
   workspaceMutationId: string | null;
+  documentNavigation?: MarkdownDocumentNavigation | undefined;
+  revealFragment?: string | null | undefined;
+  restoreScrollPosition?: FileScrollPosition | null | undefined;
+  navigationSource?: "push" | "history" | undefined;
+  scrollPositionReaderRef?: RefObject<(() => FileScrollPosition | null) | null> | undefined;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1231,10 +1283,36 @@ function RenderedMarkdownSurface({
       relativePath={relativePath}
       threadRef={threadRef}
       workspaceMutationId={workspaceMutationId}
+      documentNavigation={documentNavigation}
+      revealFragment={revealFragment}
+      restoreScrollPosition={restoreScrollPosition}
+      navigationSource={navigationSource}
+      revealRequestId={revealRequestId}
+      scrollPositionReaderRef={scrollPositionReaderRef}
       onKeyDown={selectRenderedContentOnSelectAll}
       onTaskListChange={onTaskListChange}
     />
   );
+}
+
+function formatHistoryEntryLabel(
+  entry: FileNavigationEntry,
+  currentPath: string | null,
+): string {
+  const name = fileBasename(entry.relativePath) || entry.relativePath;
+  if (entry.fragment) {
+    return entry.relativePath === currentPath ? `#${entry.fragment}` : `${name}#${entry.fragment}`;
+  }
+  if (entry.line) {
+    return `${name}:${entry.line}`;
+  }
+  return name;
+}
+
+function historyEntryParentPath(relativePath: string): string | null {
+  const normalized = relativePath.replaceAll("\\", "/");
+  const slashIndex = normalized.lastIndexOf("/");
+  return slashIndex > 0 ? normalized.slice(0, slashIndex) : null;
 }
 
 function renderedToggleLabel(
@@ -1272,8 +1350,15 @@ export default function FilePreviewPanel({
   availableEditors,
   openInShortcutEnabled,
   revealLine,
+  revealFragment,
+  restoreScrollPosition,
+  navigationSource,
+  navigationHistory,
   revealRequestId,
   onOpenFile,
+  onNavigateFile,
+  onOpenFileInNewTab,
+  onStepHistory,
   onNavigateFolder,
   folderTrail,
   onPendingChange,
@@ -1454,6 +1539,7 @@ export default function FilePreviewPanel({
       }),
   });
   const contentFocusRef = useRef<HTMLDivElement>(null);
+  const scrollPositionReaderRef = useRef<(() => FileScrollPosition | null) | null>(null);
   const fileEditorRef = useRef<FileEditor | null>(null);
   const focusEditorFromContent = () => {
     const editor = fileEditorRef.current;
@@ -1605,10 +1691,213 @@ export default function FilePreviewPanel({
     );
   }
 
+  const historyEntries = navigationHistory?.entries ?? [];
+  const historyIndex = navigationHistory?.index ?? 0;
+  const canGoBack = onStepHistory !== undefined && historyIndex > 0;
+  const canGoForward = onStepHistory !== undefined && historyIndex < historyEntries.length - 1;
+  const showHistoryControls =
+    onStepHistory !== undefined &&
+    (canGoBack || canGoForward || (isMarkdown && renderMarkdown));
+  const previousHistoryEntry = canGoBack ? historyEntries[historyIndex - 1] : undefined;
+  const nextHistoryEntry = canGoForward ? historyEntries[historyIndex + 1] : undefined;
+  const stepHistory = (targetIndex: number) => {
+    if (!onStepHistory) return;
+    onStepHistory(targetIndex, scrollPositionReaderRef.current?.() ?? null);
+  };
+  const goBack = () => {
+    if (canGoBack) stepHistory(historyIndex - 1);
+  };
+  const goForward = () => {
+    if (canGoForward) stepHistory(historyIndex + 1);
+  };
+  const documentNavigation: MarkdownDocumentNavigation | undefined =
+    onNavigateFile && relativePath !== null
+      ? {
+          onNavigateFile: (target) => {
+            onNavigateFile(target, scrollPositionReaderRef.current?.() ?? null);
+          },
+          onOpenFileInNewTab: (target) => {
+            if (onOpenFileInNewTab) {
+              onOpenFileInNewTab(target);
+            } else {
+              onOpenFile(target.relativePath);
+            }
+          },
+          onNavigateFragment: (fragment) => {
+            onNavigateFile(
+              { relativePath, fragment },
+              scrollPositionReaderRef.current?.() ?? null,
+            );
+          },
+        }
+      : undefined;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+      onMouseDown={preventThumbButtonFocus}
+      onMouseUp={(event) =>
+        takeThumbButtonNavigation(
+          event,
+          canGoBack || canGoForward
+            ? (direction) => (direction === "back" ? goBack() : goForward())
+            : undefined,
+        )
+      }
+      onKeyDown={(event) => {
+        if (event.defaultPrevented) return;
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT")
+        ) {
+          return;
+        }
+        const mac = isMacPlatform(navigator.platform);
+        const isBack =
+          (event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            event.key === "ArrowLeft") ||
+          (mac &&
+            event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key === "[");
+        const isForward =
+          (event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            event.key === "ArrowRight") ||
+          (mac &&
+            event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key === "]");
+        if (isBack && canGoBack) {
+          event.preventDefault();
+          event.stopPropagation();
+          goBack();
+        } else if (isForward && canGoForward) {
+          event.preventDefault();
+          event.stopPropagation();
+          goForward();
+        }
+      }}
+    >
       {breadcrumbPath !== null && breadcrumbTrail !== null ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
+          {showHistoryControls ? (
+            <div
+              className="flex shrink-0 items-center gap-0.5"
+              role="group"
+              aria-label={gt("File navigation")}
+            >
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={!canGoBack}
+                    aria-label={gt("Back")}
+                    onClick={goBack}
+                  />
+                }
+                label={
+                  previousHistoryEntry
+                    ? gt("Back to {target}", {
+                        target: formatHistoryEntryLabel(previousHistoryEntry, relativePath),
+                      })
+                    : gt("Back")
+                }
+              >
+                <ArrowLeftIcon className="size-3.5" />
+              </SharedTooltipTrigger>
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={!canGoForward}
+                    aria-label={gt("Forward")}
+                    onClick={goForward}
+                  />
+                }
+                label={
+                  nextHistoryEntry
+                    ? gt("Forward to {target}", {
+                        target: formatHistoryEntryLabel(nextHistoryEntry, relativePath),
+                      })
+                    : gt("Forward")
+                }
+              >
+                <ArrowRightIcon className="size-3.5" />
+              </SharedTooltipTrigger>
+              {historyEntries.length > 1 ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={gt("Navigation history")}
+                      />
+                    }
+                  >
+                    <HistoryIcon className="size-3.5" />
+                  </MenuTrigger>
+                  <MenuPopup align="start" side="bottom" className="max-h-72 max-w-80 overflow-auto">
+                    <MenuRadioGroup
+                      value={String(historyIndex)}
+                      onValueChange={(value) => stepHistory(Number(value))}
+                    >
+                      {[...historyEntries]
+                        .map((entry, index) => ({ entry, index }))
+                        .reverse()
+                        .map(({ entry, index }) => {
+                          const parent = historyEntryParentPath(entry.relativePath);
+                          return (
+                            <MenuRadioItem
+                              key={`${index}:${entry.relativePath}:${entry.fragment ?? ""}:${entry.line ?? ""}`}
+                              value={String(index)}
+                              closeOnClick
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <PierreEntryIcon
+                                  pathValue={entry.relativePath}
+                                  kind="file"
+                                  theme={resolvedTheme}
+                                />
+                                <span className="flex min-w-0 flex-col">
+                                  <span className="truncate">
+                                    {formatHistoryEntryLabel(entry, null)}
+                                  </span>
+                                  {parent ? (
+                                    <span className="truncate text-2xs text-muted-foreground">
+                                      {parent}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </span>
+                            </MenuRadioItem>
+                          );
+                        })}
+                    </MenuRadioGroup>
+                  </MenuPopup>
+                </Menu>
+              ) : null}
+            </div>
+          ) : null}
           <ScrollArea
             radius="none"
             ref={breadcrumbRef}
@@ -1820,7 +2109,12 @@ export default function FilePreviewPanel({
               onPostRender={fileLineReveal("codeView")}
               workspaceMutationId={workspaceMutationId}
               revealLine={revealLine}
+              revealFragment={revealFragment}
+              restoreScrollPosition={restoreScrollPosition}
+              navigationSource={navigationSource}
               revealRequestId={revealRequestId}
+              documentNavigation={documentNavigation}
+              scrollPositionReaderRef={scrollPositionReaderRef}
               wordWrap={wordWrap}
             />
           ) : relativePath &&
@@ -1890,6 +2184,12 @@ export default function FilePreviewPanel({
                 workspaceMutationId={workspaceMutationId}
                 readOnly={file.data.truncated || isHostFile || !canWriteFiles}
                 onPendingChange={onPendingChange}
+                documentNavigation={documentNavigation}
+                revealFragment={revealFragment}
+                restoreScrollPosition={restoreScrollPosition}
+                navigationSource={navigationSource}
+                revealRequestId={revealRequestId}
+                scrollPositionReaderRef={scrollPositionReaderRef}
               />
             ) : tableDelimiter && renderTable ? (
               <DelimitedTablePreview
@@ -2072,7 +2372,12 @@ export function WorkspaceLargeTextPreview(props: {
   onPostRender?: ComponentProps<typeof LargeFilePreview>["onPostRender"];
   workspaceMutationId: string | null;
   revealLine: number | null;
+  revealFragment?: string | null | undefined;
+  restoreScrollPosition?: FileScrollPosition | null | undefined;
+  navigationSource?: "push" | "history" | undefined;
   revealRequestId: number;
+  documentNavigation?: MarkdownDocumentNavigation | undefined;
+  scrollPositionReaderRef?: RefObject<(() => FileScrollPosition | null) | null> | undefined;
   wordWrap: boolean;
 }) {
   const resource = largeFileResource(props.threadRef, props.absolutePath, props.draftCwd);
@@ -2134,7 +2439,12 @@ export function WorkspaceLargeTextPreview(props: {
       onRetry={retry}
       onPostRender={props.onPostRender}
       revealLine={props.revealLine}
+      revealFragment={props.revealFragment}
+      restoreScrollPosition={props.restoreScrollPosition}
+      navigationSource={props.navigationSource}
       revealRequestId={props.revealRequestId}
+      documentNavigation={props.documentNavigation}
+      scrollPositionReaderRef={props.scrollPositionReaderRef}
       wordWrap={props.wordWrap}
     />
   );

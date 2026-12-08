@@ -291,8 +291,34 @@ export function RightPanelSurfaceContent(props: {
             relativePath={surface.kind === "file" ? surface.relativePath : null}
             {...(attachment ? { attachment } : {})}
             revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
+            revealFragment={surface.kind === "file" ? (surface.revealFragment ?? null) : null}
+            restoreScrollPosition={
+              surface.kind === "file" ? (surface.restoreScrollPosition ?? null) : null
+            }
+            navigationSource={surface.kind === "file" ? surface.navigationSource : undefined}
+            navigationHistory={surface.kind === "file" ? surface.navigationHistory : undefined}
             revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
             onOpenFile={files.onOpenFile}
+            onNavigateFile={(target, currentScrollPosition) =>
+              useRightPanelStore
+                .getState()
+                .navigateFile(threadRef, surface.id, target, currentScrollPosition)
+            }
+            onOpenFileInNewTab={(target) =>
+              useRightPanelStore
+                .getState()
+                .openFile(
+                  threadRef,
+                  target.relativePath,
+                  target.line ?? undefined,
+                  target.fragment ?? undefined,
+                )
+            }
+            onStepHistory={(targetIndex, currentScrollPosition) =>
+              useRightPanelStore
+                .getState()
+                .stepFileHistory(threadRef, surface.id, targetIndex, currentScrollPosition)
+            }
             onNavigateFolder={(relativePath, folderTrail, keepSource) =>
               useRightPanelStore
                 .getState()

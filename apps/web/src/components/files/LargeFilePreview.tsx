@@ -4,6 +4,8 @@ import type { FileOptions } from "@pierre/diffs/react";
 import { useGT } from "gt-react";
 import { lazy, Suspense, useImperativeHandle, type RefObject } from "react";
 
+import type { MarkdownDocumentNavigation } from "~/components/ChatMarkdown";
+import type { FileScrollPosition } from "~/rightPanelStore";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { useFullFileMarkdown, useFullFileText } from "./fullFileText";
@@ -31,7 +33,14 @@ export default function LargeFilePreview(props: {
   readonly onRetry: () => void;
   readonly onPostRender?: FileOptions<unknown, undefined>["onPostRender"];
   readonly revealLine: number | null;
+  readonly revealFragment?: string | null | undefined;
+  readonly restoreScrollPosition?: FileScrollPosition | null | undefined;
+  readonly navigationSource?: "push" | "history" | undefined;
   readonly revealRequestId: number;
+  readonly documentNavigation?: MarkdownDocumentNavigation | undefined;
+  readonly scrollPositionReaderRef?:
+    | RefObject<(() => FileScrollPosition | null) | null>
+    | undefined;
   readonly wordWrap: boolean;
 }) {
   const plain = props.delimiter !== null || props.sizeBytes > FULL_TEXT_MAX_BYTES;
@@ -86,6 +95,12 @@ function MarkdownText(
       relativePath={props.name}
       threadRef={props.threadRef}
       workspaceMutationId={props.workspaceMutationId}
+      documentNavigation={props.documentNavigation}
+      revealFragment={props.revealFragment}
+      restoreScrollPosition={props.restoreScrollPosition}
+      navigationSource={props.navigationSource}
+      revealRequestId={props.revealRequestId}
+      scrollPositionReaderRef={props.scrollPositionReaderRef}
     />
   );
 }

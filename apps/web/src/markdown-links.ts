@@ -21,6 +21,7 @@ export interface MarkdownFileLinkMeta {
   line?: number;
   column?: number;
   endLine?: number;
+  fragment?: string;
 }
 
 export function shouldOpenMarkdownFileLinkInEditor(
@@ -120,6 +121,7 @@ function resolveMarkdownFileLinkMetaUncached(
     sourcePath,
     targetPath,
     position: { path, ...lines },
+    fragment,
   } = resolved;
   return {
     filePath: path,
@@ -128,6 +130,7 @@ function resolveMarkdownFileLinkMetaUncached(
     workspaceRelativePath: workspaceRelativeFilePath(path, cwd),
     basename: fileBasename(path),
     ...lines,
+    ...(fragment !== undefined ? { fragment } : {}),
     workspaceLookupPath:
       !isAbsolutePath(sourcePath) &&
       baseDir !== undefined &&

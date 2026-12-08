@@ -44,6 +44,28 @@ export interface DeviceTabTarget {
   name: string;
 }
 
+export type FileScrollPosition =
+  | { readonly kind: "chunked"; readonly index: number; readonly viewOffset: number }
+  | { readonly kind: "scroll"; readonly scrollTop: number };
+
+export interface FileNavigationEntry {
+  readonly relativePath: string;
+  readonly line?: number | null | undefined;
+  readonly fragment?: string | null | undefined;
+  readonly scrollPosition?: FileScrollPosition | undefined;
+}
+
+export interface FileNavigationHistory {
+  readonly entries: readonly FileNavigationEntry[];
+  readonly index: number;
+}
+
+export interface FileNavigationTarget {
+  readonly relativePath: string;
+  readonly line?: number | null | undefined;
+  readonly fragment?: string | null | undefined;
+}
+
 export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
@@ -69,6 +91,14 @@ export type RightPanelSurface =
       relativePath: string;
       revealLine: number | null;
       revealRequestId: number;
+      /** Heading/anchor fragment to reveal in rendered Markdown previews. */
+      revealFragment?: string | null;
+      /** Reading position restored on back/forward history steps. */
+      restoreScrollPosition?: FileScrollPosition | null;
+      /** Distinguishes fresh link jumps from history traversal for scroll restoration. */
+      navigationSource?: "push" | "history";
+      /** Per-surface in-place navigation history stack. */
+      navigationHistory?: FileNavigationHistory;
       attachment?: ChatFileAttachment;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
@@ -198,7 +228,21 @@ interface RightPanelStoreState {
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
-  openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
+  openFile: (ref: ScopedThreadRef, relativePath: string, line?: number, fragment?: string) => void;
+  /** Navigates an open file surface in-place and pushes onto its history stack. */
+  navigateFile: (
+    ref: ScopedThreadRef,
+    surfaceId: string,
+    target: FileNavigationTarget,
+    currentScrollPosition?: FileScrollPosition | null,
+  ) => void;
+  /** Steps an open file surface to another entry in its navigation history. */
+  stepFileHistory: (
+    ref: ScopedThreadRef,
+    surfaceId: string,
+    targetIndex: number,
+    currentScrollPosition?: FileScrollPosition | null,
+  ) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
     ref: ScopedThreadRef,
@@ -311,7 +355,7 @@ const fileSurface = (
   relativePath: string,
   revealLine: number | null,
   revealRequestId: number,
-): RightPanelSurface => ({
+): Extract<RightPanelSurface, { kind: "file" }> => ({
   id: `file:${relativePath}`,
   kind: "file",
   relativePath,
@@ -408,9 +452,27 @@ export function pullRequestSurface(target: {
 
 /** A pending link belongs to the click that made it, not to a reload or a reopen. */
 const withoutReveal = (surface: RightPanelSurface): RightPanelSurface => {
-  if (surface.kind !== "pull-request" || surface.revealUrl === undefined) return surface;
-  const { revealUrl: _pending, ...rest } = surface;
-  return rest;
+  if (surface.kind === "pull-request" && surface.revealUrl !== undefined) {
+    const { revealUrl: _pending, ...rest } = surface;
+    return rest;
+  }
+  if (
+    surface.kind === "file" &&
+    (surface.revealFragment !== undefined ||
+      surface.restoreScrollPosition !== undefined ||
+      surface.navigationSource !== undefined ||
+      surface.navigationHistory !== undefined)
+  ) {
+    const {
+      revealFragment: _fragment,
+      restoreScrollPosition: _scroll,
+      navigationSource: _source,
+      navigationHistory: _history,
+      ...rest
+    } = surface;
+    return rest;
+  }
+  return surface;
 };
 
 const upsertSurface = (
@@ -584,9 +646,69 @@ const closeAction = (
   updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
 ): Partial<RightPanelStoreState> => userAction(state, threadKey, updater, true);
 
+const MAX_FILE_NAVIGATION_HISTORY = 100;
+
 function normalizeRevealLine(line: number | undefined): number | null {
   if (line === undefined || !Number.isFinite(line)) return null;
   return Math.max(1, Math.trunc(line));
+}
+
+function normalizeRevealFragment(fragment: string | null | undefined): string | null {
+  if (typeof fragment !== "string") return null;
+  const trimmed = fragment.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeFileSurfacePath(requestedPath: string): string {
+  // Workspace entry paths use '/', including on Windows.
+  return /^[A-Za-z]:\/+$/.test(requestedPath)
+    ? requestedPath
+    : requestedPath.replace(/\/+$/, "") || requestedPath;
+}
+
+function applyFileNavigation(
+  current: ThreadRightPanelState,
+  sourceIndex: number,
+  target: {
+    readonly relativePath: string;
+    readonly line: number | null;
+    readonly fragment: string | null;
+    readonly restoreScrollPosition: FileScrollPosition | null;
+    readonly navigationSource: "push" | "history";
+    readonly navigationHistory: FileNavigationHistory;
+  },
+): ThreadRightPanelState {
+  const source = current.surfaces[sourceIndex];
+  if (!source || source.kind !== "file") return current;
+  const targetSurfaceId = `file:${target.relativePath}` as const;
+  const existingIndex = current.surfaces.findIndex(
+    (surface, index) => index !== sourceIndex && surface.id === targetSurfaceId,
+  );
+  const previousRevealRequestId =
+    existingIndex >= 0 && current.surfaces[existingIndex]?.kind === "file"
+      ? current.surfaces[existingIndex].revealRequestId
+      : source.revealRequestId;
+  const nextSurface: Extract<RightPanelSurface, { kind: "file" }> = {
+    id: targetSurfaceId,
+    kind: "file",
+    relativePath: target.relativePath,
+    revealLine: target.line,
+    revealRequestId: previousRevealRequestId + 1,
+    revealFragment: target.fragment,
+    restoreScrollPosition: target.restoreScrollPosition,
+    navigationSource: target.navigationSource,
+    navigationHistory: target.navigationHistory,
+  };
+  const surfaces =
+    existingIndex >= 0
+      ? current.surfaces.map((surface, index) => (index === existingIndex ? nextSurface : surface))
+      : current.surfaces.map((surface, index) => (index === sourceIndex ? nextSurface : surface));
+  return {
+    ...current,
+    isOpen: true,
+    activeSurfaceId: nextSurface.id,
+    surfaces,
+  };
 }
 
 export function migratePersistedRightPanelState(persistedState: unknown): {
@@ -640,7 +762,14 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         surface.revealRequestId >= 0
                           ? surface.revealRequestId
                           : 0;
-                      return [{ ...surface, revealLine, revealRequestId }];
+                      const {
+                        revealFragment: _fragment,
+                        restoreScrollPosition: _scroll,
+                        navigationSource: _source,
+                        navigationHistory: _history,
+                        ...restSurface
+                      } = surface;
+                      return [{ ...restSurface, revealLine, revealRequestId }];
                     }
                     if (surface.kind === "pull-request") {
                       if (
@@ -1003,16 +1132,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      openFile: (ref, requestedPath, line) =>
+      openFile: (ref, requestedPath, line, fragment) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
             if (requestedPath === ".") {
               return upsertSurface(current, singletonSurface("files"));
             }
-            // Workspace entry paths use '/', including on Windows.
-            const relativePath = /^[A-Za-z]:\/+$/.test(requestedPath)
-              ? requestedPath
-              : requestedPath.replace(/\/+$/, "") || requestedPath;
+            const relativePath = normalizeFileSurfacePath(requestedPath);
             const withoutStandaloneExplorer = current.surfaces.filter(
               (surface) => surface.kind !== "files",
             );
@@ -1021,11 +1147,20 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               (surface): surface is Extract<RightPanelSurface, { kind: "file" }> =>
                 surface.id === surfaceId && surface.kind === "file",
             );
-            const surface = fileSurface(
-              relativePath,
-              normalizeRevealLine(line),
-              (existing?.revealRequestId ?? 0) + 1,
-            );
+            const revealFragment = normalizeRevealFragment(fragment);
+            const surface: Extract<RightPanelSurface, { kind: "file" }> = {
+              ...fileSurface(
+                relativePath,
+                normalizeRevealLine(line),
+                (existing?.revealRequestId ?? 0) + 1,
+              ),
+              ...(revealFragment !== null
+                ? { revealFragment, navigationSource: "push" as const }
+                : {}),
+              ...(existing?.navigationHistory
+                ? { navigationHistory: existing.navigationHistory }
+                : {}),
+            };
             return {
               ...current,
               isOpen: true,
@@ -1036,6 +1171,94 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                   )
                 : [...withoutStandaloneExplorer, surface],
             };
+          }),
+        ),
+      navigateFile: (ref, surfaceId, target, currentScrollPosition) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            if (target.relativePath === ".") {
+              return upsertSurface(current, singletonSurface("files"));
+            }
+            const sourceIndex = current.surfaces.findIndex((surface) => surface.id === surfaceId);
+            if (sourceIndex < 0) return current;
+            const source = current.surfaces[sourceIndex];
+            if (!source || source.kind !== "file" || source.attachment !== undefined) {
+              return current;
+            }
+            const relativePath = normalizeFileSurfacePath(target.relativePath);
+            const line = normalizeRevealLine(target.line ?? undefined);
+            const fragment = normalizeRevealFragment(target.fragment);
+            const existingHistory: FileNavigationHistory = source.navigationHistory ?? {
+              entries: [
+                {
+                  relativePath: source.relativePath,
+                  ...(source.revealLine !== null ? { line: source.revealLine } : {}),
+                  ...(source.revealFragment ? { fragment: source.revealFragment } : {}),
+                },
+              ],
+              index: 0,
+            };
+            const currentEntry = existingHistory.entries[existingHistory.index] ?? {
+              relativePath: source.relativePath,
+            };
+            const updatedCurrentEntry: FileNavigationEntry = {
+              ...currentEntry,
+              ...(currentScrollPosition ? { scrollPosition: currentScrollPosition } : {}),
+            };
+            const nextEntry: FileNavigationEntry = {
+              relativePath,
+              ...(line !== null ? { line } : {}),
+              ...(fragment !== null ? { fragment } : {}),
+            };
+            const combined = [
+              ...existingHistory.entries.slice(0, existingHistory.index),
+              updatedCurrentEntry,
+              nextEntry,
+            ];
+            const entries =
+              combined.length > MAX_FILE_NAVIGATION_HISTORY
+                ? combined.slice(combined.length - MAX_FILE_NAVIGATION_HISTORY)
+                : combined;
+            return applyFileNavigation(current, sourceIndex, {
+              relativePath,
+              line,
+              fragment,
+              restoreScrollPosition: null,
+              navigationSource: "push",
+              navigationHistory: { entries, index: entries.length - 1 },
+            });
+          }),
+        ),
+      stepFileHistory: (ref, surfaceId, targetIndex, currentScrollPosition) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const sourceIndex = current.surfaces.findIndex((surface) => surface.id === surfaceId);
+            if (sourceIndex < 0) return current;
+            const source = current.surfaces[sourceIndex];
+            if (!source || source.kind !== "file" || !source.navigationHistory) return current;
+            const history = source.navigationHistory;
+            if (
+              targetIndex < 0 ||
+              targetIndex >= history.entries.length ||
+              targetIndex === history.index
+            ) {
+              return current;
+            }
+            const entries = history.entries.map((entry, index) =>
+              index === history.index && currentScrollPosition
+                ? { ...entry, scrollPosition: currentScrollPosition }
+                : entry,
+            );
+            const destination = entries[targetIndex];
+            if (!destination) return current;
+            return applyFileNavigation(current, sourceIndex, {
+              relativePath: destination.relativePath,
+              line: destination.line ?? null,
+              fragment: destination.fragment ?? null,
+              restoreScrollPosition: destination.scrollPosition ?? null,
+              navigationSource: "history",
+              navigationHistory: { entries, index: targetIndex },
+            });
           }),
         ),
       navigateFolder: (ref, surfaceId, relativePath, folderTrail, keepSource = false) =>

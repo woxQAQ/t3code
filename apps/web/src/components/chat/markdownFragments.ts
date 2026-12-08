@@ -4,8 +4,8 @@ import { hastPlainTextDeep } from "./markdownHast.logic";
 
 const SANITIZED_FRAGMENT_PREFIX = "user-content-";
 
-function decodeMarkdownFragmentId(href: string): string {
-  const encodedId = href.slice(1);
+export function decodeMarkdownFragmentId(href: string): string {
+  const encodedId = href.startsWith("#") ? href.slice(1) : href;
   try {
     return decodeURIComponent(encodedId);
   } catch {
@@ -13,7 +13,7 @@ function decodeMarkdownFragmentId(href: string): string {
   }
 }
 
-function normalizeSanitizedFragmentId(id: string): string {
+export function normalizeSanitizedFragmentId(id: string): string {
   let normalizedId = id;
   while (normalizedId.startsWith(SANITIZED_FRAGMENT_PREFIX)) {
     normalizedId = normalizedId.slice(SANITIZED_FRAGMENT_PREFIX.length);
@@ -21,23 +21,36 @@ function normalizeSanitizedFragmentId(id: string): string {
   return normalizedId;
 }
 
-function findMarkdownFragmentTarget(anchor: HTMLAnchorElement, href: string): HTMLElement | null {
-  const decodedId = decodeMarkdownFragmentId(href);
+export function findMarkdownFragmentInContainer(
+  container: ParentNode,
+  fragment: string,
+): HTMLElement | null {
+  const decodedId = decodeMarkdownFragmentId(fragment);
   const normalizedId = normalizeSanitizedFragmentId(decodedId);
-  const matchesFragment = (element: HTMLElement) =>
-    element.id === decodedId || normalizeSanitizedFragmentId(element.id) === normalizedId;
+  const normalizedLower = normalizedId.toLowerCase();
+  const candidates = Array.from(container.querySelectorAll<HTMLElement>("[id], a[name]"));
+  const exact = candidates.find((element) => {
+    const id = element.id || element.getAttribute("name") || "";
+    return id === decodedId || normalizeSanitizedFragmentId(id) === normalizedId;
+  });
+  if (exact) return exact;
+  return (
+    candidates.find((element) => {
+      const id = element.id || element.getAttribute("name") || "";
+      return normalizeSanitizedFragmentId(id).toLowerCase() === normalizedLower;
+    }) ?? null
+  );
+}
+
+function findMarkdownFragmentTarget(anchor: HTMLAnchorElement, href: string): HTMLElement | null {
   const markdownRoot = anchor.closest<HTMLElement>(".chat-markdown");
   if (markdownRoot) {
-    const localTargets = Array.from(markdownRoot.querySelectorAll<HTMLElement>("[id]"));
-    const localTarget = localTargets.find(matchesFragment);
+    const localTarget = findMarkdownFragmentInContainer(markdownRoot, href);
     if (localTarget) return localTarget;
   }
 
-  return (
-    document.getElementById(decodedId) ??
-    Array.from(document.querySelectorAll<HTMLElement>("[id]")).find(matchesFragment) ??
-    null
-  );
+  const decodedId = decodeMarkdownFragmentId(href);
+  return document.getElementById(decodedId) ?? findMarkdownFragmentInContainer(document, href);
 }
 
 export function handleMarkdownFragmentClick(

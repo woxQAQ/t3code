@@ -631,17 +631,82 @@ export function resolveMarkdownFileLinkTarget(
   return resolveMarkdownFileLink(href, cwd, baseDir)?.targetPath ?? null;
 }
 
+function extractMarkdownFileLinkHash(href: string): string {
+  const normalized = normalizeMarkdownLinkDestination(href);
+  const sandboxPrefix = /^sandbox:(?=\/)/i.exec(normalized);
+  if (sandboxPrefix) {
+    return splitMarkdownLinkSearchAndHash(normalized.slice(sandboxPrefix[0].length)).hash;
+  }
+  if (normalized.toLowerCase().startsWith("file:")) {
+    return parseFileUrlHref(normalized)?.hash ?? "";
+  }
+  return splitMarkdownLinkSearchAndHash(normalized).hash;
+}
+
+function extractMarkdownFileLinkFragment(
+  href: string | undefined,
+  position: FilePathPosition,
+): string | undefined {
+  if (!href || position.line !== undefined) return undefined;
+  const hash = extractMarkdownFileLinkHash(href).trim();
+  if (!hash.startsWith("#") || hash.length <= 1) return undefined;
+  const decoded = safeDecodeURIComponent(hash.slice(1)).trim();
+  return decoded.length > 0 ? decoded : undefined;
+}
+
+function collapseResolvedDotSegments(target: string): string {
+  if (!target.includes("/.") && !target.includes("\\.")) return target;
+  const separator =
+    target.startsWith("\\\\") ? "\\" : /^[A-Za-z]:\\/.test(target) ? "\\" : "/";
+  let prefix = "";
+  let rest = target;
+  if (target.startsWith("\\\\")) {
+    const match = /^\\\\[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/.exec(target);
+    if (!match) return target;
+    prefix = `${match[0].replace(/[\\/]+$/, "")}\\`;
+    rest = target.slice(match[0].length);
+  } else if (/^[A-Za-z]:[\\/]/.test(target)) {
+    prefix = `${target.slice(0, 2)}${separator}`;
+    rest = target.slice(3);
+  } else if (target.startsWith("/")) {
+    prefix = "/";
+    rest = target.slice(1);
+  } else {
+    return target;
+  }
+
+  const trailingSlash = rest.length > 0 && /[\\/]$/.test(rest);
+  const resolved: string[] = [];
+  for (const segment of rest.split(/[\\/]/)) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      resolved.pop();
+    } else {
+      resolved.push(segment);
+    }
+  }
+  const body = resolved.join(separator);
+  if (body.length === 0) return prefix;
+  return `${prefix}${body}${trailingSlash ? separator : ""}`;
+}
+
 /** Resolves the displayed position and the editor target, which opens at the start line. */
 export function resolveMarkdownFileLink(
   href: string | undefined,
   cwd?: string,
   baseDir: string | undefined = cwd,
-): { sourcePath: string; targetPath: string; position: FilePathPosition } | null {
+): {
+  sourcePath: string;
+  targetPath: string;
+  position: FilePathPosition;
+  fragment?: string;
+} | null {
   const source = href ? parseMarkdownFileLink(href) : null;
   if (!source) return null;
 
   const targetPath = resolveParsedFileLinkTarget(source, cwd, baseDir);
   if (!targetPath) return null;
+  const fragment = extractMarkdownFileLinkFragment(href, source);
   return {
     sourcePath: source.path,
     targetPath,
@@ -649,6 +714,7 @@ export function resolveMarkdownFileLink(
       ...splitFilePathPosition(targetPath),
       ...(source.endLine !== undefined ? { endLine: source.endLine } : {}),
     },
+    ...(fragment !== undefined ? { fragment } : {}),
   };
 }
 
@@ -659,14 +725,20 @@ function resolveParsedFileLinkTarget(
 ): string | null {
   const pathWithPosition = formatFilePathPosition(target);
   if (!isRelativeFilePath(pathWithPosition)) {
+    const normalizedPath = collapseResolvedDotSegments(target.path);
     // Opening a network path makes Windows sign in to its host with the user's
     // NTLM credentials, so only the project's own share becomes a file link.
-    return isNetworkPath(target.path) && workspaceRelativeFilePath(target.path, cwd) === null
+    return isNetworkPath(normalizedPath) && workspaceRelativeFilePath(normalizedPath, cwd) === null
       ? null
-      : pathWithPosition;
+      : formatFilePathPosition({ ...target, path: normalizedPath });
   }
   if (!baseDir) return null;
-  return resolvePathLinkTarget(pathWithPosition, baseDir);
+  const resolved = resolvePathLinkTarget(pathWithPosition, baseDir);
+  const resolvedPosition = splitFilePathPosition(resolved);
+  return formatFilePathPosition({
+    ...resolvedPosition,
+    path: collapseResolvedDotSegments(resolvedPosition.path),
+  });
 }
 
 export function isWindowsDrivePathHref(href: string): boolean {
