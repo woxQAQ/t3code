@@ -18,12 +18,17 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,
+  THEME_SYNTAX_ROLES,
   type ThemeAppearance,
   type ThemeColorRole,
   type ThemeColors,
   type ThemeDefinition,
+  type ThemeSyntaxColors,
+  type ThemeSyntaxRole,
+  type ThemeSyntaxVariants,
   type ThemeVariants,
 } from "@t3tools/shared/themePalettes";
+import { applyAppSyntaxPalette, clearAppSyntaxPalette } from "./lib/appSyntaxPalette";
 import {
   CONTEXT_CHIP_ACCENTS,
   contextChipColorVariable,
@@ -36,8 +41,25 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
-export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
+export {
+  EMBER_THEME,
+  GROVE_THEME,
+  IRIS_THEME,
+  OCEAN_THEME,
+  T3_CHAT_THEME,
+  THEME_COLOR_ROLES,
+  THEME_SYNTAX_ROLES,
+};
+export type {
+  ThemeAppearance,
+  ThemeColorRole,
+  ThemeColors,
+  ThemeDefinition,
+  ThemeSyntaxColors,
+  ThemeSyntaxRole,
+  ThemeSyntaxVariants,
+  ThemeVariants,
+};
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
 const GROVE_THEME_ID = "grove" as const;
@@ -57,6 +79,7 @@ export const ThemePreference = Schema.String;
 export type ThemePreference = typeof ThemePreference.Type;
 
 const THEME_COLOR_ROLE_SET: ReadonlySet<string> = new Set(THEME_COLOR_ROLES);
+const THEME_SYNTAX_ROLE_SET: ReadonlySet<string> = new Set(THEME_SYNTAX_ROLES);
 export type ThemeColorOverrides = Readonly<Partial<Record<ThemeColorRole, string>>>;
 export type ThemeVariantOverrides = Readonly<Partial<Record<ThemeAppearance, ThemeColorOverrides>>>;
 export type ThemePreferenceMode = ThemeAppearance | "system";
@@ -68,6 +91,8 @@ export type ThemeFile = Readonly<{
   appearance: ThemeAppearance;
   colors: ThemeColorOverrides;
   variants?: ThemeVariantOverrides;
+  syntax?: ThemeSyntaxColors;
+  syntaxVariants?: ThemeSyntaxVariants;
   collection?: ThemeCollection;
   managed?: boolean;
   css?: string;
@@ -176,6 +201,32 @@ function parseStoredThemeVariants(
   return Object.keys(variants).length > 0 ? variants : undefined;
 }
 
+function lenientThemeSyntaxOverrides(value: unknown): ThemeSyntaxColors | undefined {
+  if (!isRecord(value)) return undefined;
+  const overrides: Partial<Record<ThemeSyntaxRole, string>> = {};
+  for (const [role, color] of Object.entries(value)) {
+    const normalized = toCanonicalThemeColor(color);
+    if (THEME_SYNTAX_ROLE_SET.has(role) && normalized) {
+      overrides[role as ThemeSyntaxRole] = normalized;
+    }
+  }
+  return Object.keys(overrides).length > 0 ? overrides : undefined;
+}
+
+function parseStoredThemeSyntaxVariants(
+  value: unknown,
+  baseAppearance: ThemeAppearance,
+): ThemeSyntaxVariants | undefined {
+  if (!isRecord(value)) return undefined;
+  const variants: Partial<Record<ThemeAppearance, ThemeSyntaxColors>> = {};
+  for (const [appearance, syntax] of Object.entries(value)) {
+    if (!isThemeAppearance(appearance) || appearance === baseAppearance) continue;
+    const parsed = lenientThemeSyntaxOverrides(syntax);
+    if (parsed) variants[appearance] = parsed;
+  }
+  return Object.keys(variants).length > 0 ? variants : undefined;
+}
+
 function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (!isRecord(value)) return null;
   if (!isThemeId(value.id) || RESERVED_THEME_IDS.has(value.id)) return null;
@@ -184,6 +235,8 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (!colors) return null;
   const variants = parseStoredThemeVariants(value.variants, value.appearance);
   if (value.variants !== undefined && variants === null) return null;
+  const syntax = lenientThemeSyntaxOverrides(value.syntax);
+  const syntaxVariants = parseStoredThemeSyntaxVariants(value.syntaxVariants, value.appearance);
   const collection = parseThemeCollection(value.collection);
 
   return {
@@ -192,6 +245,8 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
     appearance: value.appearance,
     colors,
     ...(variants ? { variants } : {}),
+    ...(syntax ? { syntax } : {}),
+    ...(syntaxVariants ? { syntaxVariants } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(isThemeCss(value.css) && value.css.length > 0 ? { css: value.css } : {}),
@@ -561,6 +616,8 @@ function decodeThemeColors(colors: ThemeColors): ThemeColors {
 }
 
 function canonicalizeThemeDefinition(theme: ThemeDefinition): ThemeDefinition {
+  const syntax = lenientThemeSyntaxOverrides(theme.syntax);
+  const syntaxVariants = parseStoredThemeSyntaxVariants(theme.syntaxVariants, theme.appearance);
   return {
     ...theme,
     colors: decodeThemeColors(theme.colors),
@@ -574,6 +631,8 @@ function canonicalizeThemeDefinition(theme: ThemeDefinition): ThemeDefinition {
           ) as ThemeVariants,
         }
       : {}),
+    ...(syntax ? { syntax } : {}),
+    ...(syntaxVariants ? { syntaxVariants } : {}),
   };
 }
 
@@ -1260,6 +1319,14 @@ export function getThemeColorsForMode(
   return theme.variants?.[mode] ?? null;
 }
 
+export function getThemeSyntaxForMode(
+  theme: ThemeDefinition,
+  mode: ThemeAppearance,
+): ThemeSyntaxColors | undefined {
+  if (mode === theme.appearance) return theme.syntax;
+  return theme.syntaxVariants?.[mode];
+}
+
 export function getThemeModes(theme: ThemeDefinition): ReadonlyArray<ThemeAppearance> {
   return (["light", "dark"] as const).filter((mode) => getThemeColorsForMode(theme, mode) !== null);
 }
@@ -1609,12 +1676,17 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
     }
   }
 
+  const syntax = lenientThemeSyntaxOverrides(value.syntax);
+  const syntaxVariants = parseStoredThemeSyntaxVariants(value.syntaxVariants, appearance);
+
   return {
     id,
     label: name.trim(),
     appearance,
     colors: { ...fallback, ...overrides },
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
+    ...(syntax ? { syntax } : {}),
+    ...(syntaxVariants ? { syntaxVariants } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(value.css ? { css: value.css } : {}),
@@ -1629,6 +1701,8 @@ export function renameTheme(theme: ThemeDefinition, name: string): ThemeDefiniti
     appearance: theme.appearance,
     colors: theme.colors,
     ...(theme.variants ? { variants: theme.variants } : {}),
+    ...(theme.syntax ? { syntax: theme.syntax } : {}),
+    ...(theme.syntaxVariants ? { syntaxVariants: theme.syntaxVariants } : {}),
     ...(theme.managed ? { managed: true } : {}),
     ...(theme.css ? { css: theme.css } : {}),
   });
@@ -1643,6 +1717,8 @@ export function serializeThemeFile(theme: ThemeDefinition): string {
     appearance: canonicalTheme.appearance,
     colors: canonicalTheme.colors,
     ...(canonicalTheme.variants ? { variants: canonicalTheme.variants } : {}),
+    ...(canonicalTheme.syntax ? { syntax: canonicalTheme.syntax } : {}),
+    ...(canonicalTheme.syntaxVariants ? { syntaxVariants: canonicalTheme.syntaxVariants } : {}),
     ...(canonicalTheme.collection ? { collection: canonicalTheme.collection } : {}),
     ...(canonicalTheme.managed ? { managed: true } : {}),
     ...(canonicalTheme.css ? { css: canonicalTheme.css } : {}),
@@ -1736,6 +1812,7 @@ export function applyThemeColorPreview(
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
   applyContextChipVariables(root, colors);
+  applyAppSyntaxPalette(root, { colors, appearance });
   applyThemeCss(css);
   setThemePreviewAppearance(appearance);
 }
@@ -1755,10 +1832,17 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
     root.dataset.themeId = palette.id;
     const mode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
     const colors = getThemeColorsForMode(palette, mode) ?? palette.colors;
+    const explicitSyntax = getThemeSyntaxForMode(palette, mode);
     for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
     applyContextChipVariables(root, colors);
+    applyAppSyntaxPalette(root, {
+      theme: palette,
+      colors,
+      appearance: mode,
+      ...(explicitSyntax ? { explicitSyntax } : {}),
+    });
     return;
   }
 
@@ -1766,6 +1850,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);
   }
+  clearAppSyntaxPalette(root);
   applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
 }
 

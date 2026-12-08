@@ -26,6 +26,10 @@ const MAX_THEMES_PER_EXTENSION = 40;
 const MAX_INCLUDE_DEPTH = 8;
 const MAX_PACKAGE_PATH_LENGTH = 1_024;
 const MAX_COLOR_VALUE_LENGTH = 128;
+const MAX_TOKEN_COLOR_RULES = 2_000;
+const MAX_SCOPES_PER_RULE = 64;
+const MAX_SCOPE_LENGTH = 256;
+const MAX_SEMANTIC_TOKEN_ENTRIES = 512;
 const MAX_RESOLVED_THEME_FILES = MAX_THEMES_PER_EXTENSION * MAX_INCLUDE_DEPTH;
 const SUPPORTED_LICENSES = new Set([
   "0BSD",
@@ -333,6 +337,49 @@ function parseJsoncObject(source: string, description: string): Record<string, u
   return value;
 }
 
+function sanitizeTokenColors(value: unknown): Array<Record<string, unknown>> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const rules: Array<Record<string, unknown>> = [];
+  for (const entry of value) {
+    if (rules.length >= MAX_TOKEN_COLOR_RULES) break;
+    if (!isRecord(entry) || !isRecord(entry.settings)) continue;
+    const foreground = entry.settings.foreground;
+    if (typeof foreground !== "string" || foreground.length > MAX_COLOR_VALUE_LENGTH) continue;
+    let scope: string | string[] | undefined;
+    if (typeof entry.scope === "string" && entry.scope.length <= MAX_SCOPE_LENGTH * 4) {
+      scope = entry.scope;
+    } else if (Array.isArray(entry.scope)) {
+      const sanitizedScopes = entry.scope
+        .filter((item): item is string => typeof item === "string" && item.length <= MAX_SCOPE_LENGTH)
+        .slice(0, MAX_SCOPES_PER_RULE);
+      if (sanitizedScopes.length > 0) scope = sanitizedScopes;
+    }
+    if (scope === undefined) continue;
+    rules.push({ scope, settings: { foreground } });
+  }
+  return rules.length > 0 ? rules : undefined;
+}
+
+function sanitizeSemanticTokenColors(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const result: Record<string, string> = {};
+  let count = 0;
+  for (const [key, entry] of Object.entries(value)) {
+    if (count >= MAX_SEMANTIC_TOKEN_ENTRIES) break;
+    if (key.length > MAX_SCOPE_LENGTH) continue;
+    const foreground =
+      typeof entry === "string"
+        ? entry
+        : isRecord(entry) && typeof entry.foreground === "string"
+          ? entry.foreground
+          : null;
+    if (!foreground || foreground.length > MAX_COLOR_VALUE_LENGTH) continue;
+    result[key] = foreground;
+    count += 1;
+  }
+  return count > 0 ? result : undefined;
+}
+
 function sanitizeThemeObject(value: Record<string, unknown>): Record<string, unknown> {
   const colors: Record<string, string> = {};
   if (isRecord(value.colors)) {
@@ -346,9 +393,13 @@ function sanitizeThemeObject(value: Record<string, unknown>): Record<string, unk
       }
     }
   }
+  const tokenColors = sanitizeTokenColors(value.tokenColors);
+  const semanticTokenColors = sanitizeSemanticTokenColors(value.semanticTokenColors);
   return {
     ...(typeof value.include === "string" ? { include: value.include } : {}),
     colors,
+    ...(tokenColors ? { tokenColors } : {}),
+    ...(semanticTokenColors ? { semanticTokenColors } : {}),
   };
 }
 
@@ -581,6 +632,13 @@ async function loadThemeObject(
   const nextAncestors = new Set(ancestors);
   nextAncestors.add(path);
   const base = await loadThemeObject(zip, includePath, cache, budget, nextAncestors, signal);
+  const baseTokenColors = Array.isArray(base.tokenColors) ? base.tokenColors : [];
+  const childTokenColors = Array.isArray(value.tokenColors) ? value.tokenColors : [];
+  const mergedTokenColors = [...baseTokenColors, ...childTokenColors].slice(-MAX_TOKEN_COLOR_RULES);
+  const mergedSemanticTokenColors = {
+    ...(isRecord(base.semanticTokenColors) ? base.semanticTokenColors : {}),
+    ...(isRecord(value.semanticTokenColors) ? value.semanticTokenColors : {}),
+  };
   const resolved = {
     ...base,
     ...value,
@@ -588,6 +646,10 @@ async function loadThemeObject(
       ...(isRecord(base.colors) ? base.colors : {}),
       ...(isRecord(value.colors) ? value.colors : {}),
     },
+    ...(mergedTokenColors.length > 0 ? { tokenColors: mergedTokenColors } : {}),
+    ...(Object.keys(mergedSemanticTokenColors).length > 0
+      ? { semanticTokenColors: mergedSemanticTokenColors }
+      : {}),
   };
   cache.set(path, resolved);
   return resolved;

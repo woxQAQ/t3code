@@ -17,6 +17,8 @@ import {
   type ThemeAppearance,
   type ThemeColorRole,
   type ThemeDefinition,
+  type ThemeSyntaxColors,
+  type ThemeSyntaxRole,
 } from "./themePalette";
 
 type VsCodeRgba = { r: number; g: number; b: number; a: number };
@@ -129,6 +131,163 @@ function contrastRatio(first: VsCodeRgb, second: VsCodeRgb): number {
 
 function hexToRgb(value: string): VsCodeRgb {
   return parseVsCodeColor(themeColorToHex(value) ?? value) ?? { r: 0, g: 0, b: 0, a: 1 };
+}
+
+const VSCODE_SYNTAX_SCOPES: Readonly<Record<ThemeSyntaxRole, ReadonlyArray<string>>> = {
+  comment: ["comment", "comment.line", "comment.block", "punctuation.definition.comment"],
+  string: ["string", "string.quoted", "string.quoted.double", "string.template"],
+  stringEscape: ["constant.character.escape", "string.regexp", "constant.other.character-class"],
+  constant: ["constant.language", "constant.other", "support.constant", "variable.other.constant", "constant"],
+  number: ["constant.numeric", "constant.numeric.integer", "constant.numeric.float", "constant.language.boolean"],
+  keyword: ["keyword.control", "keyword", "storage.type", "storage.modifier", "storage"],
+  operator: ["keyword.operator", "keyword.operator.assignment", "keyword.operator.arithmetic"],
+  function: ["entity.name.function", "support.function", "entity.name.method", "meta.function-call"],
+  type: ["entity.name.type", "support.type", "entity.name.class", "support.class"],
+  variable: ["variable.other.readwrite", "variable.other", "variable"],
+  variableBuiltin: ["variable.language", "variable.language.this", "variable.language.self", "support.variable"],
+  parameter: ["variable.parameter", "meta.parameter"],
+  property: [
+    "variable.other.property",
+    "variable.other.object.property",
+    "support.type.property-name",
+    "meta.object-literal.key",
+  ],
+  tag: ["entity.name.tag", "meta.tag", "markup.heading"],
+  attribute: ["entity.other.attribute-name", "entity.other.attribute-name.html"],
+  punctuation: ["punctuation", "punctuation.delimiter", "punctuation.bracket", "meta.brace"],
+  decorator: [
+    "meta.decorator",
+    "entity.name.function.decorator",
+    "punctuation.definition.decorator",
+    "storage.type.annotation",
+  ],
+};
+
+const VSCODE_SEMANTIC_TOKENS: Readonly<Record<ThemeSyntaxRole, ReadonlyArray<string>>> = {
+  comment: ["comment"],
+  string: ["string"],
+  stringEscape: ["regexp"],
+  constant: ["enumMember", "variable.readonly", "constant"],
+  number: ["number"],
+  keyword: ["keyword"],
+  operator: ["operator"],
+  function: ["function", "method"],
+  type: ["type", "class", "interface", "struct", "enum", "typeParameter"],
+  variable: ["variable"],
+  variableBuiltin: ["variable.defaultLibrary", "namespace"],
+  parameter: ["parameter"],
+  property: ["property"],
+  tag: [],
+  attribute: [],
+  punctuation: [],
+  decorator: ["decorator", "macro"],
+};
+
+function parseRuleScopes(scope: unknown): ReadonlyArray<string> {
+  if (typeof scope === "string") {
+    return scope
+      .split(",")
+      .map((part) => part.trim().toLowerCase())
+      .filter(Boolean);
+  }
+  if (Array.isArray(scope)) {
+    return scope
+      .flatMap((entry) => (typeof entry === "string" ? entry.split(",") : []))
+      .map((part) => part.trim().toLowerCase())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function scoreScopeMatch(ruleScope: string, candidate: string): number {
+  if (ruleScope === candidate) return 400;
+  if (!ruleScope.includes(" ")) {
+    if (candidate.startsWith(`${ruleScope}.`)) {
+      const depth = ruleScope.split(".").length;
+      return 200 + depth * 20;
+    }
+    if (ruleScope.startsWith(`${candidate}.`)) {
+      return 120;
+    }
+    return 0;
+  }
+  const lastSegment = ruleScope.split(/\s+/).at(-1);
+  if (lastSegment === candidate) return 80;
+  return 0;
+}
+
+function extractVsCodeSyntaxColors(
+  value: Record<string, unknown>,
+  surfaceRgb: VsCodeRgb,
+): ThemeSyntaxColors | undefined {
+  const rules: Array<{ scopes: ReadonlyArray<string>; hex: string; index: number }> = [];
+  if (Array.isArray(value.tokenColors)) {
+    for (const [index, entry] of value.tokenColors.entries()) {
+      if (!isRecord(entry) || !isRecord(entry.settings)) continue;
+      const parsed = parseVsCodeColor(entry.settings.foreground);
+      if (!parsed) continue;
+      const scopes = parseRuleScopes(entry.scope);
+      if (scopes.length === 0) continue;
+      rules.push({ scopes, hex: flattenOver(parsed, surfaceRgb), index });
+    }
+  }
+
+  const semanticMap = new Map<string, string>();
+  if (isRecord(value.semanticTokenColors)) {
+    for (const [key, entry] of Object.entries(value.semanticTokenColors)) {
+      const rawColor =
+        typeof entry === "string"
+          ? entry
+          : isRecord(entry) && typeof entry.foreground === "string"
+            ? entry.foreground
+            : null;
+      const parsed = parseVsCodeColor(rawColor);
+      if (parsed) semanticMap.set(key.toLowerCase(), flattenOver(parsed, surfaceRgb));
+    }
+  }
+
+  if (rules.length === 0 && semanticMap.size === 0) return undefined;
+
+  const syntax: Partial<Record<ThemeSyntaxRole, string>> = {};
+  for (const [role, candidates] of Object.entries(VSCODE_SYNTAX_SCOPES) as Array<
+    [ThemeSyntaxRole, ReadonlyArray<string>]
+  >) {
+    let bestHex: string | null = null;
+    let bestScore = 0;
+    let bestRuleIndex = -1;
+    for (const [candidateIndex, candidate] of candidates.entries()) {
+      const candidateBoost = (candidates.length - candidateIndex) * 10;
+      for (const rule of rules) {
+        for (const scope of rule.scopes) {
+          const matchScore = scoreScopeMatch(scope, candidate);
+          if (matchScore === 0) continue;
+          const totalScore = matchScore * 10 + candidateBoost;
+          if (
+            totalScore > bestScore ||
+            (totalScore === bestScore && rule.index > bestRuleIndex)
+          ) {
+            bestScore = totalScore;
+            bestRuleIndex = rule.index;
+            bestHex = rule.hex;
+          }
+        }
+      }
+    }
+
+    if (!bestHex || bestScore < 4_000) {
+      for (const semanticKey of VSCODE_SEMANTIC_TOKENS[role]) {
+        const semanticHex = semanticMap.get(semanticKey.toLowerCase());
+        if (semanticHex) {
+          bestHex = semanticHex;
+          break;
+        }
+      }
+    }
+
+    if (bestHex) syntax[role] = bestHex;
+  }
+
+  return Object.keys(syntax).length > 0 ? syntax : undefined;
 }
 
 export function isVsCodeThemeFile(value: unknown): boolean {
@@ -381,6 +540,9 @@ export function parseVsCodeThemeFile(value: unknown): ThemeDefinition {
   );
   overrides.accentForeground = readableOn(accentHex, derived.accentForeground, "button.foreground");
 
+  const finalColors = { ...derived, ...overrides };
+  const syntax = extractVsCodeSyntaxColors(value, hexToRgb(finalColors.codeBackground));
+
   const name = resolveName(value);
   const generatedId = themeIdFromName(name);
   return parseThemeFile({
@@ -388,7 +550,8 @@ export function parseVsCodeThemeFile(value: unknown): ThemeDefinition {
     ...(isReservedThemeId(generatedId) ? { id: `${generatedId}-vscode` } : {}),
     name,
     appearance,
-    colors: { ...derived, ...overrides },
+    colors: finalColors,
+    ...(syntax ? { syntax } : {}),
   });
 }
 
@@ -440,6 +603,8 @@ export function pairVsCodeThemes(
             appearance: "light",
             colors: light.colors,
             variants: { dark: dark.colors },
+            ...(light.syntax ? { syntax: light.syntax } : {}),
+            ...(dark.syntax ? { syntaxVariants: { dark: dark.syntax } } : {}),
             css: light.css ?? dark.css,
           }),
         });

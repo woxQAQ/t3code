@@ -94,12 +94,39 @@ export const THEME_COLOR_ROLES = [
 export type ThemeColorRole = (typeof THEME_COLOR_ROLES)[number];
 export type ThemeColors = Readonly<Record<ThemeColorRole, string>>;
 export type ThemeVariants = Readonly<Partial<Record<ThemeAppearance, ThemeColors>>>;
+
+export const THEME_SYNTAX_ROLES = [
+  "comment",
+  "string",
+  "stringEscape",
+  "constant",
+  "number",
+  "keyword",
+  "operator",
+  "function",
+  "type",
+  "variable",
+  "variableBuiltin",
+  "parameter",
+  "property",
+  "tag",
+  "attribute",
+  "punctuation",
+  "decorator",
+] as const;
+
+export type ThemeSyntaxRole = (typeof THEME_SYNTAX_ROLES)[number];
+export type ThemeSyntaxColors = Readonly<Partial<Record<ThemeSyntaxRole, string>>>;
+export type ThemeSyntaxVariants = Readonly<Partial<Record<ThemeAppearance, ThemeSyntaxColors>>>;
+
 export type ThemeDefinition = Readonly<{
   id: string;
   label: string;
   appearance: ThemeAppearance;
   colors: ThemeColors;
   variants?: ThemeVariants;
+  syntax?: ThemeSyntaxColors;
+  syntaxVariants?: ThemeSyntaxVariants;
   collection?: Readonly<{ id: string; label: string }>;
   sidebarArtwork?: boolean;
   managed?: boolean;
