@@ -32,7 +32,10 @@ export type SyntaxCssToken =
   | "decorator"
   | "diff-plus"
   | "diff-minus"
-  | "diff-delta";
+  | "diff-delta"
+  | "editor-selection"
+  | "editor-active-line"
+  | "editor-cursor";
 
 export const SYNTAX_ROLE_TO_CSS_TOKEN: Readonly<Record<ThemeSyntaxRole, SyntaxCssToken>> = {
   comment: "comment",
@@ -304,6 +307,8 @@ function toCssVariableZedTheme(
   const pickString = (value: unknown, fallback: string): string =>
     typeof value === "string" ? value : fallback;
 
+  const basePlayer = Array.isArray(baseStyle.players) ? baseStyle.players[0] : undefined;
+
   const defaults: Record<string, string> = {
     background: pickString(
       baseStyle["editor.background"] ?? baseStyle.background,
@@ -316,6 +321,15 @@ function toCssVariableZedTheme(
     "diff-plus": pickString(baseStyle.created, isLight ? "#18a46c" : "#07c480"),
     "diff-minus": pickString(baseStyle.deleted, isLight ? "#d52c36" : "#ff2e3f"),
     "diff-delta": pickString(baseStyle.modified, "#009fff"),
+    "editor-selection": pickString(
+      basePlayer?.selection ?? baseStyle["element.selected"],
+      isLight ? "#009fff2e" : "#009fff4d",
+    ),
+    "editor-active-line": pickString(
+      baseStyle["editor.active_line.background"],
+      isLight ? "#dfebff8c" : "#19283c8c",
+    ),
+    "editor-cursor": pickString(basePlayer?.cursor, "#009fff"),
   };
 
   // Seed each syntax role's default from its canonical scope so stock theme colors stay exact.
@@ -356,6 +370,8 @@ function toCssVariableZedTheme(
       text: "foreground",
       "editor.background": "background",
       "editor.foreground": "foreground",
+      "editor.active_line.background": "editor-active-line",
+      players: [{ cursor: "editor-cursor", selection: "editor-selection" }],
       created: "diff-plus",
       deleted: "diff-minus",
       modified: "diff-delta",

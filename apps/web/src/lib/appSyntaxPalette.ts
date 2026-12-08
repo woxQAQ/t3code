@@ -34,6 +34,9 @@ const EXTRA_SYNTAX_CSS_TOKENS: ReadonlyArray<SyntaxCssToken> = [
   "background",
   "foreground",
   "link",
+  "editor-selection",
+  "editor-active-line",
+  "editor-cursor",
 ];
 
 export const ALL_SYNTAX_CSS_VARIABLES: ReadonlyArray<string> = [
@@ -562,6 +565,11 @@ export function deriveAppSyntaxVariables(
     4.5,
     direction,
   );
+  variables[`${SYNTAX_CSS_VARIABLE_PREFIX}editor-selection`] =
+    `color-mix(in srgb, ${colors.accent} ${isDark ? "32%" : "22%"}, transparent)`;
+  variables[`${SYNTAX_CSS_VARIABLE_PREFIX}editor-active-line`] =
+    `color-mix(in srgb, ${colors.codeForeground} ${isDark ? "7%" : "5%"}, transparent)`;
+  variables[`${SYNTAX_CSS_VARIABLE_PREFIX}editor-cursor`] = colors.accent;
 
   return variables;
 }

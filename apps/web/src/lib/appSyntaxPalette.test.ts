@@ -74,6 +74,14 @@ describe("CSS-variable-backed syntax themes", () => {
         );
       }
       expect(new Set(colors).size).toBeGreaterThan(4);
+
+      const resolved = await getResolvedOrResolveTheme(theme, "highlights");
+      expect(resolved.colors?.["editor.selectionBackground"]).toMatch(
+        new RegExp(`^var\\(${SYNTAX_CSS_VARIABLE_PREFIX}editor-selection, #[0-9a-f]{6,8}\\)$`, "i"),
+      );
+      expect(resolved.colors?.["editorCursor.foreground"]).toMatch(
+        new RegExp(`^var\\(${SYNTAX_CSS_VARIABLE_PREFIX}editor-cursor, #[0-9a-f]{6,8}\\)$`, "i"),
+      );
     }
   });
 
