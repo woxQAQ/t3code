@@ -32,6 +32,7 @@
 let
   pname = "t3code";
   inherit (versionInfo) version;
+  upstreamVersion = lib.removePrefix "v" versionInfo.upstreamTag;
   nodejs = nodejs_26;
 
   rootPath = ../.;
@@ -65,7 +66,7 @@ let
 
   resourceMonitor = rustPlatform.buildRustPackage {
     pname = "t3code-resource-monitor";
-    inherit version;
+    version = upstreamVersion;
     src = ../native/resource-monitor;
     cargoLock.lockFile = ../native/resource-monitor/Cargo.lock;
     checkFlags = [
@@ -78,14 +79,14 @@ let
 
   hyprlandSnapShot = rustPlatform.buildRustPackage {
     pname = "t3code-hyprland-snap-shot";
-    inherit version;
+    version = upstreamVersion;
     src = ../native/hyprland-snap-shot;
     cargoLock.lockFile = ../native/hyprland-snap-shot/Cargo.lock;
   };
 
   kdeSnapShot = rustPlatform.buildRustPackage {
     pname = "t3code-kde-snap-shot";
-    inherit version;
+    version = upstreamVersion;
     src = ../native/kde-snap-shot;
     cargoLock.lockFile = ../native/kde-snap-shot/Cargo.lock;
     # Spawns dbus-daemon --session, unavailable in the sandbox.
@@ -348,6 +349,18 @@ stdenv.mkDerivation {
   nativeInstallCheckInputs = [ versionCheckHook ];
   preInstallCheck = ''
     export HOME="$TMPDIR"
+  '';
+  postInstallCheck = ''
+    clientAssets="$out/libexec/t3code/apps/server/dist/client/assets"
+    grep -rq "byFolderNameExpanded" "$clientAssets" || {
+      echo "error: @pierre/trees material-icon patch missing from built client assets" >&2
+      exit 1
+    }
+    grep -rq "isNushell" "$clientAssets" || {
+      echo "error: @pierre/highlights nushell patch missing from built client assets" >&2
+      exit 1
+    }
+    test -f "$out/libexec/t3code/apps/server/dist/client/material-icons/nushell.svg"
   '';
   versionCheckProgramArg = [ "--version" ];
 

@@ -49,7 +49,11 @@ export function patchPierreTrees(rootDir = process.cwd()) {
 
   for (const dir of dirs) {
     const iconJs = path.join(dir, "dist", "components", "Icon.js");
-    if (fs.readFileSync(iconJs, "utf8").includes("data-icon-token")) {
+    const fileTreeViewJs = path.join(dir, "dist", "render", "FileTreeView.js");
+    if (
+      fs.readFileSync(iconJs, "utf8").includes("if (src != null)") &&
+      fs.readFileSync(fileTreeViewJs, "utf8").includes('"folder-icon"')
+    ) {
       continue;
     }
 

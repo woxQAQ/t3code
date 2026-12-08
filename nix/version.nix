@@ -1,6 +1,6 @@
 {
   upstreamTag = "v0.1.15";
-  version = "0.1.15-wox.2";
+  version = "0.1.15-wox.3";
   pnpmDepsHash = "sha256-x8MQU193jajSmx6WjkiFnVjX7JNHQsqX02DTTE8OJMc=";
 
   # Keep rev in sync with SPDX_LICENSE_LIST_REVISION in scripts/lib/third-party-licenses.ts.
