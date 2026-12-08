@@ -32,11 +32,14 @@ interface DiffCommentAnnotationProps {
   ownerKey?: string;
   kind: "draft" | "comment";
   rangeLabel: string;
+  /** Optional subtle note shown alongside the range pill (e.g. cross-hunk host fallback). */
+  rangeNote?: string | undefined;
   text: string;
   onTextChange?: (text: string) => void;
   onCancel: () => void;
   onComment: (text: string) => void;
   onDelete?: () => void;
+  onRangeHover?: ((hovering: boolean) => void) | undefined;
   placeholder?: string;
   submitLabel?: string;
   pending?: boolean;
@@ -52,11 +55,13 @@ export function DiffCommentAnnotation({
   ownerKey,
   kind,
   rangeLabel,
+  rangeNote,
   text,
   onTextChange,
   onCancel,
   onComment,
   onDelete,
+  onRangeHover,
   placeholder,
   submitLabel,
   pending = false,
@@ -80,6 +85,9 @@ export function DiffCommentAnnotation({
     return () => window.cancelAnimationFrame(frame);
   }, [focusOnMount, kind]);
 
+  const formattedRange = rangeLabel ? reviewCommentRangeText(rangeLabel, messages) : "";
+  const isRange = / to |\d+ lines$/u.test(rangeLabel);
+
   if (kind === "comment") {
     return (
       <div
@@ -87,14 +95,26 @@ export function DiffCommentAnnotation({
         className="group/comment flex min-w-0 items-start gap-2.5 border-s-2 border-primary/55 bg-primary/[0.045] px-3 py-2.5 font-sans text-foreground selection:bg-primary selection:text-primary-foreground"
         contentEditable={false}
         onPointerDown={(event) => event.stopPropagation()}
+        onMouseEnter={onRangeHover ? () => onRangeHover(true) : undefined}
+        onMouseLeave={onRangeHover ? () => onRangeHover(false) : undefined}
       >
         <MessageCircle className="size-3.5 h-5 shrink-0 text-primary/70" aria-hidden="true" />
-        <p
-          className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-5"
-          dir={textDirection(displayedText)}
-        >
-          {displayedText}
-        </p>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {isRange && formattedRange ? (
+            <span
+              data-diff-comment-range
+              className="w-fit rounded bg-primary/10 px-1.5 py-0.5 font-mono text-3xs font-medium text-primary"
+            >
+              {formattedRange}
+            </span>
+          ) : null}
+          <p
+            className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-5"
+            dir={textDirection(displayedText)}
+          >
+            {displayedText}
+          </p>
+        </div>
         {onDelete ? (
           <span className="-my-1 -mr-1 flex shrink-0 opacity-0 transition-opacity group-hover/comment:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
             <Button
@@ -131,6 +151,23 @@ export function DiffCommentAnnotation({
       contentEditable={false}
       onPointerDown={(event) => event.stopPropagation()}
     >
+      {formattedRange || rangeNote ? (
+        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+          {formattedRange ? (
+            <span
+              data-diff-comment-range
+              className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-3xs font-medium text-primary"
+            >
+              {formattedRange}
+            </span>
+          ) : null}
+          {rangeNote ? (
+            <span data-diff-comment-range-note className="text-3xs text-muted-foreground">
+              {rangeNote}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <PullRequestMarkdownTextarea
         ref={textareaRef}
         completionScope={completionScope}

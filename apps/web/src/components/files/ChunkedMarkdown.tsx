@@ -4,15 +4,24 @@ import { useEffect, useRef, type KeyboardEventHandler, type RefObject } from "re
 
 import type { MarkdownDocumentNavigation } from "~/components/ChatMarkdown";
 import { findMarkdownFragmentInContainer } from "~/components/chat/markdownFragments";
+import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { Spinner } from "~/components/ui/spinner";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { FileScrollPosition } from "~/rightPanelStore";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { findMarkdownAnchorTarget } from "./markdownAnchors";
+import {
+  MarkdownSelectionCommentLayer,
+  type MarkdownCommentingTarget,
+} from "./MarkdownSelectionCommentLayer";
 import {
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
   type MarkdownChunk,
   withMarkdownDefinitions,
 } from "@t3tools/shared/markdownChunks";
+
+const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
 
 const ESTIMATED_LINE_PX = 24;
 const MAX_SAVED_POSITIONS = 100;
@@ -24,6 +33,8 @@ const savedPositions = new Map<string, { readonly index: number; readonly viewOf
 interface ChunkItem {
   readonly index: number;
   readonly start: number;
+  readonly startLine: number;
+  readonly endLine: number;
   readonly chunk: MarkdownChunk;
 }
 
@@ -46,6 +57,7 @@ export function ChunkedMarkdown(props: {
   readonly scrollPositionReaderRef?:
     | RefObject<(() => FileScrollPosition | null) | null>
     | undefined;
+  readonly commenting?: MarkdownCommentingTarget | undefined;
   readonly onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
@@ -53,6 +65,7 @@ export function ChunkedMarkdown(props: {
 }) {
   const {
     chunks,
+    commenting,
     documentNavigation,
     navigationSource,
     onTaskListChange,
@@ -61,14 +74,32 @@ export function ChunkedMarkdown(props: {
     revealRequestId,
     scrollPositionReaderRef,
   } = props;
+  const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
+  const reviewComments = useComposerDraftStore((store) =>
+    commenting
+      ? (store.getComposerDraft(commenting.composerDraftTarget)?.reviewComments ??
+        EMPTY_REVIEW_COMMENTS)
+      : EMPTY_REVIEW_COMMENTS,
+  );
+  const fileComments = commenting
+    ? reviewComments.filter((comment) => comment.sectionId === `file:${props.relativePath}`)
+    : EMPTY_REVIEW_COMMENTS;
   const items: ChunkItem[] = [];
   let start = 0;
   let lines = 0;
   for (const [index, chunk] of chunks.entries()) {
-    items.push({ index, start, chunk });
+    const startLine = lines + 1;
+    const endLine = lines + Math.max(1, chunk.lines);
+    items.push({ index, start, startLine, endLine, chunk });
     lines += chunk.lines;
     start += chunk.text.length + 1;
   }
+  const fullText = chunks.map((chunk) => chunk.text).join("\n");
+  const selectionChunks = items.map((item) => ({
+    text: item.chunk.text,
+    startLine: item.startLine,
+    endLine: item.endLine,
+  }));
   const containerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<LegendListRef | null>(null);
   const handledNavigationRef = useRef<string | null>(null);
@@ -258,7 +289,7 @@ export function ChunkedMarkdown(props: {
             savedPositions.delete(savedPositions.keys().next().value!);
           }
         }}
-        extraData={props.definitions}
+        extraData={`${props.definitions}:${fileComments.map((c) => `${c.id}:${c.text}`).join("|")}`}
         keyExtractor={(item) => String(item.index)}
         estimatedItemSize={(lines / Math.max(items.length, 1)) * ESTIMATED_LINE_PX}
         drawDistance={800}
@@ -266,35 +297,77 @@ export function ChunkedMarkdown(props: {
         className="h-full scrollbar-gutter-both"
         contentContainerClassName="py-5"
         ListFooterComponent={props.loading ? spinner : null}
-        renderItem={({ item }) => (
-          <div className="pb-5" data-markdown-chunk-index={item.index}>
-            {item.chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS ? (
-              // One block this long (a huge fence or HTML block) is too slow to parse.
-              <pre className="mx-auto max-w-4xl overflow-x-auto px-6 font-mono text-xs whitespace-pre">
-                {item.chunk.text}
-              </pre>
-            ) : (
-              <FileMarkdownPreview
-                text={withMarkdownDefinitions(item.chunk.text, props.definitions)}
-                cwd={props.cwd}
-                relativePath={props.relativePath}
-                threadRef={props.threadRef}
-                workspaceMutationId={props.workspaceMutationId}
-                className="mx-auto max-w-4xl px-6"
-                documentNavigation={documentNavigation}
-                onTaskListChange={
-                  onTaskListChange &&
-                  ((input) =>
-                    onTaskListChange({
-                      markerOffset: item.start + input.markerOffset,
-                      checked: input.checked,
-                    }))
-                }
-              />
-            )}
-          </div>
-        )}
+        renderItem={({ item }) => {
+          const isLastChunk = item.index === items.length - 1;
+          const chunkComments = fileComments.filter((comment) => {
+            const anchorLine = Math.max(1, comment.endIndex + 1);
+            return (
+              (anchorLine >= item.startLine && anchorLine <= item.endLine) ||
+              (isLastChunk && anchorLine > item.endLine)
+            );
+          });
+          return (
+            <div className="pb-5" data-markdown-chunk-index={item.index}>
+              {item.chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS ? (
+                // One block this long (a huge fence or HTML block) is too slow to parse.
+                <pre className="mx-auto max-w-4xl overflow-x-auto px-6 font-mono text-xs whitespace-pre">
+                  {item.chunk.text}
+                </pre>
+              ) : (
+                <FileMarkdownPreview
+                  text={withMarkdownDefinitions(item.chunk.text, props.definitions)}
+                  cwd={props.cwd}
+                  relativePath={props.relativePath}
+                  threadRef={props.threadRef}
+                  workspaceMutationId={props.workspaceMutationId}
+                  className="mx-auto max-w-4xl px-6"
+                  documentNavigation={documentNavigation}
+                  onTaskListChange={
+                    onTaskListChange &&
+                    ((input) =>
+                      onTaskListChange({
+                        markerOffset: item.start + input.markerOffset,
+                        checked: input.checked,
+                      }))
+                  }
+                />
+              )}
+              {commenting && chunkComments.length > 0 ? (
+                <div className="mx-auto mt-3 max-w-4xl space-y-1.5 px-6">
+                  {chunkComments.map((comment) => (
+                    <div
+                      key={comment.id}
+                      className="overflow-hidden rounded-lg border border-border/50"
+                    >
+                      <DiffCommentAnnotation
+                        kind="comment"
+                        rangeLabel={comment.rangeLabel}
+                        text={comment.text}
+                        onCancel={() =>
+                          removeReviewComment(commenting.composerDraftTarget, comment.id)
+                        }
+                        onComment={() => {}}
+                        onDelete={() =>
+                          removeReviewComment(commenting.composerDraftTarget, comment.id)
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        }}
       />
+      {commenting ? (
+        <MarkdownSelectionCommentLayer
+          containerRef={containerRef}
+          relativePath={props.relativePath}
+          fullText={fullText}
+          chunks={selectionChunks}
+          commenting={commenting}
+        />
+      ) : null}
     </div>
   );
 }

@@ -104,7 +104,9 @@ import { createPullRequestDiffFileContentsLoader } from "~/lib/diffFileContents"
 import {
   buildDiffReviewComment,
   diffReviewSelectionId,
-  resolveDiffReviewAnchor,
+  formatPullRequestReviewRangeLabel,
+  resolveDiffReviewAnchorDetail,
+  type DiffReviewRangeFallback,
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -391,10 +393,20 @@ interface DraftAnchor {
   readonly position: PullRequestReviewPosition;
   readonly startPosition?: PullRequestReviewPosition;
   readonly range: SelectedLineRange;
+  readonly rangeFallback?: DiffReviewRangeFallback;
 }
 
 // The viewer remounts a file's annotations when a refresh re-keys it, so draft text lives outside.
 const draftCommentTexts = new WeakMap<DraftAnchor, string>();
+
+function sameSelectedLineRange(a: SelectedLineRange, b: SelectedLineRange): boolean {
+  return (
+    a.start === b.start &&
+    a.end === b.end &&
+    (a.side ?? "additions") === (b.side ?? "additions") &&
+    (a.endSide ?? a.side ?? "additions") === (b.endSide ?? b.side ?? "additions")
+  );
+}
 
 function PullRequestDraftCommentAnnotation({
   draft,
@@ -1125,30 +1137,61 @@ function PullRequestCodeTab({
     range: SelectedLineRange | null,
     context: { item: CodeViewItem<ReviewAnnotationGroup> },
   ) => {
-    if (!range || !canSelectLines || withheldRefetching) return;
+    if (!canSelectLines || withheldRefetching) return;
+    if (!range) {
+      if (draft !== null && (draftCommentTexts.get(draft)?.trim().length ?? 0) === 0) {
+        setDraft(null);
+        setSelectedLines(null);
+      }
+      return;
+    }
     const item = context.item;
     if (item.type !== "diff") return;
     const file = files.find((candidate) => buildFileDiffRenderKey(candidate) === item.id);
     if (!file) return;
-    // On a host without ranged comments a range collapses to its last line: one that silently
-    // lost its first line there would be worse than one line.
     const path = resolveFileDiffPath(file);
     const previousPath = resolveFileDiffPreviousPath(file);
     const sourceFile = parsedSlices
       .flatMap((slice) => (slice?.kind === "files" ? slice.sourceFiles : []))
       .find((candidate) => resolveFileDiffPath(candidate) === path);
     const anchor =
-      (sourceFile && resolveDiffReviewAnchor(sourceFile, range, rangeComments)) ??
-      resolveDiffReviewAnchor(file, range, rangeComments);
+      (sourceFile && resolveDiffReviewAnchorDetail(sourceFile, range, rangeComments)) ??
+      resolveDiffReviewAnchorDetail(file, range, rangeComments);
     if (anchor === null) return;
-    setDraft({
-      identityKey: buildFileDiffIdentityKey(file),
-      fileVersion: buildFileDiffContentVersion(file),
+    const identityKey = buildFileDiffIdentityKey(file);
+    const fileVersion = buildFileDiffContentVersion(file);
+    // Deduplicate back-to-back gutter click + lineSelectionEnd notifications for the same range.
+    if (
+      draft !== null &&
+      draft.identityKey === identityKey &&
+      draft.fileVersion === fileVersion &&
+      sameSelectedLineRange(draft.range, anchor.normalizedRange)
+    ) {
+      return;
+    }
+    const sameFileDraft =
+      draft !== null && draft.identityKey === identityKey && draft.fileVersion === fileVersion;
+    if (draft !== null && !sameFileDraft && (draftCommentTexts.get(draft)?.trim().length ?? 0) > 0) {
+      return;
+    }
+    const nextDraft: DraftAnchor = {
+      identityKey,
+      fileVersion,
       path,
       oldPath: previousPath === path ? null : previousPath,
-      ...anchor,
-      range,
-    });
+      position: anchor.position,
+      ...(anchor.startPosition === undefined ? {} : { startPosition: anchor.startPosition }),
+      range: anchor.normalizedRange,
+      ...(anchor.rangeFallback === undefined ? {} : { rangeFallback: anchor.rangeFallback }),
+    };
+    if (sameFileDraft && draft !== null) {
+      const existingText = draftCommentTexts.get(draft);
+      if (existingText !== undefined) {
+        draftCommentTexts.set(nextDraft, existingText);
+      }
+    }
+    setSelectedLines({ id: item.id, range: anchor.normalizedRange });
+    setDraft(nextDraft);
   };
 
   const finishSelection = (
@@ -1258,7 +1301,7 @@ function PullRequestCodeTab({
           )
         : loadDiffFiles(fileDiff),
     enableGutterUtility: canSelectLines && draft === null && !withheldRefetching,
-    enableLineSelection: canSelectLines && draft === null && !withheldRefetching,
+    enableLineSelection: canSelectLines && !withheldRefetching,
     onGutterUtilityClick: beginComment,
     onLineSelectionEnd: beginComment,
     onPostRender: (fileContainer: HTMLElement, instance: object) => {
@@ -1301,7 +1344,11 @@ function PullRequestCodeTab({
     return true;
   };
 
-  const renderThreadCard = (thread: PullRequestReviewThread, hidden?: boolean) => (
+  const renderThreadCard = (
+    thread: PullRequestReviewThread,
+    hidden?: boolean,
+    fileKey?: string,
+  ) => (
     <ReviewThreadCard
       // Host thread ids can collide across pull requests.
       key={`${reference.projectId}#${reference.number}:${thread.id}`}
@@ -1366,11 +1413,18 @@ function PullRequestCodeTab({
         )
       }
       onReacted={onRefresh}
+      onHighlightRange={
+        fileKey && draft === null
+          ? (range) => setSelectedLines(range ? { id: fileKey, range } : null)
+          : undefined
+      }
       {...(hidden === undefined ? {} : { hidden })}
     />
   );
 
-  const renderAnnotation = (...[annotation]: CodeViewAnnotationArgs<ReviewAnnotationGroup>) => (
+  const renderAnnotation = (
+    ...[annotation, _fileDiff, item]: CodeViewAnnotationArgs<ReviewAnnotationGroup>
+  ) => (
     // Folded resolved conversations alone add no row, so the code reads straight through.
     <div className="relative font-sans text-foreground has-[>:not([data-resolved-threads])]:py-1">
       {annotation.metadata.image ? (
@@ -1393,12 +1447,20 @@ function PullRequestCodeTab({
           onLoad={withheldFilesReadable ? loadWithheldFile : undefined}
         />
       ) : null}
-      <InlineReviewThreads threads={annotation.metadata.threads} renderThread={renderThreadCard} />
+      <InlineReviewThreads
+        threads={annotation.metadata.threads}
+        renderThread={(thread, hidden) => renderThreadCard(thread, hidden, item.id)}
+      />
       {annotation.metadata.pending.map((comment) => (
         <PendingReviewCommentCard
           key={comment.id}
           comment={comment}
           onRemove={() => removeComment(reviewKey, comment.id)}
+          onHighlightRange={
+            draft === null
+              ? (range) => setSelectedLines(range ? { id: item.id, range } : null)
+              : undefined
+          }
         />
       ))}
       {annotation.metadata.draft && draft && canSelectLines ? (
@@ -1408,7 +1470,39 @@ function PullRequestCodeTab({
           projectId={reference.projectId}
           ownerKey={JSON.stringify([environmentId, reviewKey, draft])}
           kind="draft"
-          rangeLabel={`${draft.path}:${getReviewPositionAnchor(draft.position).line}`}
+          rangeLabel={
+            draft.startPosition !== undefined
+              ? formatPullRequestReviewRangeLabel({
+                  startPosition: draft.startPosition,
+                  position: draft.position,
+                })
+              : draftFile !== undefined && draft.rangeFallback !== undefined
+                ? (buildDiffReviewComment({
+                    id: "preview",
+                    sectionId: `pull-request:${detail.number}`,
+                    // oxlint-disable-next-line t3code/no-untranslated-copy -- preview range calculation only
+                    sectionTitle: `PR #${detail.number} review`,
+                    filePath: draft.path,
+                    fileDiff: draftFile,
+                    range: draft.range,
+                    text: "",
+                  })?.rangeLabel ??
+                  formatPullRequestReviewRangeLabel({ position: draft.position }))
+                : formatPullRequestReviewRangeLabel({ position: draft.position })
+          }
+          rangeNote={
+            canCommentOnLines && draft.rangeFallback === "cross-hunk"
+              ? gt(
+                  "Cross-hunk range: review comment anchors on L{line}; Add to agent keeps all selected lines.",
+                  { line: String(getReviewPositionAnchor(draft.position).line) },
+                )
+              : canCommentOnLines && draft.rangeFallback === "host-single-line"
+                ? gt(
+                    "This host anchors review comments on L{line}; Add to agent keeps all selected lines.",
+                    { line: String(getReviewPositionAnchor(draft.position).line) },
+                  )
+                : undefined
+          }
           completionScope={canCommentOnLines ? completionScope : null}
           submitLabel={canCommentOnLines ? gt("Add to review") : gt("Add to agent")}
           {...(canCommentOnLines && onAddToAgentSelection

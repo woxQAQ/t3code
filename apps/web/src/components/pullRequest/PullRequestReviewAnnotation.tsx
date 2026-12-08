@@ -1,3 +1,4 @@
+import type { SelectedLineRange } from "@pierre/diffs";
 import type {
   EnvironmentId,
   PullRequestActor,
@@ -16,12 +17,14 @@ import {
   CircleCheckIcon,
   CircleIcon,
 } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 import { RelativeTime } from "~/components/RelativeTime";
+import { reviewCommentRangeText } from "~/lib/composerContextRecords";
 import { cn } from "~/lib/utils";
+import { formatPullRequestReviewRangeLabel } from "~/reviewCommentContext";
 import { SpeechTextField, TextFieldSpeechControls } from "~/speech/useTextFieldSpeech";
 
 import { Button } from "../ui/button";
@@ -92,22 +95,87 @@ export function getReviewPositionAnchor(position: PullRequestReviewPosition): {
   }
 }
 
+export function getPendingCommentSelectedRange(
+  comment: PendingReviewComment,
+): SelectedLineRange | null {
+  if (comment.startPosition === undefined) return null;
+  const start = getReviewPositionAnchor(comment.startPosition);
+  const end = getReviewPositionAnchor(comment.position);
+  return {
+    start: start.line,
+    side: toViewerSide(start.side),
+    end: end.line,
+    endSide: toViewerSide(end.side),
+  };
+}
+
+export function getReviewThreadSelectedRange(
+  thread: PullRequestReviewThread,
+): SelectedLineRange | null {
+  if (thread.line === null || thread.startLine === undefined || thread.startLine === null) {
+    return null;
+  }
+  const startSide = thread.startSide ?? thread.side;
+  if (thread.startLine === thread.line && startSide === thread.side) return null;
+  return {
+    start: thread.startLine,
+    side: toViewerSide(startSide),
+    end: thread.line,
+    endSide: toViewerSide(thread.side),
+  };
+}
+
+function formatThreadRangeLabel(thread: PullRequestReviewThread): string | null {
+  if (thread.line === null || thread.startLine === undefined || thread.startLine === null) {
+    return null;
+  }
+  const startSide = thread.startSide ?? thread.side;
+  if (thread.startLine === thread.line && startSide === thread.side) return null;
+  const startPrefix = startSide === "left" ? "-" : "L";
+  const endPrefix = thread.side === "left" ? "-" : "L";
+  return `${startPrefix}${thread.startLine} to ${endPrefix}${thread.line}`;
+}
+
 export function PendingReviewCommentCard({
   comment,
   onRemove,
+  onHighlightRange,
 }: {
   comment: PendingReviewComment;
   onRemove: () => void;
+  onHighlightRange?: ((range: SelectedLineRange | null) => void) | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
+  const range = getPendingCommentSelectedRange(comment);
+  const rangeLabel =
+    comment.startPosition !== undefined
+      ? reviewCommentRangeText(
+          formatPullRequestReviewRangeLabel({
+            startPosition: comment.startPosition,
+            position: comment.position,
+          }),
+          messages,
+        )
+      : null;
   return (
     <div
       className={cn(CARD_CLASS, "border-dashed")}
       contentEditable={false}
       onPointerDown={(event) => event.stopPropagation()}
+      onMouseEnter={range && onHighlightRange ? () => onHighlightRange(range) : undefined}
+      onMouseLeave={range && onHighlightRange ? () => onHighlightRange(null) : undefined}
     >
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <MessageSquareIcon className="size-3.5" />
+        {rangeLabel ? (
+          <span
+            data-review-comment-range
+            className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-3xs font-medium text-primary"
+          >
+            {rangeLabel}
+          </span>
+        ) : null}
         <span>
           <T>Pending. Sent when you submit the review</T>
         </span>
@@ -204,6 +272,7 @@ export function ReviewThreadCard({
   onEditComment,
   onToggleResolved,
   onReacted,
+  onHighlightRange,
   hidden,
 }: {
   thread: PullRequestReviewThread;
@@ -229,10 +298,17 @@ export function ReviewThreadCard({
   onEditComment: (commentId: string, body: string) => Promise<boolean>;
   onToggleResolved: () => void;
   onReacted: () => void;
+  onHighlightRange?: ((range: SelectedLineRange | null) => void) | undefined;
   /** Set on a diff line. Hidden draws nothing but stays mounted, so an unsent reply survives. */
   hidden?: boolean;
 }) {
   const gt = useGT();
+  const messages = useMessages();
+  const threadRange = getReviewThreadSelectedRange(thread);
+  const rawThreadRangeLabel = formatThreadRangeLabel(thread);
+  const threadRangeLabel = rawThreadRangeLabel
+    ? reviewCommentRangeText(rawThreadRangeLabel, messages)
+    : null;
   const [expanded, setExpanded] = useState(hidden !== undefined || !thread.isResolved);
   const [replying, setReplying] = useState(false);
   const [reply, setReply] = useState("");
@@ -313,6 +389,8 @@ export function ReviewThreadCard({
       className={cn(CARD_CLASS, !expanded && "py-1")}
       contentEditable={false}
       onPointerDown={(event) => event.stopPropagation()}
+      onMouseEnter={threadRange && onHighlightRange ? () => onHighlightRange(threadRange) : undefined}
+      onMouseLeave={threadRange && onHighlightRange ? () => onHighlightRange(null) : undefined}
     >
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {thread.isResolved ? (
@@ -320,6 +398,14 @@ export function ReviewThreadCard({
         ) : (
           <CircleIcon className="size-3.5" />
         )}
+        {threadRangeLabel ? (
+          <span
+            data-review-thread-range
+            className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-3xs font-medium text-primary"
+          >
+            {threadRangeLabel}
+          </span>
+        ) : null}
         <button
           type="button"
           className="hover:text-foreground"

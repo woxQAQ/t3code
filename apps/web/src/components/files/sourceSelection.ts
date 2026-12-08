@@ -286,6 +286,26 @@ export class SourceSelection {
     this.#draw(root, mounted);
   }
 
+  /** The 1-based line range covered by the current non-collapsed selection, else `null`. */
+  getSelectedLineRange(): { readonly startLine: number; readonly endLine: number } | null {
+    if (!this.#ends || this.#ends.anchor === this.#ends.focus) return null;
+    const startOffset = Math.min(this.#ends.anchor, this.#ends.focus);
+    let endOffset = Math.max(this.#ends.anchor, this.#ends.focus);
+    const startLineIndex = this.#lineAt(startOffset);
+    let endLineIndex = this.#lineAt(endOffset);
+    if (
+      endLineIndex > startLineIndex &&
+      this.#starts[endLineIndex] === endOffset
+    ) {
+      endOffset -= 1;
+      endLineIndex = this.#lineAt(endOffset);
+    }
+    return {
+      startLine: startLineIndex + 1,
+      endLine: Math.max(startLineIndex + 1, endLineIndex + 1),
+    };
+  }
+
   /** The text to copy when the browser's own copy would miss part of it, else `undefined`. */
   copy(root: ShadowRoot, text: string) {
     this.#use(text);

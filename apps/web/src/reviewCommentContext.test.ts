@@ -7,8 +7,11 @@ import {
   buildFileReviewComment,
   buildReviewCommentRenderablePatch,
   diffReviewSelectionId,
+  formatPullRequestReviewRangeLabel,
   formatReviewCommentFence,
+  normalizeDiffSelectionRange,
   resolveDiffReviewAnchor,
+  resolveDiffReviewAnchorDetail,
   resolveDiffReviewPosition,
   restoreDiffReviewCommentRange,
 } from "./reviewCommentContext";
@@ -299,5 +302,78 @@ describe("review comment context parsing", () => {
     expect(
       resolveDiffReviewAnchor(fileDiff, { start: 2, side: "additions", end: 22 }, true),
     ).toEqual({ position: { kind: "added", newLine: 22 } });
+  });
+
+  it("normalizes upward diff selections and reports range fallback reasons", () => {
+    const fileDiff = parsePatchFiles(
+      [
+        "diff --git a/src/app.ts b/src/app.ts",
+        "--- a/src/app.ts",
+        "+++ b/src/app.ts",
+        "@@ -1,3 +1,4 @@",
+        " one",
+        "+two",
+        " three",
+        " four",
+        "@@ -20,2 +21,3 @@",
+        " twenty",
+        "+twenty-one",
+        " twenty-two",
+      ].join("\n"),
+      { cacheKeyPrefix: "review-anchor-detail" },
+    )[0]!.files[0]!;
+
+    const upward = { start: 3, side: "additions", end: 1, endSide: "additions" } as const;
+    expect(normalizeDiffSelectionRange(fileDiff, upward)).toEqual({
+      start: 1,
+      side: "additions",
+      end: 3,
+      endSide: "additions",
+      startIndex: 0,
+      endIndex: 2,
+    });
+
+    const comment = buildDiffReviewComment({
+      id: "upward-comment",
+      sectionId: "unstaged",
+      sectionTitle: "Uncommitted",
+      filePath: "src/app.ts",
+      fileDiff,
+      range: upward,
+      text: "Check upward range",
+    });
+    expect(comment?.selection).toEqual({
+      start: 1,
+      side: "additions",
+      end: 3,
+      endSide: "additions",
+    });
+
+    expect(resolveDiffReviewAnchorDetail(fileDiff, upward, true)).toEqual({
+      startPosition: { kind: "context", oldLine: 1, newLine: 1, side: "right" },
+      position: { kind: "context", oldLine: 2, newLine: 3, side: "right" },
+      normalizedRange: { start: 1, side: "additions", end: 3, endSide: "additions" },
+    });
+
+    expect(resolveDiffReviewAnchorDetail(fileDiff, upward, false)).toEqual({
+      position: { kind: "context", oldLine: 2, newLine: 3, side: "right" },
+      normalizedRange: { start: 1, side: "additions", end: 3, endSide: "additions" },
+      rangeFallback: "host-single-line",
+    });
+
+    expect(
+      resolveDiffReviewAnchorDetail(fileDiff, { start: 2, side: "additions", end: 22 }, true),
+    ).toEqual({
+      position: { kind: "added", newLine: 22 },
+      normalizedRange: { start: 2, side: "additions", end: 22, endSide: "additions" },
+      rangeFallback: "cross-hunk",
+    });
+
+    expect(
+      formatPullRequestReviewRangeLabel({
+        startPosition: { kind: "context", oldLine: 1, newLine: 1, side: "right" },
+        position: { kind: "added", newLine: 3 },
+      }),
+    ).toBe("L1 to +3");
   });
 });

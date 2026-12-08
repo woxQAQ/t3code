@@ -62,6 +62,8 @@ fragment ReviewThreadPage on PullRequestReviewThreadConnection {
     # Null once the thread's line has left the diff, which `isOutdated` reports.
     line
     diffSide
+    startLine
+    startDiffSide
     comments(first: 10) {
       totalCount
       pageInfo {

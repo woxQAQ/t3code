@@ -389,6 +389,155 @@ function reviewHunkIndex(fileDiff: FileDiffMetadata, position: PullRequestReview
   );
 }
 
+export interface NormalizedDiffSelectionRange {
+  readonly start: number;
+  readonly side: SelectionSide;
+  readonly end: number;
+  readonly endSide: SelectionSide;
+  readonly startIndex: number;
+  readonly endIndex: number;
+}
+
+/** Orders a Pierre diff selection top-to-bottom in diff row order. */
+export function normalizeDiffSelectionRange(
+  fileDiff: FileDiffMetadata,
+  range: SelectedLineRange,
+  includeExpandedContext = !fileDiff.isPartial,
+): NormalizedDiffSelectionRange | null {
+  const startSide: SelectionSide = range.side ?? "additions";
+  const endSide: SelectionSide = range.endSide ?? range.side ?? "additions";
+  const startIndex = findDiffReviewLineIndex(
+    fileDiff,
+    range.start,
+    startSide,
+    includeExpandedContext,
+  );
+  const endIndex = findDiffReviewLineIndex(fileDiff, range.end, endSide, includeExpandedContext);
+  if (startIndex < 0 || endIndex < 0) return null;
+  if (startIndex <= endIndex) {
+    return {
+      start: range.start,
+      side: startSide,
+      end: range.end,
+      endSide,
+      startIndex,
+      endIndex,
+    };
+  }
+  return {
+    start: range.end,
+    side: endSide,
+    end: range.start,
+    endSide: startSide,
+    startIndex: endIndex,
+    endIndex: startIndex,
+  };
+}
+
+export type DiffReviewRangeFallback = "cross-hunk" | "host-single-line";
+
+export interface DiffReviewAnchorDetail {
+  readonly position: PullRequestReviewPosition;
+  readonly startPosition?: PullRequestReviewPosition;
+  readonly normalizedRange: SelectedLineRange;
+  readonly rangeFallback?: DiffReviewRangeFallback;
+}
+
+function formatPullRequestPositionPoint(position: PullRequestReviewPosition): string {
+  switch (position.kind) {
+    case "added":
+      return `+${position.newLine}`;
+    case "deleted":
+      return `-${position.oldLine}`;
+    case "context":
+      return position.side === "left" ? `-${position.oldLine}` : `L${position.newLine}`;
+  }
+}
+
+export function formatPullRequestReviewRangeLabel(input: {
+  readonly position: PullRequestReviewPosition;
+  readonly startPosition?: PullRequestReviewPosition | undefined;
+}): string {
+  const { position, startPosition } = input;
+  if (startPosition === undefined) {
+    return formatPullRequestPositionPoint(position);
+  }
+  const startPoint = formatPullRequestPositionPoint(startPosition);
+  const endPoint = formatPullRequestPositionPoint(position);
+  if (startPoint === endPoint) return endPoint;
+  if (startPoint.startsWith("+") && endPoint.startsWith("+")) {
+    return `${startPoint} to ${endPoint}`;
+  }
+  if (startPoint.startsWith("-") && endPoint.startsWith("-")) {
+    return `${startPoint} to ${endPoint}`;
+  }
+  if (startPoint.startsWith("L") && endPoint.startsWith("L")) {
+    return `${startPoint} to ${endPoint}`;
+  }
+  return `${startPoint} to ${endPoint}`;
+}
+
+/**
+ * Resolves a PR review comment anchor along with its top-to-bottom range and whether a multi-line
+ * selection had to fall back to a single-line host anchor (because it crossed hunks or the host
+ * lacks native range comments).
+ */
+export function resolveDiffReviewAnchorDetail(
+  fileDiff: FileDiffMetadata,
+  range: SelectedLineRange,
+  ranged: boolean,
+): DiffReviewAnchorDetail | null {
+  const normalized = normalizeDiffSelectionRange(fileDiff, range);
+  const endSide = normalized?.endSide ?? range.endSide ?? range.side;
+  const startSide = normalized?.side ?? range.side;
+  const startLine = normalized?.start ?? range.start;
+  const endLine = normalized?.end ?? range.end;
+  const normalizedRange: SelectedLineRange = {
+    start: startLine,
+    side: startSide ?? "additions",
+    end: endLine,
+    endSide: endSide ?? startSide ?? "additions",
+  };
+  const endPos = resolveDiffReviewPosition(fileDiff, endLine, endSide);
+  const startPos = resolveDiffReviewPosition(fileDiff, startLine, startSide);
+  const position = endPos ?? startPos;
+  if (position === null) return null;
+  const isMultiLine =
+    normalized !== null
+      ? normalized.startIndex !== normalized.endIndex
+      : startLine !== endLine || startSide !== endSide;
+  if (!isMultiLine) {
+    return { position, normalizedRange };
+  }
+  if (!ranged) {
+    return {
+      position,
+      normalizedRange,
+      rangeFallback: "host-single-line",
+    };
+  }
+  if (startPos === null || endPos === null) {
+    return {
+      position,
+      normalizedRange,
+      rangeFallback: "cross-hunk",
+    };
+  }
+  const hunk = reviewHunkIndex(fileDiff, endPos);
+  if (hunk >= 0 && reviewHunkIndex(fileDiff, startPos) === hunk) {
+    return {
+      position: endPos,
+      startPosition: startPos,
+      normalizedRange,
+    };
+  }
+  return {
+    position: endPos,
+    normalizedRange,
+    rangeFallback: "cross-hunk",
+  };
+}
+
 /**
  * Where a review comment on `range` is anchored. With `ranged`, a selection inside one hunk
  * keeps its first line, in diff order, as `startPosition`, because hosts refuse a range that
@@ -468,25 +617,16 @@ export function buildDiffReviewComment(input: {
   text: string;
 }): ReviewCommentContext | null {
   const includeExpandedContext = !input.fileDiff.isPartial;
-  const startIndex = findDiffReviewLineIndex(
+  const normalized = normalizeDiffSelectionRange(
     input.fileDiff,
-    input.range.start,
-    input.range.side,
+    input.range,
     includeExpandedContext,
   );
-  const endIndex = findDiffReviewLineIndex(
-    input.fileDiff,
-    input.range.end,
-    input.range.endSide ?? input.range.side,
-    includeExpandedContext,
-  );
-  if (startIndex < 0 || endIndex < 0) return null;
+  if (!normalized) return null;
 
-  const normalizedStartIndex = Math.min(startIndex, endIndex);
-  const normalizedEndIndex = Math.max(startIndex, endIndex);
   const selectedLines = buildDiffReviewLines(input.fileDiff, includeExpandedContext, {
-    startIndex: normalizedStartIndex,
-    endIndex: normalizedEndIndex,
+    startIndex: normalized.startIndex,
+    endIndex: normalized.endIndex,
   });
   const oldRange = getDiffRange(selectedLines, "oldLineNumber");
   const newRange = getDiffRange(selectedLines, "newLineNumber");
@@ -496,8 +636,8 @@ export function buildDiffReviewComment(input: {
     sectionId: input.sectionId,
     sectionTitle: input.sectionTitle,
     filePath: input.filePath,
-    startIndex: normalizedStartIndex,
-    endIndex: normalizedEndIndex,
+    startIndex: normalized.startIndex,
+    endIndex: normalized.endIndex,
     rangeLabel: formatDiffReviewRangeLabel(selectedLines),
     text: input.text.trim(),
     diff: [
@@ -506,10 +646,10 @@ export function buildDiffReviewComment(input: {
     ].join("\n"),
     fenceLanguage: "diff",
     selection: {
-      start: input.range.start,
-      side: input.range.side ?? "additions",
-      end: input.range.end,
-      endSide: input.range.endSide ?? input.range.side ?? "additions",
+      start: normalized.start,
+      side: normalized.side,
+      end: normalized.end,
+      endSide: normalized.endSide,
     },
   };
 }

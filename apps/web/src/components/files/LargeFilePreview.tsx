@@ -7,10 +7,11 @@ import { lazy, Suspense, useImperativeHandle, type RefObject } from "react";
 import type { MarkdownDocumentNavigation } from "~/components/ChatMarkdown";
 import type { FileScrollPosition } from "~/rightPanelStore";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import type { MarkdownCommentingTarget } from "./MarkdownSelectionCommentLayer";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { useFullFileMarkdown, useFullFileText } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
-import SourceFilePreview from "./ReadOnlySourcePreview";
+import SourceFilePreview, { type SourcePreviewCommentingTarget } from "./ReadOnlySourcePreview";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
 
@@ -41,6 +42,7 @@ export default function LargeFilePreview(props: {
   readonly scrollPositionReaderRef?:
     | RefObject<(() => FileScrollPosition | null) | null>
     | undefined;
+  readonly commenting?: MarkdownCommentingTarget | undefined;
   readonly wordWrap: boolean;
 }) {
   const plain = props.delimiter !== null || props.sizeBytes > FULL_TEXT_MAX_BYTES;
@@ -63,6 +65,12 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
   // Deciding from the full text would highlight the preview, then drop it once the file arrives.
   const highlight = estimatedLines(props.preview, props.sizeBytes) <= HIGHLIGHT_MAX_LINES;
   if (file === "too-large" || file === "failed") return <PlainViewer {...props} />;
+  const sourceCommenting: SourcePreviewCommentingTarget | undefined = props.commenting
+    ? {
+        ...props.commenting,
+        filePath: props.name,
+      }
+    : undefined;
   return (
     <>
       <CopyText copyContents={props.copyContents} text={file.done ? file.text : null} />
@@ -75,6 +83,7 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
           onPostRender={props.onPostRender}
           wordWrap={props.wordWrap}
           tokenizeMaxLength={highlight ? Number.POSITIVE_INFINITY : 0}
+          commenting={sourceCommenting}
         />
       )}
     </>
@@ -101,6 +110,7 @@ function MarkdownText(
       navigationSource={props.navigationSource}
       revealRequestId={props.revealRequestId}
       scrollPositionReaderRef={props.scrollPositionReaderRef}
+      commenting={props.commenting}
     />
   );
 }

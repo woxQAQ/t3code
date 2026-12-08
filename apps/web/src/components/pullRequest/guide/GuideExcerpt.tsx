@@ -20,7 +20,9 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import {
   buildDiffReviewComment,
   diffReviewSelectionId,
-  resolveDiffReviewAnchor,
+  formatPullRequestReviewRangeLabel,
+  resolveDiffReviewAnchorDetail,
+  type DiffReviewRangeFallback,
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
 
@@ -77,6 +79,7 @@ export interface CommentDraft {
   readonly range: SelectedLineRange;
   readonly position: PullRequestReviewPosition;
   readonly startPosition?: PullRequestReviewPosition;
+  readonly rangeFallback?: DiffReviewRangeFallback;
 }
 
 type ExcerptSlice = NonNullable<ReturnType<typeof excerptSlice>>;
@@ -239,7 +242,7 @@ function ExcerptDiff({
     if (next !== null) setDraft(next);
   };
   const gt = useGT();
-  const interactive = commenting !== null && draft === null;
+  const [hoveredRange, setHoveredRange] = useState<SelectedLineRange | null>(null);
 
   const options = {
     diffStyle: "unified" as const,
@@ -249,8 +252,8 @@ function ExcerptDiff({
     themeType: resolvedTheme,
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
     unsafeCSS: EXCERPT_UNSAFE_CSS,
-    enableGutterUtility: interactive,
-    enableLineSelection: interactive,
+    enableGutterUtility: commenting !== null && draft === null,
+    enableLineSelection: commenting !== null,
     onGutterUtilityClick: beginComment,
     onLineSelectionEnd: beginComment,
     ...(loadExcerptFiles === null
@@ -264,7 +267,7 @@ function ExcerptDiff({
         fileDiff={slice.fileDiff}
         options={options}
         lineAnnotations={annotations}
-        selectedLines={draft?.range ?? null}
+        selectedLines={draft?.range ?? hoveredRange}
         renderAnnotation={(annotation) => (
           <div className="font-sans">
             {annotation.metadata.markers.length > 0 ? (
@@ -282,6 +285,7 @@ function ExcerptDiff({
                 key={comment.id}
                 comment={comment}
                 onRemove={() => commenting?.onRemove(comment.id)}
+                onHighlightRange={draft === null ? setHoveredRange : undefined}
               />
             ))}
             {annotation.metadata.draft && draft !== null && commenting !== null ? (
@@ -340,8 +344,15 @@ export function commentDraftFor(
   commenting: ExcerptCommenting | null,
 ): CommentDraft | null {
   if (range === null || commenting === null) return null;
-  const anchor = resolveDiffReviewAnchor(file, range, commenting.rangeComments);
-  return anchor === null ? null : { range, ...anchor };
+  const anchor = resolveDiffReviewAnchorDetail(file, range, commenting.rangeComments);
+  return anchor === null
+    ? null
+    : {
+        range: anchor.normalizedRange,
+        position: anchor.position,
+        ...(anchor.startPosition === undefined ? {} : { startPosition: anchor.startPosition }),
+        ...(anchor.rangeFallback === undefined ? {} : { rangeFallback: anchor.rangeFallback }),
+      };
 }
 
 export function GuideCommentDraft({
@@ -374,10 +385,41 @@ export function GuideCommentDraft({
     onClose();
     if (comment !== null) onAskAgent(comment, request);
   };
+  const previewRangeLabel =
+    draft.startPosition !== undefined
+      ? formatPullRequestReviewRangeLabel({
+          startPosition: draft.startPosition,
+          position: draft.position,
+        })
+      : draft.rangeFallback !== undefined
+        ? (buildDiffReviewComment({
+            id: "preview",
+            sectionId: `pull-request-guide:${path}`,
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- preview range calculation only
+            sectionTitle: "Review guide",
+            filePath: path,
+            fileDiff: file,
+            range: draft.range,
+            text: "",
+          })?.rangeLabel ?? formatPullRequestReviewRangeLabel({ position: draft.position }))
+        : formatPullRequestReviewRangeLabel({ position: draft.position });
+  const rangeNote =
+    commenting.canComment && draft.rangeFallback === "cross-hunk"
+      ? gt(
+          "Cross-hunk range: review comment anchors on L{line}; Ask agent keeps all selected lines.",
+          { line: String(getReviewPositionAnchor(draft.position).line) },
+        )
+      : commenting.canComment && draft.rangeFallback === "host-single-line"
+        ? gt(
+            "This host anchors review comments on L{line}; Ask agent keeps all selected lines.",
+            { line: String(getReviewPositionAnchor(draft.position).line) },
+          )
+        : undefined;
   return (
     <DiffCommentAnnotation
       kind="draft"
-      rangeLabel={`${path}:${getReviewPositionAnchor(draft.position).line}`}
+      rangeLabel={previewRangeLabel}
+      rangeNote={rangeNote}
       text=""
       completionScope={commenting.canComment ? commenting.completionScope : null}
       placeholder={

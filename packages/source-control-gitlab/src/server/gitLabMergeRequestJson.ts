@@ -144,6 +144,30 @@ const RawDiscussionNoteSchema = Schema.Struct({
         old_path: Schema.optional(Schema.NullOr(Schema.String)),
         new_line: Schema.optional(Schema.NullOr(Schema.Int)),
         old_line: Schema.optional(Schema.NullOr(Schema.Int)),
+        line_range: Schema.optional(
+          Schema.NullOr(
+            Schema.Struct({
+              start: Schema.optional(
+                Schema.NullOr(
+                  Schema.Struct({
+                    new_line: Schema.optional(Schema.NullOr(Schema.Int)),
+                    old_line: Schema.optional(Schema.NullOr(Schema.Int)),
+                    type: Schema.optional(Schema.NullOr(Schema.String)),
+                  }),
+                ),
+              ),
+              end: Schema.optional(
+                Schema.NullOr(
+                  Schema.Struct({
+                    new_line: Schema.optional(Schema.NullOr(Schema.Int)),
+                    old_line: Schema.optional(Schema.NullOr(Schema.Int)),
+                    type: Schema.optional(Schema.NullOr(Schema.String)),
+                  }),
+                ),
+              ),
+            }),
+          ),
+        ),
         base_sha: Schema.optional(Schema.NullOr(Schema.String)),
         start_sha: Schema.optional(Schema.NullOr(Schema.String)),
         head_sha: Schema.optional(Schema.NullOr(Schema.String)),
@@ -890,11 +914,34 @@ export function decodeDiscussionsJson(
         headSha: position.head_sha,
       });
     }
+    const resolvedLine = typeof line === "number" && line > 0 ? line : null;
+    const rangeStart = position.position_type === "text" ? position.line_range?.start : null;
+    const startSide: "left" | "right" | null =
+      rangeStart === null || rangeStart === undefined
+        ? null
+        : rangeStart.type === "old" ||
+            (rangeStart.new_line === null || rangeStart.new_line === undefined)
+          ? "left"
+          : "right";
+    const rawStartLine =
+      startSide === null
+        ? null
+        : startSide === "left"
+          ? rangeStart?.old_line
+          : rangeStart?.new_line;
+    const resolvedStartLine =
+      typeof rawStartLine === "number" && rawStartLine > 0 ? rawStartLine : null;
+    const hasRange =
+      resolvedLine !== null &&
+      resolvedStartLine !== null &&
+      startSide !== null &&
+      (resolvedStartLine !== resolvedLine || startSide !== side);
     threads.push({
       id: discussion.value.id,
       path,
-      line: typeof line === "number" && line > 0 ? line : null,
+      line: resolvedLine,
       side,
+      ...(hasRange ? { startLine: resolvedStartLine, startSide } : {}),
       isResolved: root.resolved === true,
       isOutdated: false,
       comments,

@@ -134,6 +134,8 @@ import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import { CodeSelectionCommentToolbar } from "./CodeSelectionCommentToolbar";
+import type { MarkdownCommentingTarget } from "./MarkdownSelectionCommentLayer";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import {
   type FileCommentAnnotationEntry,
@@ -959,6 +961,7 @@ function EditableFileSurface({
     ).map((comment) => comment.id),
   );
   const [lineAnnotations, setLineAnnotations] = useState<FileCommentLineAnnotation[]>([]);
+  const [draftText, setDraftText] = useState("");
   const [selectionOverride, setSelectionOverride] = useState<FileSelectionOverride | null>(null);
   const selectedRange =
     selectionOverride?.revealRequestId === revealRequestId ? selectionOverride.range : null;
@@ -1031,10 +1034,18 @@ function EditableFileSurface({
         return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
       });
     });
+    if (
+      lineAnnotations.some((annotation) =>
+        annotation.metadata.entries.some((entry) => entry.id === entryId && entry.kind === "draft"),
+      )
+    ) {
+      setDraftText("");
+    }
   };
 
   const submitAnnotationEntry = (entryId: string, text: string) => {
     setSelectedRange(null);
+    setDraftText("");
     const entry = lineAnnotations
       .flatMap((annotation) => annotation.metadata.entries)
       .find((candidate) => candidate.id === entryId);
@@ -1065,18 +1076,36 @@ function EditableFileSurface({
     );
   };
 
+  const hasOpenCommentForm = lineAnnotations.some((annotation) =>
+    annotation.metadata.entries.some((entry) => entry.kind === "draft"),
+  );
+
   const beginComment = (range: SelectedLineRange) => {
     editorRef.current?.setSelections([]);
     editorRef.current?.blur();
     const { startLine, endLine } = normalizeFileCommentRange(range);
-    const draftEntry: FileCommentAnnotationEntry = {
-      id: nextFileCommentId(),
-      kind: "draft",
-      startLine,
-      endLine,
-      text: "",
-    };
+    if (!hasOpenCommentForm) {
+      setDraftText("");
+    }
+    setSelectedRange({ start: startLine, end: endLine });
     setLineAnnotations((current) => {
+      const existingDraft = current
+        .flatMap((annotation) => annotation.metadata.entries)
+        .find((entry) => entry.kind === "draft");
+      if (
+        existingDraft !== undefined &&
+        existingDraft.startLine === startLine &&
+        existingDraft.endLine === endLine
+      ) {
+        return current;
+      }
+      const draftEntry: FileCommentAnnotationEntry = {
+        id: existingDraft?.id ?? nextFileCommentId(),
+        kind: "draft",
+        startLine,
+        endLine,
+        text: existingDraft?.text ?? "",
+      };
       const withoutDraft = current.flatMap((annotation) => {
         const entries = annotation.metadata.entries.filter((entry) => entry.kind !== "draft");
         return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
@@ -1103,9 +1132,6 @@ function EditableFileSurface({
       );
     });
   };
-  const hasOpenCommentForm = lineAnnotations.some((annotation) =>
-    annotation.metadata.entries.some((entry) => entry.kind === "draft"),
-  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs selection dismissal listeners on the editor surface DOM node
   useEffect(() => {
     const root = surfaceRef.current;
@@ -1118,10 +1144,36 @@ function EditableFileSurface({
     });
   }, [hasOpenCommentForm, setSelectedRange]);
   const handleLineSelectionEnd = (range: SelectedLineRange | null) => {
-    setSelectedRange(range);
     if (range) {
       beginComment(range);
+      return;
     }
+    if (hasOpenCommentForm && draftText.trim().length === 0) {
+      setSelectedRange(null);
+      setDraftText("");
+      setLineAnnotations((current) =>
+        current.flatMap((annotation) => {
+          const entries = annotation.metadata.entries.filter((entry) => entry.kind !== "draft");
+          return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
+        }),
+      );
+    } else if (!hasOpenCommentForm) {
+      setSelectedRange(null);
+    }
+  };
+
+  const getEditorSelectedLineRange = () => {
+    const selections = editorRef.current?.getViewState().selections;
+    const primary = selections?.find(
+      (sel) => sel.start.line !== sel.end.line || sel.start.character !== sel.end.character,
+    );
+    if (!primary) return null;
+    const startLine = Math.max(1, primary.start.line + 1);
+    const endLine =
+      primary.end.line > primary.start.line && primary.end.character === 0
+        ? primary.end.line
+        : primary.end.line + 1;
+    return { startLine, endLine: Math.max(startLine, endLine) };
   };
 
   const handlePostRender: FilePostRender = (fileContainer, instance, phase) => {
@@ -1159,8 +1211,8 @@ function EditableFileSurface({
             options={{
               disableFileHeader: true,
               enableGutterUtility: !hasOpenCommentForm,
-              enableLineSelection: !hasOpenCommentForm,
-              onGutterUtilityClick: setSelectedRange,
+              enableLineSelection: true,
+              onGutterUtilityClick: beginComment,
               onLineSelectionChange: setSelectedRange,
               onLineSelectionEnd: handleLineSelectionEnd,
               overflow: wordWrap ? "wrap" : "scroll",
@@ -1194,10 +1246,21 @@ function EditableFileSurface({
                       ])}
                       kind={entry.kind}
                       rangeLabel={formatFileCommentRange(entry.startLine, entry.endLine, messages)}
-                      text={entry.text}
+                      text={entry.kind === "draft" ? draftText : entry.text}
+                      onTextChange={setDraftText}
                       onCancel={() => removeAnnotationEntry(entry.id)}
                       onComment={(text) => submitAnnotationEntry(entry.id, text)}
                       onDelete={() => removeAnnotationEntry(entry.id)}
+                      onRangeHover={
+                        entry.kind === "comment" && !hasOpenCommentForm
+                          ? (hovering) =>
+                              setSelectedRange(
+                                hovering
+                                  ? { start: entry.startLine, end: entry.endLine }
+                                  : null,
+                              )
+                          : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -1206,6 +1269,14 @@ function EditableFileSurface({
             className="min-h-full"
           />
         </Virtualizer>
+        <CodeSelectionCommentToolbar
+          surfaceRef={surfaceRef}
+          disabled={hasOpenCommentForm}
+          getSelection={getEditorSelectedLineRange}
+          onComment={({ startLine, endLine }) =>
+            beginComment({ start: startLine, end: endLine })
+          }
+        />
       </div>
     </EditProvider>
   );
@@ -1232,8 +1303,10 @@ function selectRenderedContentOnSelectAll(event: ReactKeyboardEvent<HTMLElement>
 
 function RenderedMarkdownSurface({
   environmentId,
+  projectId,
   cwd,
   relativePath,
+  composerDraftTarget,
   contents,
   threadRef,
   workspaceMutationId,
@@ -1248,7 +1321,6 @@ function RenderedMarkdownSurface({
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
-  | "composerDraftTarget"
   | "revealLine"
   | "wordWrap"
   | "onPostRender"
@@ -1289,6 +1361,7 @@ function RenderedMarkdownSurface({
       navigationSource={navigationSource}
       revealRequestId={revealRequestId}
       scrollPositionReaderRef={scrollPositionReaderRef}
+      commenting={{ environmentId, projectId, composerDraftTarget }}
       onKeyDown={selectRenderedContentOnSelectAll}
       onTaskListChange={onTaskListChange}
     />
@@ -2115,6 +2188,7 @@ export default function FilePreviewPanel({
               revealRequestId={revealRequestId}
               documentNavigation={documentNavigation}
               scrollPositionReaderRef={scrollPositionReaderRef}
+              commenting={{ environmentId, projectId, composerDraftTarget }}
               wordWrap={wordWrap}
             />
           ) : relativePath &&
@@ -2177,8 +2251,10 @@ export default function FilePreviewPanel({
               <RenderedMarkdownSurface
                 key={relativePath}
                 environmentId={environmentId}
+                projectId={projectId}
                 cwd={cwd}
                 relativePath={relativePath}
+                composerDraftTarget={composerDraftTarget}
                 threadRef={threadRef}
                 contents={file.data.contents}
                 workspaceMutationId={workspaceMutationId}
@@ -2205,6 +2281,12 @@ export default function FilePreviewPanel({
                 cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
                 onPostRender={fileLineReveal("codeView")}
                 wordWrap={wordWrap}
+                commenting={{
+                  environmentId,
+                  projectId,
+                  filePath: relativePath,
+                  composerDraftTarget,
+                }}
               />
             ) : (
               <DiffWorkerPoolProvider>
@@ -2378,6 +2460,7 @@ export function WorkspaceLargeTextPreview(props: {
   revealRequestId: number;
   documentNavigation?: MarkdownDocumentNavigation | undefined;
   scrollPositionReaderRef?: RefObject<(() => FileScrollPosition | null) | null> | undefined;
+  commenting?: MarkdownCommentingTarget | undefined;
   wordWrap: boolean;
 }) {
   const resource = largeFileResource(props.threadRef, props.absolutePath, props.draftCwd);
@@ -2445,6 +2528,7 @@ export function WorkspaceLargeTextPreview(props: {
       revealRequestId={props.revealRequestId}
       documentNavigation={props.documentNavigation}
       scrollPositionReaderRef={props.scrollPositionReaderRef}
+      commenting={props.commenting}
       wordWrap={props.wordWrap}
     />
   );

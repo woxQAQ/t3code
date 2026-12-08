@@ -1437,14 +1437,29 @@ function toReviewThreadEntries(threads: ReviewThreadPage, viewer: string | null)
     // Hidden comments are left out, as in `toComments`; a thread with none left is dropped.
     const comments = loaded.filter((comment) => !comment.isMinimized);
     if (path === null || id === null || comments.length === 0) return [];
+    const line = thread.line !== null && thread.line > 0 ? thread.line : null;
+    const side = thread.diffSide.toUpperCase() === "LEFT" ? ("left" as const) : ("right" as const);
+    const startLine =
+      thread.startLine !== undefined && thread.startLine !== null && thread.startLine > 0
+        ? thread.startLine
+        : null;
+    const startSide =
+      thread.startDiffSide === undefined || thread.startDiffSide === null
+        ? side
+        : thread.startDiffSide.toUpperCase() === "LEFT"
+          ? ("left" as const)
+          : ("right" as const);
+    const hasRange =
+      line !== null && startLine !== null && (startLine !== line || startSide !== side);
     return [
       {
         thread: {
           id,
           path,
           // Outdated threads lose their diff line; list them without a line anchor.
-          line: thread.line !== null && thread.line > 0 ? thread.line : null,
-          side: thread.diffSide.toUpperCase() === "LEFT" ? "left" : "right",
+          line,
+          side,
+          ...(hasRange ? { startLine, startSide } : {}),
           isResolved: thread.isResolved,
           isOutdated: thread.isOutdated,
           comments: comments.map((comment) => toThreadComment(comment, viewer)),

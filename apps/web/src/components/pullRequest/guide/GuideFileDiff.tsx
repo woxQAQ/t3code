@@ -44,6 +44,7 @@ export function GuideFileDiff({
 }) {
   const resolvedTheme = useRenderedAppearance();
   const [draft, setDraft] = useState<CommentDraft | null>(null);
+  const [hoveredRange, setHoveredRange] = useState<SelectedLineRange | null>(null);
   // Loading the unchanged lines rewrites the diff it is given; the excerpts read the same file
   // as a patch, so this view expands a copy of its own.
   const expandable = cloneFileDiffMetadata(file);
@@ -82,8 +83,6 @@ export function GuideFileDiff({
     const next = commentDraftFor(file, range, commenting);
     if (next !== null) setDraft(next);
   };
-  const interactive = commenting !== null && draft === null;
-
   const options = {
     diffStyle: "unified" as const,
     lineDiffType: "none" as const,
@@ -93,8 +92,8 @@ export function GuideFileDiff({
     themeType: resolvedTheme,
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
     unsafeCSS: DIFF_VIEW_UNSAFE_CSS,
-    enableGutterUtility: interactive,
-    enableLineSelection: interactive,
+    enableGutterUtility: commenting !== null && draft === null,
+    enableLineSelection: commenting !== null,
     onGutterUtilityClick: beginComment,
     onLineSelectionEnd: beginComment,
     loadDiffFiles,
@@ -105,7 +104,7 @@ export function GuideFileDiff({
         fileDiff={expandable}
         options={options}
         lineAnnotations={annotations}
-        selectedLines={draft?.range ?? null}
+        selectedLines={draft?.range ?? hoveredRange}
         renderAnnotation={(annotation) => (
           <div className="font-sans">
             {annotation.metadata.pending.map((comment) => (
@@ -113,6 +112,7 @@ export function GuideFileDiff({
                 key={comment.id}
                 comment={comment}
                 onRemove={() => commenting?.onRemove(comment.id)}
+                onHighlightRange={draft === null ? setHoveredRange : undefined}
               />
             ))}
             {annotation.metadata.draft && draft !== null && commenting !== null ? (

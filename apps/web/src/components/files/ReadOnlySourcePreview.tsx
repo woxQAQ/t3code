@@ -1,13 +1,33 @@
-import type { CodeViewItem, File as FileInstance, FileDiff, PostRenderPhase } from "@pierre/diffs";
+import type {
+  CodeViewItem,
+  File as FileInstance,
+  FileDiff,
+  PostRenderPhase,
+  SelectedLineRange,
+} from "@pierre/diffs";
 import type { FileOptions } from "@pierre/diffs/react";
+import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 
+import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
+import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
+import { fnv1a32, resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 
+import { CodeSelectionCommentToolbar } from "./CodeSelectionCommentToolbar";
+import {
+  type FileCommentAnnotationEntry,
+  type FileCommentAnnotationGroup,
+  type FileCommentLineAnnotation,
+  formatFileCommentRange,
+  nextFileCommentId,
+  normalizeFileCommentRange,
+} from "./fileCommentAnnotations";
 import { FILE_LINK_REVEAL_UNSAFE_CSS } from "./fileSurfaceChrome";
 import { SourceSelection } from "./sourceSelection";
 
@@ -18,6 +38,39 @@ const READ_ONLY_SOURCE_UNSAFE_CSS = `${FILE_LINK_REVEAL_UNSAFE_CSS}
 }
 `;
 
+const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
+
+export interface SourcePreviewCommentingTarget {
+  readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly filePath: string;
+  readonly composerDraftTarget: ScopedThreadRef | DraftId;
+}
+
+function appendFileAnnotationEntry(
+  annotations: ReadonlyArray<FileCommentLineAnnotation>,
+  entry: FileCommentAnnotationEntry,
+): FileCommentLineAnnotation[] {
+  const index = annotations.findIndex((annotation) => annotation.lineNumber === entry.endLine);
+  if (index < 0) {
+    return [
+      ...annotations,
+      {
+        lineNumber: entry.endLine,
+        metadata: { entries: [entry] },
+      },
+    ];
+  }
+  return annotations.map((annotation, idx) =>
+    idx === index
+      ? {
+          ...annotation,
+          metadata: { entries: [...annotation.metadata.entries, entry] },
+        }
+      : annotation,
+  );
+}
+
 export default function ReadOnlySourcePreview(props: {
   readonly name: string;
   readonly text: string;
@@ -27,13 +80,33 @@ export default function ReadOnlySourcePreview(props: {
   readonly wordWrap?: boolean;
   /** Files with more lines than this render without highlighting; omitted keeps Pierre's limit. */
   readonly tokenizeMaxLength?: number;
+  readonly commenting?: SourcePreviewCommentingTarget | undefined;
 }) {
   const resolvedTheme = useRenderedAppearance();
+  const messages = useMessages();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
-  const { text, onPostRender } = props;
+  const { text, onPostRender, commenting } = props;
   const wrapper = useRef<HTMLDivElement>(null);
   const [selection] = useState(() => new SourceSelection());
+  const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
+  const reviewComments = useComposerDraftStore((store) =>
+    commenting
+      ? (store.getComposerDraft(commenting.composerDraftTarget)?.reviewComments ??
+        EMPTY_REVIEW_COMMENTS)
+      : EMPTY_REVIEW_COMMENTS,
+  );
+  const [selectedLines, setSelectedLines] = useState<{
+    id: string;
+    range: SelectedLineRange;
+  } | null>(null);
+  const [draft, setDraft] = useState<{
+    id: string;
+    startLine: number;
+    endLine: number;
+  } | null>(null);
+  const [draftText, setDraftText] = useState("");
   // CodeView only re-renders a reused item when its version changes; bump it as streaming or
   // refreshed files update text without remounting and losing scroll position.
   const [sourceRevision, setSourceRevision] = useState({
@@ -81,17 +154,107 @@ export default function ReadOnlySourcePreview(props: {
   };
   const drawSelection = (
     node: HTMLElement,
-    instance: FileInstance<unknown, undefined> | FileDiff<unknown, undefined>,
+    instance:
+      | FileInstance<FileCommentAnnotationGroup, undefined>
+      | FileDiff<FileCommentAnnotationGroup, undefined>,
     phase: PostRenderPhase,
   ) => {
     if (phase !== "unmount" && node.shadowRoot) selection.render(node.shadowRoot, text);
-    if (onPostRender && "file" in instance) return onPostRender(node, instance, phase);
+    if (onPostRender && "file" in instance) {
+      return onPostRender(
+        node,
+        instance as unknown as FileInstance<unknown, undefined>,
+        phase,
+      );
+    }
   };
-  const items: CodeViewItem<unknown>[] = [
+
+  const beginComment = (range: SelectedLineRange | null) => {
+    if (!commenting) return;
+    if (!range) {
+      if (draft !== null && draftText.trim().length === 0) {
+        setDraft(null);
+        setDraftText("");
+        setSelectedLines(null);
+      }
+      return;
+    }
+    const { startLine, endLine } = normalizeFileCommentRange(range);
+    if (draft !== null && draft.startLine === startLine && draft.endLine === endLine) {
+      return;
+    }
+    const id = draft?.id ?? nextFileCommentId();
+    if (draft === null) setDraftText("");
+    setSelectedLines({ id: "source", range: { start: startLine, end: endLine } });
+    setDraft({ id, startLine, endLine });
+  };
+
+  const removeEntry = (entryId: string) => {
+    setSelectedLines(null);
+    if (draft?.id === entryId) {
+      setDraft(null);
+      setDraftText("");
+    } else if (commenting) {
+      removeReviewComment(commenting.composerDraftTarget, entryId);
+    }
+  };
+
+  const submitEntry = (entryId: string, commentText: string) => {
+    if (!commenting || !draft || draft.id !== entryId) return;
+    addReviewComment(
+      commenting.composerDraftTarget,
+      buildFileReviewComment({
+        id: draft.id,
+        filePath: commenting.filePath,
+        startLine: draft.startLine,
+        endLine: draft.endLine,
+        text: commentText,
+        contents: text,
+      }),
+    );
+    setSelectedLines(null);
+    setDraft(null);
+    setDraftText("");
+  };
+
+  const persistedAnnotations = commenting
+    ? reviewComments
+        .filter((comment) => comment.sectionId === `file:${commenting.filePath}`)
+        .reduce<FileCommentLineAnnotation[]>((acc, comment) => {
+          const startLine = Math.max(1, comment.startIndex + 1);
+          const endLine = Math.max(startLine, comment.endIndex + 1);
+          return appendFileAnnotationEntry(acc, {
+            id: comment.id,
+            kind: "comment",
+            startLine,
+            endLine,
+            text: comment.text,
+          });
+        }, [])
+    : [];
+  const annotations = draft
+    ? appendFileAnnotationEntry(persistedAnnotations, {
+        id: draft.id,
+        kind: "draft",
+        startLine: draft.startLine,
+        endLine: draft.endLine,
+        text: draftText,
+      })
+    : persistedAnnotations;
+  const annotationsHash = annotations
+    .flatMap((annotation) =>
+      annotation.metadata.entries.map(
+        (entry) => `${entry.id}:${entry.kind}:${entry.startLine}-${entry.endLine}:${entry.text}`,
+      ),
+    )
+    .join("|");
+
+  const items: CodeViewItem<FileCommentAnnotationGroup>[] = [
     {
       id: "source",
       type: "file",
-      version: sourceRevision.version,
+      version: fnv1a32(`${sourceRevision.version}:${annotationsHash}`),
+      ...(commenting ? { annotations } : {}),
       file: {
         name: props.name,
         contents: props.text,
@@ -102,10 +265,16 @@ export default function ReadOnlySourcePreview(props: {
   return (
     <div
       ref={wrapper}
-      className="contents"
+      className={commenting ? "flex min-h-0 flex-1" : "contents"}
       onCopy={copySelection}
       onPointerDown={(event) => {
-        if (event.target instanceof Element && event.target.closest("[data-search-panel]")) return;
+        if (
+          event.target instanceof Element &&
+          (event.target.closest("[data-search-panel]") ||
+            event.target.closest("[data-diff-comment-annotation]"))
+        ) {
+          return;
+        }
         selection.press(event.button !== 0 || event.shiftKey);
       }}
       // Scrolling unmounts rows, and a selection made in the same task has not been reported yet.
@@ -114,14 +283,28 @@ export default function ReadOnlySourcePreview(props: {
         if (root) selection.sync(root, text);
       }}
     >
-      <StyledDiffCodeView<unknown>
+      <StyledDiffCodeView<FileCommentAnnotationGroup>
         // Not keyed on the text: a file that grows or finishes downloading keeps its scroll position.
         key={`${props.name}:${resolvedTheme}`}
         className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
         items={items}
+        {...(commenting
+          ? {
+              selectedLines,
+              onSelectedLinesChange: setSelectedLines,
+            }
+          : {})}
         unsafeCSSExtra={READ_ONLY_SOURCE_UNSAFE_CSS}
         options={{
           disableFileHeader: true,
+          ...(commenting
+            ? {
+                enableGutterUtility: draft === null,
+                enableLineSelection: true,
+                onGutterUtilityClick: (range) => beginComment(range),
+                onLineSelectionEnd: (range) => beginComment(range),
+              }
+            : {}),
           overflow: wordWrap ? "wrap" : "scroll",
           theme: resolveDiffThemeName(resolvedTheme),
           preferredHighlighter: PREFERRED_HIGHLIGHTER,
@@ -131,7 +314,62 @@ export default function ReadOnlySourcePreview(props: {
           themeType: resolvedTheme,
           onPostRender: drawSelection,
         }}
+        {...(commenting
+          ? {
+              renderAnnotation: (...[annotation]) => {
+                const entries = annotation.metadata.entries;
+                if (entries.length === 0) return null;
+                return (
+                  <div className="py-1">
+                    {entries.map((entry) => (
+                      <DiffCommentAnnotation
+                        key={entry.id}
+                        environmentId={commenting.environmentId}
+                        projectId={commenting.projectId}
+                        ownerKey={JSON.stringify([
+                          commenting.environmentId,
+                          commenting.composerDraftTarget,
+                          commenting.filePath,
+                          entry.id,
+                        ])}
+                        kind={entry.kind}
+                        rangeLabel={formatFileCommentRange(entry.startLine, entry.endLine, messages)}
+                        text={entry.kind === "draft" ? draftText : entry.text}
+                        onTextChange={setDraftText}
+                        onCancel={() => removeEntry(entry.id)}
+                        onComment={(value) => submitEntry(entry.id, value)}
+                        onDelete={() => removeEntry(entry.id)}
+                        onRangeHover={
+                          entry.kind === "comment" && draft === null
+                            ? (hovering) =>
+                                setSelectedLines(
+                                  hovering
+                                    ? {
+                                        id: "source",
+                                        range: { start: entry.startLine, end: entry.endLine },
+                                      }
+                                    : null,
+                                )
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </div>
+                );
+              },
+            }
+          : {})}
       />
+      {commenting ? (
+        <CodeSelectionCommentToolbar
+          surfaceRef={wrapper}
+          disabled={draft !== null}
+          getSelection={() => selection.getSelectedLineRange()}
+          onComment={({ startLine, endLine }) =>
+            beginComment({ start: startLine, end: endLine })
+          }
+        />
+      ) : null}
     </div>
   );
 }

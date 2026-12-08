@@ -193,6 +193,9 @@ export const PullRequestReviewThread = Schema.Struct({
   path: TrimmedNonEmptyString,
   line: Schema.NullOr(PositiveInt),
   side: PullRequestDiffSide,
+  /** First line of a multi-line review thread when reported by the host. */
+  startLine: Schema.optional(Schema.NullOr(PositiveInt)),
+  startSide: Schema.optional(Schema.NullOr(PullRequestDiffSide)),
   isResolved: Schema.Boolean,
   isOutdated: Schema.Boolean,
   comments: Schema.Array(PullRequestThreadComment),

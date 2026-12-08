@@ -60,6 +60,7 @@ const CAPABILITIES: PullRequestCapabilities = {
   reactions: false,
   review: {
     inlineComment: true,
+    rangeComment: true,
     reply: true,
     resolve: true,
     verdicts: ["comment", "approve", "request-changes"],
@@ -137,11 +138,20 @@ function toThreads(
     const thread = comment.thread;
     if (!thread?.path) continue;
     const line = thread.endLine ?? thread.startLine ?? null;
+    const resolvedLine = line !== null && line > 0 ? line : null;
+    const resolvedStartLine =
+      thread.startLine !== undefined && thread.startLine !== null && thread.startLine > 0
+        ? thread.startLine
+        : null;
+    const side = thread.side === "left" ? ("left" as const) : ("right" as const);
+    const hasRange =
+      resolvedLine !== null && resolvedStartLine !== null && resolvedStartLine !== resolvedLine;
     const existing = threads.get(thread.id) ?? {
       id: thread.id,
       path: thread.path,
-      line: line !== null && line > 0 ? line : null,
-      side: thread.side === "left" ? ("left" as const) : ("right" as const),
+      line: resolvedLine,
+      side,
+      ...(hasRange ? { startLine: resolvedStartLine, startSide: side } : {}),
       isResolved: Boolean(thread.resolvedAt),
       // Origin anchors a thread to the version it was left on and does not move it forward.
       isOutdated: Boolean(headSha && thread.version?.headSha && thread.version.headSha !== headSha),
@@ -973,23 +983,33 @@ export const make = Effect.gen(function* () {
         verdict: input.verdict === "request-changes" ? "request_changes" : input.verdict,
         body: input.body,
         comments: input.comments.map((comment) => {
-          const side =
-            comment.position.kind === "deleted"
-              ? "left"
-              : comment.position.kind === "added"
-                ? "right"
-                : comment.position.side;
-          const line =
-            comment.position.kind === "deleted"
-              ? comment.position.oldLine
-              : comment.position.kind === "added"
-                ? comment.position.newLine
-                : side === "left"
-                  ? comment.position.oldLine
-                  : comment.position.newLine;
+          const resolvePosition = (position: typeof comment.position) => {
+            const side =
+              position.kind === "deleted"
+                ? ("left" as const)
+                : position.kind === "added"
+                  ? ("right" as const)
+                  : position.side;
+            const line =
+              position.kind === "deleted"
+                ? position.oldLine
+                : position.kind === "added"
+                  ? position.newLine
+                  : side === "left"
+                    ? position.oldLine
+                    : position.newLine;
+            return { side, line };
+          };
+          const end = resolvePosition(comment.position);
+          const start =
+            comment.startPosition === undefined ? null : resolvePosition(comment.startPosition);
+          const startLine =
+            start !== null && start.side === end.side && start.line < end.line
+              ? start.line
+              : end.line;
           return {
             body: comment.body,
-            inline: { path: comment.path, side, startLine: line, endLine: line },
+            inline: { path: comment.path, side: end.side, startLine, endLine: end.line },
           };
         }),
       }).pipe(Effect.ensuring(forgetPull(input))),

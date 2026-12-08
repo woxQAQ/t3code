@@ -14,6 +14,7 @@ import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
 import {
   buildDiffReviewComment,
+  normalizeDiffSelectionRange,
   restoreDiffReviewCommentRange,
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
@@ -37,6 +38,15 @@ interface DiffCommentAnnotationGroup {
 type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
 export type AnnotatableCodeViewHandle = CodeViewHandle<DiffCommentAnnotationGroup, undefined>;
 const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
+
+function rangesEqual(a: SelectedLineRange, b: SelectedLineRange): boolean {
+  return (
+    a.start === b.start &&
+    a.end === b.end &&
+    (a.side ?? "additions") === (b.side ?? "additions") &&
+    (a.endSide ?? a.side ?? "additions") === (b.endSide ?? b.side ?? "additions")
+  );
+}
 
 function annotationSide(range: SelectedLineRange): AnnotationSide {
   return (range.endSide ?? range.side) === "deletions" ? "deletions" : "additions";
@@ -178,7 +188,10 @@ export function AnnotatableCodeView({
             text: comment.text,
           });
         }, []);
-      const annotations = draft?.fileKey === fileKey ? [...persisted, draft.annotation] : persisted;
+      const draftEntry = draft?.fileKey === fileKey ? draft.annotation.metadata.entries[0] : null;
+      const annotations = draftEntry
+        ? appendAnnotationEntry(persisted, draftEntry.range, draftEntry)
+        : persisted;
       return {
         id: fileKey,
         type: "diff",
@@ -228,10 +241,35 @@ export function AnnotatableCodeView({
   };
 
   const beginComment = (range: SelectedLineRange | null, context: DiffSelectionContext) => {
-    if (!range) return;
+    if (!range) {
+      if (draft !== null && draftText.trim().length === 0) {
+        setDraft(null);
+        setDraftText("");
+        setSelectedLines(null);
+      }
+      return;
+    }
     const item = context.item;
     if (item.type !== "diff") return;
-    const id = nextFileCommentId();
+    const normalized = normalizeDiffSelectionRange(item.fileDiff, range);
+    if (!normalized) return;
+    const orderedRange: SelectedLineRange = {
+      start: normalized.start,
+      side: normalized.side,
+      end: normalized.end,
+      endSide: normalized.endSide,
+    };
+    const existingEntry = draft?.annotation.metadata.entries[0];
+    // Deduplicate back-to-back gutter click + lineSelectionEnd notifications for the same range.
+    if (draft?.fileKey === item.id && existingEntry && rangesEqual(existingEntry.range, orderedRange)) {
+      return;
+    }
+    // Preserve typed draft text when Shift+clicking or re-dragging lines in the same file.
+    const reuseDraft = draft?.fileKey === item.id && existingEntry !== undefined;
+    if (draft !== null && !reuseDraft && draftText.trim().length > 0) {
+      return;
+    }
+    const id = reuseDraft ? existingEntry.id : nextFileCommentId();
     const filePath = resolveFileDiffPath(item.fileDiff);
     const comment = buildDiffReviewComment({
       id,
@@ -239,20 +277,23 @@ export function AnnotatableCodeView({
       sectionTitle,
       filePath,
       fileDiff: item.fileDiff,
-      range,
+      range: orderedRange,
       text: "",
     });
     if (!comment) return;
-    setDraftText("");
+    if (!reuseDraft) setDraftText("");
+    setSelectedLines({ id: item.id, range: orderedRange });
     setDraft({
       fileKey: item.id,
       filePath,
       previousFilePath: resolveFileDiffPreviousPath(item.fileDiff),
       annotation: {
-        side: annotationSide(range),
-        lineNumber: range.end,
+        side: annotationSide(orderedRange),
+        lineNumber: orderedRange.end,
         metadata: {
-          entries: [{ id, kind: "draft", range, rangeLabel: comment.rangeLabel, text: "" }],
+          entries: [
+            { id, kind: "draft", range: orderedRange, rangeLabel: comment.rangeLabel, text: "" },
+          ],
         },
       },
     });
@@ -278,8 +319,9 @@ export function AnnotatableCodeView({
       options={{
         ...options,
         enableGutterUtility: draft === null,
-        enableLineSelection: draft === null,
+        enableLineSelection: true,
         onGutterUtilityClick: beginComment,
+        onLineSelectionEnd: beginComment,
         onItemCollapsedChange: (_item, nextItem) =>
           onFileCollapsedChange(nextItem.id, nextItem.collapsed === true),
       }}
@@ -291,7 +333,7 @@ export function AnnotatableCodeView({
           ? renderHeaderPrefix(item.fileDiff, item.id, item.collapsed === true)
           : null
       }
-      renderAnnotation={(...[annotation]) => {
+      renderAnnotation={(...[annotation, _fileDiff, item]) => {
         const hasDraft = annotation.metadata.entries.some((entry) => entry.kind === "draft");
         return (
           <div
@@ -315,6 +357,12 @@ export function AnnotatableCodeView({
                 onCancel={() => removeEntry(entry.id)}
                 onComment={(text) => submitEntry(entry.id, text)}
                 onDelete={() => removeEntry(entry.id)}
+                onRangeHover={
+                  entry.kind === "comment" && draft === null
+                    ? (hovering) =>
+                        setSelectedLines(hovering ? { id: item.id, range: entry.range } : null)
+                    : undefined
+                }
               />
             ))}
           </div>
