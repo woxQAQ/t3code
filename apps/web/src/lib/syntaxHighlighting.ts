@@ -11,6 +11,7 @@ import { DIFF_THEME_NAMES } from "./diffRendering";
 
 // Highlights has no lexer for these dialects, so they use their base language's.
 setCustomExtension("luau", "lua");
+setCustomExtension("nuon", "nushell");
 setCustomExtension("xsl", "xml");
 setCustomExtension("xslt", "xml");
 

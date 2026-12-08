@@ -93,6 +93,7 @@ const INTERPRETERS: Record<string, Interpreter> = {
   ash: SHELL,
   ksh: SHELL,
   fish: { language: "fish", inline: flagIn("-c", "--command"), stdin: "without-script-file" },
+  nu: { language: "nushell", inline: flagIn("-c", "--commands"), stdin: "without-script-file" },
   node: {
     language: "javascript",
     inline: flagIn("-e", "--eval", "-p", "--print"),
@@ -178,6 +179,8 @@ const DELIMITER_LANGUAGES: Record<string, string> = {
   sh: "shellscript",
   bash: "shellscript",
   shell: "shellscript",
+  nu: "nushell",
+  nushell: "nushell",
   rb: "ruby",
   ruby: "ruby",
   html: "html",
