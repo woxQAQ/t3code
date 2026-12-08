@@ -21,14 +21,23 @@ export function normalizeSanitizedFragmentId(id: string): string {
   return normalizedId;
 }
 
+export function normalizeMarkdownFragmentId(hrefOrId: string): string {
+  const raw = hrefOrId.startsWith("#") ? decodeMarkdownFragmentId(hrefOrId) : hrefOrId;
+  return normalizeSanitizedFragmentId(raw);
+}
+
 export function findMarkdownFragmentInContainer(
   container: ParentNode,
   fragment: string,
 ): HTMLElement | null {
   const decodedId = decodeMarkdownFragmentId(fragment);
+  // Add the sanitizer prefix without stripping prefixes that belong to the authored slug.
+  const sanitizedId = `${SANITIZED_FRAGMENT_PREFIX}${decodedId}`;
   const normalizedId = normalizeSanitizedFragmentId(decodedId);
   const normalizedLower = normalizedId.toLowerCase();
   const candidates = Array.from(container.querySelectorAll<HTMLElement>("[id], a[name]"));
+  const sanitizedMatch = candidates.find((element) => element.id === sanitizedId);
+  if (sanitizedMatch) return sanitizedMatch;
   const exact = candidates.find((element) => {
     const id = element.id || element.getAttribute("name") || "";
     return id === decodedId || normalizeSanitizedFragmentId(id) === normalizedId;
@@ -50,7 +59,12 @@ function findMarkdownFragmentTarget(anchor: HTMLAnchorElement, href: string): HT
   }
 
   const decodedId = decodeMarkdownFragmentId(href);
-  return document.getElementById(decodedId) ?? findMarkdownFragmentInContainer(document, href);
+  const sanitizedId = `${SANITIZED_FRAGMENT_PREFIX}${decodedId}`;
+  return (
+    document.getElementById(sanitizedId) ??
+    document.getElementById(decodedId) ??
+    findMarkdownFragmentInContainer(document, href)
+  );
 }
 
 export function handleMarkdownFragmentClick(
@@ -81,17 +95,18 @@ type HeadingHastNode = {
   children?: HeadingHastNode[];
 };
 
+// GitHub keeps Ruby's \p{Word} (UTS #18 \w), spaces and hyphens.
 export function githubHeadingSlug(text: string): string {
   return text
     .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
+    .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control} -]/gu, "")
     .replace(/ /g, "-");
 }
 
 /**
  * Like the sanitizer's ids, they carry the `user-content-` prefix so they cannot clobber app
- * element ids; fragment lookup strips it.
+ * element ids; fragment lookup accounts for it.
  */
 export function rehypeHeadingIds() {
   return (tree: HeadingHastNode) => {

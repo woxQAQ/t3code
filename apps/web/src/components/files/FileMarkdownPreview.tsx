@@ -1,6 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import ChatMarkdown, { type MarkdownDocumentNavigation } from "~/components/ChatMarkdown";
+import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 
@@ -12,6 +13,7 @@ export function FileMarkdownPreview(props: {
   readonly workspaceMutationId: string | null;
   readonly className?: string;
   readonly documentNavigation?: MarkdownDocumentNavigation | undefined;
+  readonly extensions?: MarkdownExtensions | undefined;
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
@@ -34,6 +36,7 @@ export function FileMarkdownPreview(props: {
       workspaceMutationId={props.workspaceMutationId}
       className={props.className ?? "mx-auto max-w-4xl px-6 py-5"}
       documentNavigation={props.documentNavigation}
+      {...(props.extensions ? { extensions: props.extensions } : {})}
       onTaskListChange={props.onTaskListChange}
     />
   );

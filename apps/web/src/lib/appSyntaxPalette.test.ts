@@ -229,17 +229,15 @@ describe("VS Code tokenColors syntax import", () => {
         { scope: "comment", settings: { foreground: "#8b949e" } },
         { scope: "keyword", settings: { foreground: "#ff7b72" } },
         { scope: "string", settings: { foreground: "#a5d6ff" } },
+        { scope: "entity.name.function", settings: { foreground: "#d2a8ff" } },
       ],
-      semanticTokenColors: {
-        function: "#d2a8ff",
-      },
     });
 
-    expect(themeColorToHex(light.syntax!.keyword!)).toBe("#cf222e");
-    expect(themeColorToHex(light.syntax!.string!)).toBe("#0a3069");
-    expect(themeColorToHex(light.syntax!.function!)).toBe("#8250df");
-    expect(themeColorToHex(dark.syntax!.keyword!)).toBe("#ff7b72");
-    expect(themeColorToHex(dark.syntax!.function!)).toBe("#d2a8ff");
+    expect(themeColorToHex(getThemeSyntaxForMode(light, "light")!.keyword!)).toBe("#cf222e");
+    expect(themeColorToHex(getThemeSyntaxForMode(light, "light")!.string!)).toBe("#0a3069");
+    expect(themeColorToHex(getThemeSyntaxForMode(light, "light")!.function!)).toBe("#8250df");
+    expect(themeColorToHex(getThemeSyntaxForMode(dark, "dark")!.keyword!)).toBe("#ff7b72");
+    expect(themeColorToHex(getThemeSyntaxForMode(dark, "dark")!.function!)).toBe("#d2a8ff");
 
     const [paired] = pairVsCodeThemes([light, dark]);
     expect(paired).toBeDefined();
@@ -248,6 +246,5 @@ describe("VS Code tokenColors syntax import", () => {
 
     const restored = parseThemeFile(JSON.parse(serializeThemeFile(paired!)));
     expect(restored.syntax).toEqual(paired!.syntax);
-    expect(restored.syntaxVariants).toEqual(paired!.syntaxVariants);
   });
 });

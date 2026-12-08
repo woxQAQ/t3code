@@ -8,14 +8,14 @@ import type {
 import type { FileOptions } from "@pierre/diffs/react";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
-import { type ClipboardEvent, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { fnv1a32, resolveDiffThemeName } from "~/lib/diffRendering";
+import { fnv1a32, useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 
@@ -28,8 +28,28 @@ import {
   nextFileCommentId,
   normalizeFileCommentRange,
 } from "./fileCommentAnnotations";
-import { FILE_LINK_REVEAL_UNSAFE_CSS } from "./fileSurfaceChrome";
+import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent } from "./fileSurfaceChrome";
 import { SourceSelection } from "./sourceSelection";
+
+function isEditableElement(node: EventTarget) {
+  return (
+    node instanceof Element &&
+    (node.matches("input, textarea") || (node instanceof HTMLElement && node.isContentEditable))
+  );
+}
+
+function isEditableTarget(event: Event) {
+  return event.composedPath().some(isEditableElement);
+}
+
+function isEditableOrSearchTarget(event: Event) {
+  return event
+    .composedPath()
+    .some(
+      (node) =>
+        isEditableElement(node) || (node instanceof Element && node.matches("[data-search-panel]")),
+    );
+}
 
 // The diff surface fades a file in as it mounts; a preview appears at once, as the editable view does.
 const READ_ONLY_SOURCE_UNSAFE_CSS = `${FILE_LINK_REVEAL_UNSAFE_CSS}
@@ -84,6 +104,7 @@ export default function ReadOnlySourcePreview(props: {
 }) {
   const resolvedTheme = useRenderedAppearance();
   const messages = useMessages();
+  const diffThemeName = useDiffThemeName(resolvedTheme);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
   const { text, onPostRender, commenting } = props;
@@ -143,14 +164,24 @@ export default function ReadOnlySourcePreview(props: {
     };
   }, [selection, text]);
   const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (isEditableOrSearchTarget(event.nativeEvent)) return;
     const root =
-      event.target instanceof Element
+      (event.target instanceof Element
         ? event.target.closest("diffs-container")?.shadowRoot
-        : undefined;
+        : undefined) ?? wrapper.current?.querySelector("diffs-container")?.shadowRoot;
     const copied = root ? selection.copy(root, text) : undefined;
     if (copied === undefined) return;
     event.clipboardData.setData("text/plain", copied);
     event.preventDefault();
+  };
+  const selectAllSource = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isScopedSelectAllEvent(event) || isEditableTarget(event.nativeEvent)) return;
+    event.preventDefault();
+    const root = wrapper.current?.querySelector("diffs-container")?.shadowRoot;
+    const pre = root?.querySelector("pre");
+    if (!root || !pre || pre.childNodes.length === 0) return;
+    window.getSelection()?.selectAllChildren(pre);
+    selection.sync(root, text);
   };
   const drawSelection = (
     node: HTMLElement,
@@ -267,6 +298,7 @@ export default function ReadOnlySourcePreview(props: {
       ref={wrapper}
       className={commenting ? "flex min-h-0 flex-1" : "contents"}
       onCopy={copySelection}
+      onKeyDown={selectAllSource}
       onPointerDown={(event) => {
         if (
           event.target instanceof Element &&
@@ -306,7 +338,7 @@ export default function ReadOnlySourcePreview(props: {
               }
             : {}),
           overflow: wordWrap ? "wrap" : "scroll",
-          theme: resolveDiffThemeName(resolvedTheme),
+          theme: diffThemeName,
           preferredHighlighter: PREFERRED_HIGHLIGHTER,
           ...(props.tokenizeMaxLength === undefined
             ? {}

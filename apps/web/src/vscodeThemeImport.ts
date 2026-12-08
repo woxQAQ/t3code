@@ -17,9 +17,8 @@ import {
   type ThemeAppearance,
   type ThemeColorRole,
   type ThemeDefinition,
-  type ThemeSyntaxColors,
-  type ThemeSyntaxRole,
 } from "./themePalette";
+import type { ThemeSyntax } from "@t3tools/shared/themePalettes";
 
 type VsCodeRgba = { r: number; g: number; b: number; a: number };
 type VsCodeRgb = { r: number; g: number; b: number };
@@ -133,161 +132,90 @@ function hexToRgb(value: string): VsCodeRgb {
   return parseVsCodeColor(themeColorToHex(value) ?? value) ?? { r: 0, g: 0, b: 0, a: 1 };
 }
 
-const VSCODE_SYNTAX_SCOPES: Readonly<Record<ThemeSyntaxRole, ReadonlyArray<string>>> = {
-  comment: ["comment", "comment.line", "comment.block", "punctuation.definition.comment"],
-  string: ["string", "string.quoted", "string.quoted.double", "string.template"],
-  stringEscape: ["constant.character.escape", "string.regexp", "constant.other.character-class"],
-  constant: ["constant.language", "constant.other", "support.constant", "variable.other.constant", "constant"],
-  number: ["constant.numeric", "constant.numeric.integer", "constant.numeric.float", "constant.language.boolean"],
-  keyword: ["keyword.control", "keyword", "storage.type", "storage.modifier", "storage"],
-  operator: ["keyword.operator", "keyword.operator.assignment", "keyword.operator.arithmetic"],
-  function: ["entity.name.function", "support.function", "entity.name.method", "meta.function-call"],
-  type: ["entity.name.type", "support.type", "entity.name.class", "support.class"],
-  variable: ["variable.other.readwrite", "variable.other", "variable"],
-  variableBuiltin: ["variable.language", "variable.language.this", "variable.language.self", "support.variable"],
-  parameter: ["variable.parameter", "meta.parameter"],
-  property: [
-    "variable.other.property",
-    "variable.other.object.property",
-    "support.type.property-name",
-    "meta.object-literal.key",
-  ],
-  tag: ["entity.name.tag", "meta.tag", "markup.heading"],
-  attribute: ["entity.other.attribute-name", "entity.other.attribute-name.html"],
-  punctuation: ["punctuation", "punctuation.delimiter", "punctuation.bracket", "meta.brace"],
-  decorator: [
-    "meta.decorator",
-    "entity.name.function.decorator",
-    "punctuation.definition.decorator",
-    "storage.type.annotation",
-  ],
-};
+// Highlights token types and the TextMate scopes that stand for them, tried in order.
+// An unmatched subtype such as `keyword.import` inherits its parent's style.
+const SYNTAX_SCOPES: ReadonlyArray<readonly [string, ...string[]]> = [
+  ["comment", "comment"],
+  ["string", "string"],
+  ["string.escape", "constant.character.escape"],
+  ["string.regex", "string.regexp"],
+  ["number", "constant.numeric"],
+  ["boolean", "constant.language.boolean", "constant.language"],
+  ["constant", "variable.other.constant", "constant"],
+  ["keyword", "keyword.control", "keyword", "storage"],
+  ["keyword.declaration", "storage.type", "storage"],
+  ["keyword.import", "keyword.control.import"],
+  ["operator", "keyword.operator"],
+  ["function", "entity.name.function", "support.function"],
+  ["type", "entity.name.type", "entity.name.class", "support.type"],
+  ["variable", "variable.other.readwrite", "variable"],
+  ["variable.parameter", "variable.parameter"],
+  ["variable.special", "variable.language"],
+  ["property", "variable.other.property", "support.type.property-name"],
+  ["punctuation", "punctuation"],
+  ["tag", "entity.name.tag"],
+  ["attribute", "entity.other.attribute-name"],
+  ["namespace", "entity.name.namespace"],
+  ["title", "markup.heading"],
+  ["emphasis", "markup.italic"],
+  ["emphasis.strong", "markup.bold"],
+  ["link_uri", "markup.underline.link"],
+  ["text.literal", "markup.inline.raw"],
+  ["diff.plus", "markup.inserted"],
+  ["diff.minus", "markup.deleted"],
+];
 
-const VSCODE_SEMANTIC_TOKENS: Readonly<Record<ThemeSyntaxRole, ReadonlyArray<string>>> = {
-  comment: ["comment"],
-  string: ["string"],
-  stringEscape: ["regexp"],
-  constant: ["enumMember", "variable.readonly", "constant"],
-  number: ["number"],
-  keyword: ["keyword"],
-  operator: ["operator"],
-  function: ["function", "method"],
-  type: ["type", "class", "interface", "struct", "enum", "typeParameter"],
-  variable: ["variable"],
-  variableBuiltin: ["variable.defaultLibrary", "namespace"],
-  parameter: ["parameter"],
-  property: ["property"],
-  tag: [],
-  attribute: [],
-  punctuation: [],
-  decorator: ["decorator", "macro"],
-};
-
-function parseRuleScopes(scope: unknown): ReadonlyArray<string> {
-  if (typeof scope === "string") {
-    return scope
-      .split(",")
-      .map((part) => part.trim().toLowerCase())
-      .filter(Boolean);
-  }
-  if (Array.isArray(scope)) {
-    return scope
-      .flatMap((entry) => (typeof entry === "string" ? entry.split(",") : []))
-      .map((part) => part.trim().toLowerCase())
-      .filter(Boolean);
-  }
-  return [];
-}
-
-function scoreScopeMatch(ruleScope: string, candidate: string): number {
-  if (ruleScope === candidate) return 400;
-  if (!ruleScope.includes(" ")) {
-    if (candidate.startsWith(`${ruleScope}.`)) {
-      const depth = ruleScope.split(".").length;
-      return 200 + depth * 20;
-    }
-    if (ruleScope.startsWith(`${candidate}.`)) {
-      return 120;
-    }
-    return 0;
-  }
-  const lastSegment = ruleScope.split(/\s+/).at(-1);
-  if (lastSegment === candidate) return 80;
-  return 0;
-}
-
-function extractVsCodeSyntaxColors(
-  value: Record<string, unknown>,
-  surfaceRgb: VsCodeRgb,
-): ThemeSyntaxColors | undefined {
-  const rules: Array<{ scopes: ReadonlyArray<string>; hex: string; index: number }> = [];
-  if (Array.isArray(value.tokenColors)) {
-    for (const [index, entry] of value.tokenColors.entries()) {
-      if (!isRecord(entry) || !isRecord(entry.settings)) continue;
-      const parsed = parseVsCodeColor(entry.settings.foreground);
-      if (!parsed) continue;
-      const scopes = parseRuleScopes(entry.scope);
-      if (scopes.length === 0) continue;
-      rules.push({ scopes, hex: flattenOver(parsed, surfaceRgb), index });
-    }
-  }
-
-  const semanticMap = new Map<string, string>();
-  if (isRecord(value.semanticTokenColors)) {
-    for (const [key, entry] of Object.entries(value.semanticTokenColors)) {
-      const rawColor =
-        typeof entry === "string"
-          ? entry
-          : isRecord(entry) && typeof entry.foreground === "string"
-            ? entry.foreground
-            : null;
-      const parsed = parseVsCodeColor(rawColor);
-      if (parsed) semanticMap.set(key.toLowerCase(), flattenOver(parsed, surfaceRgb));
-    }
-  }
-
-  if (rules.length === 0 && semanticMap.size === 0) return undefined;
-
-  const syntax: Partial<Record<ThemeSyntaxRole, string>> = {};
-  for (const [role, candidates] of Object.entries(VSCODE_SYNTAX_SCOPES) as Array<
-    [ThemeSyntaxRole, ReadonlyArray<string>]
-  >) {
-    let bestHex: string | null = null;
-    let bestScore = 0;
-    let bestRuleIndex = -1;
-    for (const [candidateIndex, candidate] of candidates.entries()) {
-      const candidateBoost = (candidates.length - candidateIndex) * 10;
-      for (const rule of rules) {
-        for (const scope of rule.scopes) {
-          const matchScore = scoreScopeMatch(scope, candidate);
-          if (matchScore === 0) continue;
-          const totalScore = matchScore * 10 + candidateBoost;
-          if (
-            totalScore > bestScore ||
-            (totalScore === bestScore && rule.index > bestRuleIndex)
-          ) {
-            bestScore = totalScore;
-            bestRuleIndex = rule.index;
-            bestHex = rule.hex;
-          }
-        }
+function parseTokenColors(
+  tokenColors: unknown,
+  canvas: VsCodeRgb,
+  foreground: string | null,
+): ThemeSyntax | undefined {
+  if (!Array.isArray(tokenColors)) return undefined;
+  const rules = tokenColors.flatMap((rule) => {
+    if (!isRecord(rule) || !isRecord(rule.settings)) return [];
+    const scopes: unknown[] =
+      typeof rule.scope === "string" ? rule.scope.split(",") : [rule.scope].flat();
+    // Highlights tokens carry no parent scopes, so descendant and exclusion selectors never match.
+    const selectors = scopes.flatMap((scope) =>
+      typeof scope === "string" && /^\w[\w.-]*$/.test(scope.trim()) ? [scope.trim()] : [],
+    );
+    return [{ selectors, settings: rule.settings }];
+  });
+  // TextMate precedence: the longest matching selector wins, then the later rule.
+  const lookup = (scope: string, key: "foreground" | "fontStyle") => {
+    let value: unknown;
+    let depth = 0;
+    for (const { selectors, settings } of rules) {
+      if (settings[key] === undefined) continue;
+      for (const selector of selectors) {
+        if (scope !== selector && !scope.startsWith(`${selector}.`)) continue;
+        if (selector.split(".").length < depth) continue;
+        depth = selector.split(".").length;
+        value = settings[key];
       }
     }
-
-    if (!bestHex || bestScore < 4_000) {
-      for (const semanticKey of VSCODE_SEMANTIC_TOKENS[role]) {
-        const semanticHex = semanticMap.get(semanticKey.toLowerCase());
-        if (semanticHex) {
-          bestHex = semanticHex;
-          break;
-        }
-      }
+    return value;
+  };
+  const syntax: Record<string, ThemeSyntax[string]> = {};
+  for (const [tokenType, ...scopes] of SYNTAX_SCOPES) {
+    for (const scope of scopes) {
+      const color = parseVsCodeColor(lookup(scope, "foreground"));
+      const fontStyle = lookup(scope, "fontStyle");
+      const fontStyles = typeof fontStyle === "string" ? fontStyle.split(/\s+/) : [];
+      const style = {
+        ...(color ? { color: flattenOver(color, canvas) } : {}),
+        ...(fontStyle === "" ? { font_style: "normal" as const, font_weight: 400 as const } : {}),
+        ...(fontStyles.includes("italic") ? { font_style: "italic" as const } : {}),
+        ...(fontStyles.includes("bold") ? { font_weight: 700 as const } : {}),
+      };
+      if (Object.keys(style).length === 0) continue;
+      syntax[tokenType] = style;
+      break;
     }
-
-    if (bestHex) syntax[role] = bestHex;
   }
-
-  return Object.keys(syntax).length > 0 ? syntax : undefined;
+  if (Object.keys(syntax).length === 0) return undefined;
+  // Unscoped code takes the editor's text color, as it does in VS Code.
+  return foreground ? { ...syntax, foreground: { color: foreground } } : syntax;
 }
 
 export function isVsCodeThemeFile(value: unknown): boolean {
@@ -324,11 +252,21 @@ export function humanizeThemeName(raw: string): string {
     .join(" ");
 }
 
+const themeNameGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+export function truncateThemeName(value: string): string {
+  let end = 0;
+  for (const { index, segment } of themeNameGraphemes.segment(value)) {
+    if (index + segment.length > 48) return value.slice(0, end);
+    end = index + segment.length;
+  }
+  return value;
+}
+
 function resolveName(value: Record<string, unknown>): string {
   for (const candidate of [value.displayName, value.name]) {
     if (typeof candidate !== "string") continue;
-    const humanized = humanizeThemeName(candidate);
-    if (humanized.length > 0) return humanized.slice(0, 48);
+    const truncated = truncateThemeName(humanizeThemeName(candidate));
+    if (truncated.length > 0) return truncated;
   }
   return m(msg("VS Code theme"));
 }
@@ -540,18 +478,20 @@ export function parseVsCodeThemeFile(value: unknown): ThemeDefinition {
   );
   overrides.accentForeground = readableOn(accentHex, derived.accentForeground, "button.foreground");
 
-  const finalColors = { ...derived, ...overrides };
-  const syntax = extractVsCodeSyntaxColors(value, hexToRgb(finalColors.codeBackground));
-
   const name = resolveName(value);
   const generatedId = themeIdFromName(name);
+  const syntax = parseTokenColors(
+    value.tokenColors,
+    canvas,
+    solidOver(canvas, "editor.foreground", "foreground"),
+  );
   return parseThemeFile({
     version: THEME_FILE_VERSION,
     ...(isReservedThemeId(generatedId) ? { id: `${generatedId}-vscode` } : {}),
     name,
     appearance,
-    colors: finalColors,
-    ...(syntax ? { syntax } : {}),
+    colors: { ...derived, ...overrides },
+    ...(syntax ? { syntax: { [appearance]: syntax } } : {}),
   });
 }
 
@@ -603,9 +543,8 @@ export function pairVsCodeThemes(
             appearance: "light",
             colors: light.colors,
             variants: { dark: dark.colors },
-            ...(light.syntax ? { syntax: light.syntax } : {}),
-            ...(dark.syntax ? { syntaxVariants: { dark: dark.syntax } } : {}),
             css: light.css ?? dark.css,
+            syntax: { ...light.syntax, ...dark.syntax },
           }),
         });
         continue;
@@ -619,12 +558,27 @@ export function pairVsCodeThemes(
   return [...passthrough, ...paired].sort((a, b) => a.order - b.order).map((entry) => entry.theme);
 }
 
+export function numberedThemeName(label: string, suffix: string): string {
+  const suffixId = themeIdFromName(suffix);
+  const base = Array.from(themeNameGraphemes.segment(label), ({ segment }) => segment);
+  while (base.length > 0) {
+    const stem = base.join("").trimEnd();
+    const name = `${stem}${suffix}`;
+    const id = themeIdFromName(name);
+    if (name.length <= 48 && id.split("-").at(-1) === suffixId && id !== themeIdFromName(stem)) {
+      return name;
+    }
+    base.pop();
+  }
+  return suffix.trimStart();
+}
+
 export function resolveThemeLabelCollisions(
   entries: ReadonlyArray<{ theme: ThemeDefinition; sourceName?: string | undefined }>,
 ): ReadonlyArray<ThemeDefinition> {
   const rename = (theme: ThemeDefinition, name: string): ThemeDefinition | null => {
     try {
-      return renameTheme(theme, name.slice(0, 48));
+      return renameTheme(theme, truncateThemeName(name));
     } catch {
       return null;
     }
@@ -653,22 +607,7 @@ export function resolveThemeLabelCollisions(
       return theme;
     }
     for (let suffix = 2; suffix < 100; suffix += 1) {
-      const suffixText = String(suffix);
-      const base = [...theme.label];
-      let stem = base.join("").trimEnd();
-      let name = `${stem} ${suffixText}`;
-      let id = themeIdFromName(name);
-      while (
-        name.length > 48 ||
-        id.split("-").at(-1) !== suffixText ||
-        id === themeIdFromName(stem)
-      ) {
-        base.pop();
-        stem = base.join("").trimEnd();
-        name = `${stem} ${suffixText}`;
-        id = themeIdFromName(name);
-      }
-      const candidate = rename(theme, name);
+      const candidate = rename(theme, numberedThemeName(theme.label, ` ${suffix}`));
       if (candidate && !inputIds.has(candidate.id) && !seen.has(candidate.id)) {
         seen.add(candidate.id);
         return candidate;

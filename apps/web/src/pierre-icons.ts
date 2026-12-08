@@ -174,10 +174,9 @@ const LANGUAGE_FILE_NAMES: Record<string, string> = {
 
 export function syntheticFileNameForLanguageId(languageId: string): string {
   const normalized = languageId.toLowerCase();
-  return (
-    LANGUAGE_FILE_NAMES[normalized] ??
-    `file.${LANGUAGE_EXTENSION_ALIASES[normalized] ?? normalized}`
-  );
+  const lookup = (names: Record<string, string>) =>
+    Object.hasOwn(names, normalized) ? names[normalized] : undefined;
+  return lookup(LANGUAGE_FILE_NAMES) ?? `file.${lookup(LANGUAGE_EXTENSION_ALIASES) ?? normalized}`;
 }
 
 function extensionCandidates(fileName: string): string[] {
@@ -189,6 +188,10 @@ function extensionCandidates(fileName: string): string[] {
   return candidates;
 }
 
+function lookupOwn(record: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 function resolveMaterialFileIcon(
   pathValue: string,
   theme: ThemeMode,
@@ -197,13 +200,15 @@ function resolveMaterialFileIcon(
   const lower = fileName.toLowerCase();
   const isLight = theme === "light";
 
-  const byName = (isLight ? manifest.light.fileNames[lower] : undefined) ?? manifest.fileNames[lower];
+  const byName =
+    (isLight ? lookupOwn(manifest.light.fileNames, lower) : undefined) ??
+    lookupOwn(manifest.fileNames, lower);
   if (byName) return toMaterialEntry(byName);
 
   for (const ext of extensionCandidates(fileName)) {
     const byExt =
-      (isLight ? manifest.light.fileExtensions[ext] : undefined) ??
-      manifest.fileExtensions[ext] ??
+      (isLight ? lookupOwn(manifest.light.fileExtensions, ext) : undefined) ??
+      lookupOwn(manifest.fileExtensions, ext) ??
       (VIDEO_FILE_EXTENSIONS.includes(ext as (typeof VIDEO_FILE_EXTENSIONS)[number])
         ? "video"
         : undefined);
@@ -224,17 +229,17 @@ function resolveMaterialFolderIcon(
 
   if (expanded) {
     const iconId =
-      (isLight ? manifest.light.folderNamesExpanded[folderName] : undefined) ??
-      manifest.folderNamesExpanded[folderName] ??
-      (isLight ? manifest.light.folderNames[folderName] : undefined) ??
-      manifest.folderNames[folderName] ??
+      (isLight ? lookupOwn(manifest.light.folderNamesExpanded, folderName) : undefined) ??
+      lookupOwn(manifest.folderNamesExpanded, folderName) ??
+      (isLight ? lookupOwn(manifest.light.folderNames, folderName) : undefined) ??
+      lookupOwn(manifest.folderNames, folderName) ??
       manifest.defaultFolderExpanded;
     return toMaterialEntry(iconId);
   }
 
   const iconId =
-    (isLight ? manifest.light.folderNames[folderName] : undefined) ??
-    manifest.folderNames[folderName] ??
+    (isLight ? lookupOwn(manifest.light.folderNames, folderName) : undefined) ??
+    lookupOwn(manifest.folderNames, folderName) ??
     manifest.defaultFolder;
   return toMaterialEntry(iconId);
 }
@@ -300,5 +305,5 @@ export function ensurePierreIconSprite(): void {
   container.style.overflow = "hidden";
   container.style.pointerEvents = "none";
   container.innerHTML = `${getBuiltInSpriteSheet("minimal")}${T3_TREE_LOADING_SPRITE}`;
-  document.body.prepend(container);
+  document.body.append(container);
 }

@@ -1,5 +1,5 @@
 import { getResolvedOrResolveTheme, registerCustomTheme, type DiffsTheme } from "@pierre/diffs";
-import type { ThemeSyntaxColors, ThemeSyntaxRole } from "@t3tools/shared/themePalettes";
+import type { ThemeSyntax, ThemeSyntaxColors, ThemeSyntaxRole } from "@t3tools/shared/themePalettes";
 
 /** pierre-light with every syntax color darkened until it reads on every light code surface. */
 export const READABLE_LIGHT_THEME_NAME = "t3-light";
@@ -244,7 +244,7 @@ const FURTHER_COLORS = new Set(["#1ca1c7", "#636363", "#1a85d4"]);
 const FURTHER_MIN_CONTRAST = 6;
 
 /** The t3-light color for a pierre-light syntax color. */
-export function readableSyntaxColor(color: string): string {
+function readableSyntaxColor(color: string): string {
   return readableOnLightCode(
     color,
     FURTHER_COLORS.has(color.toLowerCase()) ? FURTHER_MIN_CONTRAST : MIN_CONTRAST,
@@ -268,9 +268,10 @@ function resolveScopeToken(scope: string): SyntaxCssToken {
   return "foreground";
 }
 
-/** Extract canonical syntax role colors from any bundled Zed/Highlights theme. */
-export function extractSyntaxColorsFromZedTheme(theme: ZedTheme): ThemeSyntaxColors {
-  const syntax = theme.style.syntax ?? {};
+/** Extract canonical syntax role colors from a Highlights/Zed syntax token map. */
+export function extractSyntaxColorsFromThemeSyntax(
+  syntax: ThemeSyntax | Record<string, unknown>,
+): ThemeSyntaxColors {
   const result: Partial<Record<ThemeSyntaxRole, string>> = {};
   for (const [role, scopes] of Object.entries(ROLE_EXTRACTION_SCOPES) as Array<
     [ThemeSyntaxRole, ReadonlyArray<string>]
@@ -284,6 +285,11 @@ export function extractSyntaxColorsFromZedTheme(theme: ZedTheme): ThemeSyntaxCol
     }
   }
   return result;
+}
+
+/** Extract canonical syntax role colors from any bundled Zed/Highlights theme. */
+export function extractSyntaxColorsFromZedTheme(theme: ZedTheme): ThemeSyntaxColors {
+  return extractSyntaxColorsFromThemeSyntax(theme.style.syntax ?? {});
 }
 
 function toCssVariableZedTheme(
