@@ -3,6 +3,7 @@
   stdenvNoCC,
   makeBinaryWrapper,
   t3code-unwrapped,
+  cloudflared ? null,
   providerPackages ? [ ],
 }:
 let
@@ -12,6 +13,9 @@ let
   ) "--prefix PATH : ${lib.escapeShellArg providerBinPath}";
   # The desktop app passes its environment to the server it starts.
   telemetryFlag = "--set-default T3CODE_TELEMETRY_ENABLED false";
+  cloudflaredFlag = lib.optionalString (
+    cloudflared != null
+  ) "--set-default T3CODE_CLOUDFLARED_PATH ${lib.escapeShellArg (lib.getExe cloudflared)}";
   # Without this the desktop app falls back to process.execPath (bare electron)
   # for `Exec=` in the t3code:// URL handler entry it writes on Linux.
   launcherPathFlag = lib.optionalString stdenvNoCC.hostPlatform.isLinux ''--set-default T3CODE_DESKTOP_LAUNCHER_PATH "$desktop/bin/t3code-desktop"'';
@@ -37,13 +41,15 @@ stdenvNoCC.mkDerivation {
 
     makeWrapper ${t3code-unwrapped}/bin/t3 "$out/bin/t3" \
       ${pathPrefixFlag} \
-      ${telemetryFlag}
+      ${telemetryFlag} \
+      ${cloudflaredFlag}
     cp -rs --no-preserve=mode ${t3code-unwrapped}/share "$out/share"
 
     makeWrapper ${t3code-unwrapped.desktop}/bin/t3code-desktop \
       "$desktop/bin/t3code-desktop" \
       ${pathPrefixFlag} \
       ${telemetryFlag} \
+      ${cloudflaredFlag} \
       ${launcherPathFlag} \
       --inherit-argv0
     cp -rs --no-preserve=mode ${t3code-unwrapped.desktop}/share "$desktop/share"
@@ -62,7 +68,7 @@ stdenvNoCC.mkDerivation {
   '';
 
   passthru = {
-    inherit providerPackages;
+    inherit cloudflared providerPackages;
     inherit (t3code-unwrapped)
       hyprlandSnapShot
       kdeSnapShot

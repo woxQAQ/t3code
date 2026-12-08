@@ -113,12 +113,13 @@ git diff v0.1.15..HEAD --stat
 
 | 文件 | 职责 |
 | :--- | :--- |
-| [`flake.nix`](flake.nix) | 导出 `packages.<system>.{default, t3code, t3code-desktop, t3code-unwrapped, t3code-material-icons}`、`overlays.default`、`devShells.<system>.default` |
+| [`flake.nix`](flake.nix) | 导出 `packages.<system>.{default, t3code, t3code-desktop, t3code-unwrapped, t3code-cloudflared, t3code-material-icons}`、`overlays.default`、`devShells.<system>.default` |
 | [`nix/version.nix`](nix/version.nix) | 单一版本与外部 hash 清单：`upstreamTag`、`version`、`pnpmDepsHash`、`spdxLicenses`、`materialIcons` |
 | [`nix/pnpm.nix`](nix/pnpm.nix) | 直接从 `pnpm-lock.yaml` 头部解析精确 `pnpm` 版本与各平台 `@pnpm/exe.<platform>` 的 `sha512` 校验值，避开 `nixpkgs` `pnpm_12` 版本滞后且免手动维护 hash |
+| [`nix/cloudflared.nix`](nix/cloudflared.nix) | 直接从 `packages/shared/src/relayClient.ts` 解析上游锁定的 `cloudflared` 版本与各平台官方发布包 SHA-256，供 T3 Connect 中继客户端使用，避开 `nixpkgs` 版本滞后与运行时下载 |
 | [`nix/material-icons.nix`](nix/material-icons.nix) | 拉取 `material-icon-theme` 并生成图标目录与 `manifest.json` |
 | [`nix/unwrapped.nix`](nix/unwrapped.nix) | 完整构建后端、前端、Electron 与 3 个 Rust 原生 crate（使用 `importCargoLock` 免维护 `cargoHash`，并按 `upstreamVersion` 固定版本号避免前端热修重复编 Rust）；注入 Material Icons、应用 `DesktopEnvironment.ts` / Linux `PreviewBrowser.ts` Nix 适配、执行 `fork/node-modules/apply-all.mjs`，并在 `postInstallCheck` 校验关键补丁已打入最终产物 |
-| [`nix/package.nix`](nix/package.nix) | 包装 `t3` / `t3code-desktop`，支持通过 `.override { providerPackages = ...; }` 注入 agent CLI |
+| [`nix/package.nix`](nix/package.nix) | 包装 `t3` / `t3code-desktop`，默认注入 `T3CODE_CLOUDFLARED_PATH`（指向 `t3code-cloudflared`）并支持通过 `.override { providerPackages = ...; }` 注入 agent CLI |
 | [`nix/desktop.nix`](nix/desktop.nix) | 导出桌面客户端 `t3code-desktop` |
 | [`scripts/fork/sync-upstream.sh`](scripts/fork/sync-upstream.sh) | 查询上游最新稳定版 tag、打印 commit 摘要与 Nix 敏感文件变动清单，并执行 `git merge` |
 | [`scripts/fork/update-pnpm-hash.sh`](scripts/fork/update-pnpm-hash.sh) | 当 `pnpm-lock.yaml` 变更时自动刷新 `nix/version.nix` 中的 `pnpmDepsHash` |

@@ -66,6 +66,7 @@ if [[ -n "$CURRENT_TAG" ]] && git rev-parse --verify -q "$CURRENT_TAG^{commit}" 
     "scripts/lib/third-party-licenses.ts"
     "apps/desktop/src/app/DesktopEnvironment.ts"
     "apps/server/src/preview/PreviewBrowser.ts"
+    "packages/shared/src/relayClient.ts"
     "native"
   )
   CHANGED="$(git diff --stat "${CURRENT_TAG}..${TARGET_TAG}" -- "${WATCH_PATHS[@]}")"

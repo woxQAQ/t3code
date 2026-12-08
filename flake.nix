@@ -18,12 +18,14 @@
         pkgs:
         let
           pnpm = pkgs.callPackage ./nix/pnpm.nix { };
+          t3code-cloudflared = pkgs.callPackage ./nix/cloudflared.nix { };
           t3code-material-icons = pkgs.callPackage ./nix/material-icons.nix { };
           t3code-unwrapped = pkgs.callPackage ./nix/unwrapped.nix {
             inherit pnpm t3code-material-icons;
           };
           t3code = pkgs.callPackage ./nix/package.nix {
             inherit t3code-unwrapped;
+            cloudflared = t3code-cloudflared;
           };
           t3code-desktop = pkgs.callPackage ./nix/desktop.nix {
             inherit t3code;
@@ -31,6 +33,7 @@
         in
         {
           inherit
+            t3code-cloudflared
             t3code-material-icons
             t3code-unwrapped
             t3code
