@@ -51,3 +51,9 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+# Fork-generated material icon assets and Nix build result links.
+apps/web/public/material-icons/
+apps/web/src/material-icon-manifest.json
+result
+result-*
