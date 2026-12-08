@@ -1,6 +1,6 @@
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { GlobeIcon } from "lucide-react";
-import { Children, memo, useState, type ReactNode } from "react";
+import { Children, isValidElement, memo, useState, type ReactNode } from "react";
 
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 
@@ -53,10 +53,21 @@ function leadingExternalLinkTextLength(text: string): number {
   return Array.from(text.slice(0, 2))[0]?.length ?? 0;
 }
 
+const BREAKABLE_EXTERNAL_LINK_WORD_MAX_LENGTH = 32;
+
+function extractExternalLinkText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractExternalLinkText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractExternalLinkText(node.props.children);
+  }
+  return "";
+}
+
 // Keep short labels such as PR numbers intact in narrow table columns.
 function breakableExternalLinkText(text: string): ReactNode[] {
   return Array.from(text.matchAll(/\s+|\S+/g), ({ 0: word, index: start }) =>
-    word.length <= 16 ? (
+    word.length <= BREAKABLE_EXTERNAL_LINK_WORD_MAX_LENGTH ? (
       word
     ) : (
       <span key={start} className="[overflow-wrap:anywhere]">
@@ -105,9 +116,26 @@ export function MarkdownExternalLinkContent({
     );
   }
 
+  const firstChildText = extractExternalLinkText(firstChild).trim();
+  const hasLongUnbreakableToken = firstChildText
+    .split(/\s+/)
+    .some((word) => word.length > BREAKABLE_EXTERNAL_LINK_WORD_MAX_LENGTH);
+  const keepCompactFormattedLink =
+    firstChildText.length > 0 &&
+    firstChildText.length <= BREAKABLE_EXTERNAL_LINK_WORD_MAX_LENGTH &&
+    !/\s/.test(firstChildText);
+
   return (
     <>
-      <span className="[overflow-wrap:anywhere]">
+      <span
+        className={
+          hasLongUnbreakableToken
+            ? "[overflow-wrap:anywhere]"
+            : keepCompactFormattedLink
+              ? "whitespace-nowrap"
+              : undefined
+        }
+      >
         <MarkdownLinkFavicon host={host} />
         {firstChild}
       </span>
