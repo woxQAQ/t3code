@@ -149,7 +149,11 @@ function makeTestAdapter(input: {
   // ACP cannot truncate, so its rollback answers with a fresh, empty native session.
   // Claude answers a rewind to the start of a thread with a new provider thread on an empty session.
   readonly rollbackTargets?: Array<ProviderAdapter.ProviderAdapterV2RollbackTarget>;
-  readonly rollback?: "truncates" | "replaces_native_thread" | "replaces_provider_thread";
+  readonly rollback?:
+    | "truncates"
+    | "replaces_native_thread"
+    | "clears_native_thread"
+    | "replaces_provider_thread";
   readonly beforeForcedNativeThread?: Effect.Effect<void>;
   readonly unloadThread?: ProviderAdapter.ProviderAdapterV2SessionRuntime["unloadThread"];
 }): ProviderAdapter.ProviderAdapterV2["Service"] {
@@ -571,10 +575,16 @@ function makeTestAdapter(input: {
                                 lastRunOrdinal: null,
                               }
                             : {}),
-                          nativeThreadRef: {
-                            ...providerThread.nativeThreadRef,
-                            nativeId: `${providerThread.nativeThreadRef.nativeId}:after-rollback`,
-                          },
+                          nativeThreadRef:
+                            input.rollback === "clears_native_thread"
+                              ? null
+                              : {
+                                  ...providerThread.nativeThreadRef,
+                                  nativeId: `${providerThread.nativeThreadRef.nativeId}:after-rollback`,
+                                },
+                          ...(input.rollback === "clears_native_thread"
+                            ? { status: "not_loaded" as const }
+                            : {}),
                           nativeConversationHeadRef: null,
                         },
                   providerTurns: [],
@@ -2605,6 +2615,18 @@ describe("orchestration v2 provider switching", () => {
       withholds: ["favourite animal is an otter"],
     },
     {
+      name: "an ACP rollback that defers starting a fresh agent session",
+      instanceId: GROK_MODEL_SELECTION.instanceId,
+      driver: GROK_DRIVER,
+      capabilities: AcpProviderCapabilitiesV2,
+      modelSelection: GROK_MODEL_SELECTION,
+      rollback: "clears_native_thread",
+      failResumeAfterRollback: false,
+      history: "plain",
+      delivers: ["favourite colour is teal"],
+      withholds: ["favourite animal is an otter"],
+    },
+    {
       name: "a native rollback whose next resume fails",
       instanceId: CLAUDE_MODEL_SELECTION.instanceId,
       driver: CLAUDE_DRIVER,
@@ -2883,7 +2905,10 @@ describe("orchestration v2 provider switching", () => {
             for (const withheld of scenario.withholds) {
               assert.notInclude(delivered, withheld, "the session holds it or it was rewound");
             }
-            if (scenario.name === "an ACP rollback that starts a fresh agent session") {
+            if (
+              scenario.name === "an ACP rollback that starts a fresh agent session" ||
+              scenario.name === "an ACP rollback that defers starting a fresh agent session"
+            ) {
               const recoveries = (projection: OrchestrationV2ThreadProjection) =>
                 projection.contextHandoffs.filter(
                   (handoff) => handoff.strategy === "full_thread_summary",
@@ -2892,6 +2917,13 @@ describe("orchestration v2 provider switching", () => {
                 yield* orchestrator.getThreadProjection(threadId),
               );
               const sessionsBeforeRun4 = yield* Ref.get(nativeThreadGeneration);
+              if (scenario.rollback === "clears_native_thread") {
+                assert.strictEqual(
+                  sessionsBeforeRun4,
+                  2,
+                  "deferred rollback should create only one replacement native session on the next turn",
+                );
+              }
               yield* runToCompletion(4, "And what did I say second?");
               assert.strictEqual(
                 recoveries(yield* orchestrator.getThreadProjection(threadId)),

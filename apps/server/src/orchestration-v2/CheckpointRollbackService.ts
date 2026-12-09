@@ -405,42 +405,6 @@ export const layer: Layer.Layer<
       ];
       if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
 
-      const modelSelection = context.thread.modelSelection;
-      const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
-        thread: context.thread,
-        modelSelection,
-      });
-      const existingSession = context.providerSession;
-      const session = yield* sessions.open({
-        threadId: input.threadId,
-        providerSessionId: providerThread.providerSessionId,
-        modelSelection,
-        runtimePolicy: resolvedRuntimePolicy,
-        expectedDriver,
-        ...(existingSession === undefined ? {} : { resumeFromSession: existingSession }),
-        ...(providerThread.nativeThreadRef?.nativeId == null
-          ? {}
-          : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-        ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-          ? {}
-          : {
-              initialProviderItemIdentityVersion: providerThread.nativeMetadata.itemIdentityVersion,
-            }),
-      });
-      if (setAside !== undefined) {
-        const { aside } = setAside;
-        setAside = undefined;
-        yield* fileSystem.remove(aside, { recursive: true, force: true }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Edit from here left a worktree folder set aside", {
-              worktreePath,
-              setAside: path.join(aside, "folder"),
-              cause,
-            }),
-          ),
-        );
-      }
-
       // Rolled-back turns remain in audit history but no longer exist in the provider conversation.
       const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
       const providerThreadTurns = context.providerTurns.filter(
@@ -452,14 +416,76 @@ export const layer: Layer.Layer<
       // A first prompt stopped before the provider started left no native conversation to rewind.
       const providerNeverStarted =
         providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
-      const snapshot =
-        runsToRollback.length === 0 || providerNeverStarted
-          ? { providerThread }
-          : yield* session.rollbackThread({
-              providerThread,
-              target: rollbackTarget,
-              providerThreadTurns,
-            });
+      const existingSession = context.providerSession;
+      const skipColdNonTruncatingOpen =
+        existingSession !== undefined &&
+        !existingSession.capabilities.checkpointing.providerCanRollbackConversation &&
+        !(yield* sessions.isLive(providerThread.providerSessionId));
+      const clearSetAside = () => {
+        if (setAside === undefined) return Effect.void;
+        const { aside } = setAside;
+        setAside = undefined;
+        return fileSystem.remove(aside, { recursive: true, force: true }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Edit from here left a worktree folder set aside", {
+              worktreePath,
+              setAside: path.join(aside, "folder"),
+              cause,
+            }),
+          ),
+        );
+      };
+      let snapshot: { readonly providerThread: typeof providerThread };
+      if (skipColdNonTruncatingOpen) {
+        // Non-truncating sessions discard their native conversation on rollback, so an idle one
+        // needs no cold launch just to clear its native thread reference.
+        yield* ensureProviderCanOpen;
+        yield* clearSetAside();
+        snapshot =
+          runsToRollback.length === 0 || providerNeverStarted
+            ? { providerThread }
+            : {
+                providerThread: {
+                  ...providerThread,
+                  nativeThreadRef: null,
+                  nativeConversationHeadRef: null,
+                  status: "not_loaded" as const,
+                  updatedAt: yield* DateTime.now,
+                },
+              };
+      } else {
+        const modelSelection = context.thread.modelSelection;
+        const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
+          thread: context.thread,
+          modelSelection,
+        });
+        const session = yield* sessions.open({
+          threadId: input.threadId,
+          providerSessionId: providerThread.providerSessionId,
+          modelSelection,
+          runtimePolicy: resolvedRuntimePolicy,
+          expectedDriver,
+          ...(existingSession === undefined ? {} : { resumeFromSession: existingSession }),
+          ...(providerThread.nativeThreadRef?.nativeId == null
+            ? {}
+            : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
+          ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
+            ? {}
+            : {
+                initialProviderItemIdentityVersion:
+                  providerThread.nativeMetadata.itemIdentityVersion,
+              }),
+        });
+        yield* clearSetAside();
+        snapshot =
+          runsToRollback.length === 0 || providerNeverStarted
+            ? { providerThread }
+            : yield* session.rollbackThread({
+                providerThread,
+                target: rollbackTarget,
+                providerThreadTurns,
+              });
+      }
       if (restoreFiles) {
         yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
       }

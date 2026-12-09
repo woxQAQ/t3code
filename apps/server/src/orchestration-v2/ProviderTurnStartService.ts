@@ -313,7 +313,6 @@ const nativeSessionMissesKeptTurns = (
   run: OrchestrationV2Run,
 ): boolean => {
   const nativeId = providerThread.nativeThreadRef?.nativeId;
-  if (nativeId === undefined) return false;
   const acceptedAttemptIds = new Set(
     projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
   );
@@ -337,14 +336,16 @@ const nativeSessionMissesKeptTurns = (
     });
   return (
     keepsHistory &&
-    (runsById.get(newest.runId)?.status === "rolled_back" ||
+    (nativeId === undefined ||
+      runsById.get(newest.runId)?.status === "rolled_back" ||
       (newest.nativeThreadId !== undefined && newest.nativeThreadId !== nativeId)) &&
-    !projection.contextHandoffs.some(
-      (handoff) =>
-        handoff.toProviderThreadId === providerThread.id &&
-        handoff.delivery?.nativeThreadId === nativeId &&
-        handoff.delivery.status !== "pending",
-    )
+    (nativeId === undefined ||
+      !projection.contextHandoffs.some(
+        (handoff) =>
+          handoff.toProviderThreadId === providerThread.id &&
+          handoff.delivery?.nativeThreadId === nativeId &&
+          handoff.delivery.status !== "pending",
+      ))
   );
 };
 
@@ -2083,9 +2084,15 @@ export const layer: Layer.Layer<
           });
           return loaded;
         }
+        // A provider that cannot truncate clears its native session on rollback; the next turn
+        // opens a fresh session and replays the kept conversation as a recovery handoff.
+        const nativeSessionLacksKeptTurns =
+          rewoundHandoff === undefined &&
+          !session.providerSession.capabilities.checkpointing.providerCanRollbackConversation &&
+          nativeSessionMissesKeptTurns(projection, providerThread, run);
         if (providerThread.nativeThreadRef === null) {
           // Pass the stored provider row for adoption; adapter-minted duplicates make activeProviderThreadId flap.
-          return yield* loadFromProvider(
+          const ensured = yield* loadFromProvider(
             session.ensureThread({
               threadId: projection.thread.id,
               title: projection.thread.title,
@@ -2095,6 +2102,24 @@ export const layer: Layer.Layer<
               existingProviderThread: providerThread,
             }),
           );
+          if (ensured === undefined || !nativeSessionLacksKeptTurns) return ensured;
+          const {
+            handoff,
+            turnItem: handoffTurnItem,
+            events: recoveryEventList,
+          } = yield* recoveryRecords();
+          const replacementWrite = yield* eventSink.writeIfRunCurrent({
+            threadId: projection.thread.id,
+            runId: run.id,
+            activeAttemptId: attempt.id,
+            expectedStatus: "starting",
+            events: recoveryEventList,
+          });
+          if (!replacementWrite.committed) return undefined;
+          effectiveHandoffs = withRecoveryHandoff(handoff);
+          resumeFellBack = true;
+          recoveryTurnItem = handoffTurnItem;
+          return ensured;
         }
         const uncertainDelivery = projection.contextHandoffs.some(
           (handoff) =>
@@ -2164,11 +2189,6 @@ export const layer: Layer.Layer<
         if (rejectedHistory && (yield* hasPendingWork(providerThread))) {
           return yield* failForPendingWork;
         }
-        // A provider that cannot truncate rolls back into a fresh native session holding none of the kept turns.
-        const nativeSessionLacksKeptTurns =
-          rewoundHandoff === undefined &&
-          !session.providerSession.capabilities.checkpointing.providerCanRollbackConversation &&
-          nativeSessionMissesKeptTurns(projection, providerThread, run);
         // Dispatch prepares no import handoff for a session import: its history is in the native session.
         const importedNativeSession =
           projection.thread.historyOrigin === "v1_import" &&

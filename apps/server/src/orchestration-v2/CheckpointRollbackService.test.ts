@@ -1125,4 +1125,143 @@ it.layer(layerProjections)("rollback history reads", (it) => {
       );
     }),
   );
+
+  it.effect("clears a cold non-truncating session without launching it on rollback", () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("rollback-cold-acp");
+      const providerThreadId = ProviderThreadId.make("rollback-cold-acp-thread");
+      const providerSessionId = ProviderSessionId.make("rollback-cold-acp-session");
+      const providerInstanceId = ProviderInstanceId.make("rollback-cold-acp-instance");
+      const checkpointId = CheckpointId.make("rollback-cold-acp-checkpoint");
+      const scopeId = CheckpointScopeId.make("rollback-cold-acp-scope");
+      const openCalls: Array<unknown> = [];
+      const checkCalls: Array<unknown> = [];
+      const written: Array<OrchestrationV2DomainEvent> = [];
+      const projection = {
+        thread: {
+          id: threadId,
+          projectId: ProjectId.make("rollback-cold-acp-project"),
+          worktreePath: null,
+          branch: null,
+          activeProviderThreadId: providerThreadId,
+          modelSelection: { instanceId: providerInstanceId, model: "test-model" },
+          deletedAt: null,
+        },
+        providerThread: {
+          id: providerThreadId,
+          driver: "antigravity",
+          providerInstanceId,
+          providerSessionId,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: {
+            driver: "antigravity",
+            nativeId: "native-before-rollback",
+            strength: "strong",
+          },
+          nativeConversationHeadRef: null,
+          nativeMetadata: null,
+          status: "idle",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          handoffIds: [],
+          forkedFrom: null,
+          contextUsage: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        providerSession: {
+          id: providerSessionId,
+          capabilities: {
+            checkpointing: {
+              providerCanRollbackConversation: false,
+            },
+          },
+        },
+        checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: 0 },
+        scope: { id: scopeId, cwd: "/nonexistent/cold-acp" },
+        runsToRollback: [
+          {
+            id: RunId.make("rollback-cold-acp-run-1"),
+            threadId,
+            rootNodeId: NodeId.make("rollback-cold-acp-node-1"),
+            ordinal: 1,
+            providerInstanceId,
+            status: "completed",
+          },
+        ],
+        targetAttempt: undefined,
+        rolledBackAttemptIds: [],
+        staleCheckpoints: [],
+        rootNodes: [],
+        providerTurns: [],
+      } as unknown as ProjectionStore.ProjectionCheckpointRollbackContext;
+
+      const testLayer = CheckpointRollbackService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ThreadCommandExecutor.layer,
+            NodeServices.layer,
+            Layer.mock(ServerConfig.ServerConfig)({ worktreesDir: "/nonexistent" } as never),
+            ServerSettings.layerTest(),
+            Layer.mock(ProjectStore.ProjectStoreV2)({}),
+            layerNoTaskFolders,
+            Layer.mock(GitWorkflow.GitWorkflowService)({}),
+            Layer.mock(CheckpointService.CheckpointServiceV2)({
+              discardRepositorySnapshots: () => Effect.void,
+            }),
+            Layer.mock(EventSink.EventSinkV2)({
+              write: ({ events }) =>
+                Effect.sync(() => {
+                  written.push(...events);
+                  return [];
+                }),
+            }),
+            IdAllocator.layer,
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThread: () => Effect.succeed(projection.thread),
+              getCheckpointRollbackContext: () => Effect.succeed(projection),
+            }),
+            Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+              isLive: () => Effect.succeed(false),
+              checkCompatible: (input) =>
+                Effect.sync(() => {
+                  checkCalls.push(input);
+                }),
+              open: (input) =>
+                Effect.sync(() => {
+                  openCalls.push(input);
+                  return {} as never;
+                }),
+            }),
+            Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
+        yield* service.execute({
+          threadId,
+          providerThreadId,
+          checkpointId,
+          scopeId,
+          restoreFiles: false,
+        });
+      }).pipe(Effect.provide(testLayer));
+
+      assert.lengthOf(openCalls, 0);
+      assert.lengthOf(checkCalls, 1);
+      const updatedProviderThread = written.find(
+        (event) => event.type === "provider-thread.updated",
+      );
+      assert.isDefined(updatedProviderThread);
+      if (updatedProviderThread?.type === "provider-thread.updated") {
+        assert.isNull(updatedProviderThread.payload.nativeThreadRef);
+        assert.equal(updatedProviderThread.payload.status, "not_loaded");
+        assert.isNull(updatedProviderThread.payload.lastRunOrdinal);
+      }
+    }),
+  );
 });

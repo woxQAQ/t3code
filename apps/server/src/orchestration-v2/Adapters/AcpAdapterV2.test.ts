@@ -6787,7 +6787,22 @@ describe("AcpAdapterV2", () => {
           appRunOrdinal: 0,
         },
       });
-      assert.isString(rolledBack.providerThread.nativeThreadRef?.nativeId);
+      assert.isNull(rolledBack.providerThread.nativeThreadRef);
+      assert.equal(rolledBack.providerThread.status, "not_loaded");
+      assert.lengthOf(runtimeInputs, 1);
+      const snapshotAfterRollback = yield* runtime.readThreadSnapshot({
+        providerThread: rolledBack.providerThread,
+      });
+      assert.deepEqual(snapshotAfterRollback.messages, []);
+      assert.lengthOf(runtimeInputs, 1);
+      const ensuredAfterRollback = yield* runtime.ensureThread({
+        threadId: rollbackThreadId,
+        modelSelection,
+        runtimePolicy,
+        existingProviderThread: rolledBack.providerThread,
+      });
+      assert.isString(ensuredAfterRollback.nativeThreadRef?.nativeId);
+      assert.equal(ensuredAfterRollback.id, rolledBack.providerThread.id);
       assert.equal(
         runtimeInputs[1]?.processEnvironment?.T3_ACP_MCP_AUTHORIZATION,
         "Bearer rollback-target-token",
@@ -6808,16 +6823,12 @@ describe("AcpAdapterV2", () => {
           ?.value,
         "Bearer rollback-target-token",
       );
-      const snapshotAfterRollback = yield* runtime.readThreadSnapshot({
-        providerThread: rolledBack.providerThread,
-      });
-      assert.deepEqual(snapshotAfterRollback.messages, []);
       const sessionEventsBeforeSecondTurn = sessionEventCount;
 
       yield* runtime.startTurn(
         makeTurnInput({
           threadId: rollbackThreadId,
-          providerThread: rolledBack.providerThread,
+          providerThread: ensuredAfterRollback,
           instanceId,
           runtimePolicy,
           now: yield* DateTime.now,
@@ -6828,7 +6839,7 @@ describe("AcpAdapterV2", () => {
         driver: ACP_TEST_DRIVER,
         nativeTurnId: acpScopedNativeId(
           instanceId,
-          `${rolledBack.providerThread.nativeThreadRef?.nativeId}:turn:2`,
+          `${ensuredAfterRollback.nativeThreadRef?.nativeId}:turn:2`,
         ),
       });
       let secondStatus: string | null = null;
