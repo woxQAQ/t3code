@@ -1,5 +1,5 @@
-import type { CodeViewScrollTarget } from "@pierre/diffs";
-import { describe, expect, it } from "vite-plus/test";
+import type { CodeViewScrollTarget, FileDiffMetadata } from "@pierre/diffs";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createCodeViewFileReveal } from "./useCodeViewFileReveal";
 
@@ -46,5 +46,46 @@ describe("createCodeViewFileReveal", () => {
     view.items.add("a");
     reveal.flush();
     expect(view.scrolls).toEqual([{ type: "item", id: "a", align: "start" }]);
+  });
+
+  it("falls back to scrolling the file header instead of expanding a partial diff without loadDiffFiles", () => {
+    const reveal = createCodeViewFileReveal();
+    const scrolls: CodeViewScrollTarget[] = [];
+    const expandHunk = vi.fn(() => {
+      throw new Error("FileDiff: loadDiffFiles is required to load full files for a partial diff");
+    });
+    const partialDiff = {
+      isPartial: true,
+      hunks: [
+        {
+          additionStart: 10,
+          additionCount: 5,
+          deletionStart: 10,
+          deletionCount: 5,
+        },
+      ],
+    } as unknown as FileDiffMetadata;
+    reveal.attach({
+      getInstance: () => ({
+        getRenderedItems: () => [
+          {
+            id: "a",
+            instance: {
+              options: {},
+              getDiffForSearch: () => partialDiff,
+              expandHunk,
+              getLinePosition: () => undefined,
+            },
+          },
+        ],
+      }),
+      getItem: (id) => (id === "a" ? { collapsed: false } : undefined),
+      scrollTo: (target) => scrolls.push(target),
+    });
+
+    reveal.request("a", { start: 50, end: 50, side: "additions", endSide: "additions" });
+
+    expect(expandHunk).not.toHaveBeenCalled();
+    expect(scrolls).toEqual([{ type: "item", id: "a", align: "start" }]);
   });
 });

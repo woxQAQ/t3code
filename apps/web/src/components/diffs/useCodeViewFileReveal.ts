@@ -12,6 +12,7 @@ interface FileRevealHandle {
         getRenderedItems?(): readonly {
           id: string;
           instance: {
+            options?: { readonly loadDiffFiles?: unknown };
             getDiffForSearch?(): FileDiffMetadata | undefined;
             revealLine?(line: number, side?: SelectionSide): boolean;
             expandHunk?(hunkIndex: number, direction: "up" | "down", lineCount: number): void;
@@ -102,9 +103,11 @@ export function createCodeViewFileReveal() {
       const { range } = pending;
       const startLine = additionLine(range.start, range.side);
       const endLine = additionLine(range.end, range.endSide ?? range.side);
+      const canLoadPartialDiff = rendered.instance.options?.loadDiffFiles != null;
       // A patch-only diff holds no unchanged lines, and `revealLine` declines to expand it. The
-      // viewer's own expander loads the file first, so a line outside every hunk is opened with it.
-      if (diff?.isPartial && rendered.instance.expandHunk) {
+      // viewer's own expander loads the file first, so a line outside every hunk is opened with it
+      // only when a loader is attached (turn and tool-call patches have none).
+      if (diff?.isPartial && rendered.instance.expandHunk && canLoadPartialDiff) {
         // Wait for the file contents the expander asked for.
         if (pending.loadingFile) return;
         const { expandHunk } = rendered.instance;
@@ -129,11 +132,20 @@ export function createCodeViewFileReveal() {
       const startExpanded = rendered.instance.revealLine?.(range.start, range.side);
       const endExpanded = rendered.instance.revealLine?.(range.end, range.endSide ?? range.side);
       if (startExpanded || endExpanded) return;
-      if (
-        !rendered.instance.getLinePosition(range.start, range.side) ||
-        !rendered.instance.getLinePosition(range.end, range.endSide ?? range.side)
-      )
+      const hasRangePosition =
+        Boolean(rendered.instance.getLinePosition(range.start, range.side)) &&
+        Boolean(rendered.instance.getLinePosition(range.end, range.endSide ?? range.side));
+      if (!hasRangePosition) {
+        if (diff?.isPartial && !canLoadPartialDiff) {
+          // Unchanged lines cannot be loaded for this partial diff; land on the file header instead.
+          const target = pending;
+          pending = null;
+          if (!target.positionedFile) {
+            viewer.scrollTo({ type: "item", id: target.id, align: "start" });
+          }
+        }
         return;
+      }
     }
     const target = pending;
     // The diff's first load can remount the viewer or re-render it right after this scroll, which
