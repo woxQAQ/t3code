@@ -4,6 +4,12 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  collectStaleReviewCollapsedKeys,
+  getDiffFileReviewedRange,
+  isDiffFileReviewStale,
+  isDiffFileReviewed,
+} from "./lib/diffReviewed";
+import {
   resolveToolCallDiffTarget,
   selectThreadDiffFileReveal,
   selectThreadGitRepositoryPath,
@@ -22,6 +28,8 @@ describe("diffPanelStore", () => {
     useDiffPanelSessionStore.setState({
       collapsedFileKeysByScopeKey: {},
       knownFileKeysByScopeKey: {},
+      reviewedFilesByScopeKey: {},
+      reviewCollapsedRevisionsByScopeKey: {},
     });
   });
 
@@ -180,5 +188,102 @@ describe("diffPanelStore", () => {
 
     store.selectGitScope(ref, "branch");
     expect(selectThreadDiffFileReveal(useDiffPanelStore.getState(), ref)).toBeNull();
+  });
+
+  it("tracks reviewed files, auto-folds on toggle, and unfolds stale reviewed edits", () => {
+    const scopeKey = "environment-1:thread-1:branch";
+    const fileKeys = ["a.ts", "b.ts", "c.ts"];
+    const defaults = new Set<string>();
+    const session = useDiffPanelSessionStore.getState();
+
+    // Mark a.ts reviewed at rev-1 -> reviewed and auto-collapsed.
+    session.setReviewedFiles(
+      scopeKey,
+      [{ fileKey: "a.ts", reviewed: true, revision: "rev-1" }],
+      fileKeys,
+      defaults,
+    );
+    let current = useDiffPanelSessionStore.getState();
+    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "a.ts", "rev-1")).toBe(
+      true,
+    );
+    expect(current.collapsedFileKeysByScopeKey[scopeKey]).toEqual(new Set(["a.ts"]));
+
+    // Manually expanding a reviewed file keeps its reviewed mark.
+    session.updateCollapsedFileKeys(scopeKey, fileKeys, defaults, (collapsed) => {
+      const next = new Set(collapsed);
+      next.delete("a.ts");
+      return next;
+    });
+    current = useDiffPanelSessionStore.getState();
+    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "a.ts", "rev-1")).toBe(
+      true,
+    );
+    expect(current.collapsedFileKeysByScopeKey[scopeKey]).toEqual(new Set());
+
+    // Mark b.ts reviewed at rev-1, then edit b.ts to rev-2 -> becomes stale and unfolds.
+    session.setReviewedFiles(
+      scopeKey,
+      [{ fileKey: "b.ts", reviewed: true, revision: "rev-1" }],
+      fileKeys,
+      defaults,
+    );
+    current = useDiffPanelSessionStore.getState();
+    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "b.ts", "rev-2")).toBe(
+      false,
+    );
+    expect(isDiffFileReviewStale(current.reviewedFilesByScopeKey[scopeKey], "b.ts", "rev-2")).toBe(
+      true,
+    );
+    const staleCollapsed = collectStaleReviewCollapsedKeys(
+      current.reviewCollapsedRevisionsByScopeKey[scopeKey],
+      new Map([
+        ["a.ts", "rev-1"],
+        ["b.ts", "rev-2"],
+        ["c.ts", "rev-1"],
+      ]),
+    );
+    expect(staleCollapsed).toEqual(new Set(["b.ts"]));
+
+    // Manually collapsing a stale file sticks instead of reverting to expanded.
+    session.updateCollapsedFileKeys(
+      scopeKey,
+      fileKeys,
+      defaults,
+      (collapsed) => {
+        expect(collapsed.has("b.ts")).toBe(false);
+        const next = new Set(collapsed);
+        next.add("b.ts");
+        return next;
+      },
+      staleCollapsed,
+    );
+    current = useDiffPanelSessionStore.getState();
+    expect(current.collapsedFileKeysByScopeKey[scopeKey]?.has("b.ts")).toBe(true);
+    expect(
+      collectStaleReviewCollapsedKeys(
+        current.reviewCollapsedRevisionsByScopeKey[scopeKey],
+        new Map([["b.ts", "rev-2"]]),
+      ),
+    ).toEqual(new Set());
+
+    // Unmarking reviewed expands and removes the mark.
+    session.setReviewedFiles(
+      scopeKey,
+      [{ fileKey: "a.ts", reviewed: false, revision: "rev-1" }],
+      fileKeys,
+      defaults,
+    );
+    current = useDiffPanelSessionStore.getState();
+    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "a.ts", "rev-1")).toBe(
+      false,
+    );
+    expect(current.collapsedFileKeysByScopeKey[scopeKey]?.has("a.ts")).toBe(false);
+
+    // Shift-click range helper covers inclusive slices in either direction.
+    const items = fileKeys.map((fileKey) => ({ fileKey }));
+    expect(getDiffFileReviewedRange(items, "c.ts", "a.ts")).toEqual(items);
+    expect(getDiffFileReviewedRange(items, "a.ts", "b.ts")).toEqual(items.slice(0, 2));
+    expect(getDiffFileReviewedRange(items, "b.ts", null)).toEqual([items[1]]);
   });
 });

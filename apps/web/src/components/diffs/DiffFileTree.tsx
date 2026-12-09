@@ -1,4 +1,4 @@
-import type { GitStatusEntry } from "@pierre/trees";
+import type { FileTreeRowDecorationContext, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { T, useGT } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
@@ -31,6 +31,21 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 
+function sameStringSet(
+  a: ReadonlySet<string> | undefined,
+  b: ReadonlySet<string> | undefined,
+): boolean {
+  if (a === b) return true;
+  const aSize = a?.size ?? 0;
+  const bSize = b?.size ?? 0;
+  if (aSize !== bSize) return false;
+  if (aSize === 0) return true;
+  for (const value of a!) {
+    if (!b!.has(value)) return false;
+  }
+  return true;
+}
+
 // Session-only: a remounted tree with the same expansionKey collapses the folders it left collapsed,
 // including folders from later diff pages once they load again.
 const collapsedDirectoriesByExpansionKey = new Map<string, ReadonlyArray<string>>();
@@ -41,6 +56,7 @@ interface DiffFileTreeProps {
   readonly onSelectFile: (path: string) => void;
   readonly selectedPath?: string | null;
   readonly revealRequestId?: number;
+  readonly reviewedPaths?: ReadonlySet<string> | undefined;
   readonly ariaLabel: string;
   readonly headerAccessory?: ReactNode;
   readonly footer?: ReactNode;
@@ -53,6 +69,7 @@ export function DiffFileTree({
   onSelectFile,
   selectedPath = null,
   revealRequestId = 0,
+  reviewedPaths,
   ariaLabel,
   headerAccessory,
   footer,
@@ -94,6 +111,15 @@ export function DiffFileTree({
       onSelectFile(presented.selectionPath(modelPath));
     }
   });
+  const reviewedLabel = gt({ context: "file marked as reviewed" })`Reviewed`;
+  const renderRowDecoration = useStableCallback(({ row }: FileTreeRowDecorationContext) => {
+    if (row.kind !== "file" || !reviewedPaths?.has(presented.selectionPath(row.path))) return null;
+    return {
+      text: "✓",
+      title: reviewedLabel,
+      parts: [{ text: "✓", color: "var(--success-foreground)" }],
+    };
+  });
 
   const { model } = useFileTree({
     density: "compact",
@@ -102,6 +128,7 @@ export function DiffFileTree({
     icons,
     onSelectionChange: handleSelectionChange,
     paths: [],
+    renderRowDecoration,
     search: false,
     sort: ordering.sort,
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
@@ -135,6 +162,14 @@ export function DiffFileTree({
   useEffect(() => {
     model.setIcons(icons);
   }, [icons, model]);
+
+  const previousReviewedPathsRef = useRef(reviewedPaths);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redraws reviewed row decorations in the imperative Pierre file tree model
+  useEffect(() => {
+    if (sameStringSet(previousReviewedPathsRef.current, reviewedPaths)) return;
+    previousReviewedPathsRef.current = reviewedPaths;
+    model.setLabels(undefined);
+  }, [model, reviewedPaths]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies path updates, ordering and git status to the imperative Pierre file tree model
   useEffect(() => {

@@ -22880,6 +22880,24 @@
   "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
   "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
+  "7d08673032b25e9e": [["path"], " har ändrats sedan granskning"],
+  "1197aa50803f2656": ["Markera ", ["path"], " som granskad"],
+  "83f01a3cec9ba3d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["reviewed"], " av ", ["count"], " fil granskad"],
+        "other": [["reviewed"], " av ", ["count"], " filer granskade"]
+      }
+    ]
+  ],
+  "7910d58386031af9": "Den här filen har ändrats sedan du markerade den som granskad.",
+  "c9544b2fe8d9f3ac": "Ändrad",
+  "9328c075347a744b": "Granskad",
   "8b9a5f5eadaedd37": "Öppna i diff",
-  "4d23451479bb1ed8": "Öppna i filer"
+  "4d23451479bb1ed8": "Öppna i filer",
+  "1be8ae7244432372": "Granskad",
+  "4638e55382990dda": ["Comment on ", ["range"]],
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
 }

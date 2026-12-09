@@ -339,41 +339,149 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
   ),
 );
 
+export interface DiffFileReviewedUpdate {
+  readonly fileKey: string;
+  readonly reviewed: boolean;
+  readonly revision: string | null;
+}
+
 interface DiffPanelSessionStoreState {
   collapsedFileKeysByScopeKey: Record<string, ReadonlySet<string>>;
   // Every file present at a fold change; a file outside it starts folded as the default says.
   knownFileKeysByScopeKey: Record<string, ReadonlySet<string>>;
+  // Content revision recorded when the user marked each file reviewed, to flag later edits.
+  reviewedFilesByScopeKey: Record<string, ReadonlyMap<string, string | null>>;
+  // Files whose collapse came from marking reviewed, so a later edit unfolds them without
+  // overriding manual folds.
+  reviewCollapsedRevisionsByScopeKey: Record<string, ReadonlyMap<string, string | null>>;
   updateCollapsedFileKeys: (
     scopeKey: string,
     fileKeys: ReadonlyArray<string>,
     defaults: ReadonlySet<string>,
     update: (current: ReadonlySet<string>) => ReadonlySet<string>,
+    staleReviewCollapsedKeys?: ReadonlySet<string>,
+  ) => void;
+  setReviewedFiles: (
+    scopeKey: string,
+    updates: ReadonlyArray<DiffFileReviewedUpdate>,
+    fileKeys: ReadonlyArray<string>,
+    defaults: ReadonlySet<string>,
+    staleReviewCollapsedKeys?: ReadonlySet<string>,
   ) => void;
   // Null follows the diffIgnoreWhitespace setting until the panel toggle is used.
   ignoreWhitespace: boolean | null;
   setIgnoreWhitespace: (ignoreWhitespace: boolean) => void;
 }
 
-// Session-only so folds and the whitespace toggle survive right-panel switches without
-// changing reload defaults.
+function stripStaleReviewCollapsedKeys(
+  collapsed: ReadonlySet<string>,
+  staleReviewCollapsedKeys: ReadonlySet<string> | undefined,
+): ReadonlySet<string> {
+  if (!staleReviewCollapsedKeys || staleReviewCollapsedKeys.size === 0) return collapsed;
+  let removed = false;
+  for (const key of staleReviewCollapsedKeys) {
+    if (collapsed.has(key)) {
+      removed = true;
+      break;
+    }
+  }
+  if (!removed) return collapsed;
+  const next = new Set(collapsed);
+  for (const key of staleReviewCollapsedKeys) next.delete(key);
+  return next;
+}
+
+// Session-only so folds, reviewed marks and the whitespace toggle survive right-panel switches
+// without changing reload defaults.
 export const useDiffPanelSessionStore = create<DiffPanelSessionStoreState>()((set) => ({
   collapsedFileKeysByScopeKey: {},
   knownFileKeysByScopeKey: {},
-  updateCollapsedFileKeys: (scopeKey, fileKeys, defaults, update) =>
+  reviewedFilesByScopeKey: {},
+  reviewCollapsedRevisionsByScopeKey: {},
+  updateCollapsedFileKeys: (scopeKey, fileKeys, defaults, update, staleReviewCollapsedKeys) =>
     set((state) => {
-      const current = withNewFilesFolded(
+      const base = withNewFilesFolded(
         state.collapsedFileKeysByScopeKey[scopeKey],
         state.knownFileKeysByScopeKey[scopeKey],
         defaults,
       );
+      const current = stripStaleReviewCollapsedKeys(base, staleReviewCollapsedKeys);
       const next = update(current);
       if (next === current) return state;
       const known = state.knownFileKeysByScopeKey[scopeKey] ?? [];
+      const previousReviewCollapsed = state.reviewCollapsedRevisionsByScopeKey[scopeKey];
+      let nextReviewCollapsed = previousReviewCollapsed;
+      if (previousReviewCollapsed && previousReviewCollapsed.size > 0) {
+        const filtered = new Map(previousReviewCollapsed);
+        let changed = false;
+        for (const key of previousReviewCollapsed.keys()) {
+          if (staleReviewCollapsedKeys?.has(key) || next.has(key) !== current.has(key)) {
+            filtered.delete(key);
+            changed = true;
+          }
+        }
+        if (changed) nextReviewCollapsed = filtered;
+      }
       return {
         collapsedFileKeysByScopeKey: { ...state.collapsedFileKeysByScopeKey, [scopeKey]: next },
         knownFileKeysByScopeKey: {
           ...state.knownFileKeysByScopeKey,
           [scopeKey]: new Set([...known, ...fileKeys]),
+        },
+        ...(nextReviewCollapsed !== previousReviewCollapsed
+          ? {
+              reviewCollapsedRevisionsByScopeKey: {
+                ...state.reviewCollapsedRevisionsByScopeKey,
+                [scopeKey]: nextReviewCollapsed!,
+              },
+            }
+          : {}),
+      };
+    }),
+  setReviewedFiles: (scopeKey, updates, fileKeys, defaults, staleReviewCollapsedKeys) =>
+    set((state) => {
+      if (updates.length === 0) return state;
+      const baseCollapsed = withNewFilesFolded(
+        state.collapsedFileKeysByScopeKey[scopeKey],
+        state.knownFileKeysByScopeKey[scopeKey],
+        defaults,
+      );
+      const nextCollapsed = new Set(
+        stripStaleReviewCollapsedKeys(baseCollapsed, staleReviewCollapsedKeys),
+      );
+      const nextReviewed = new Map(state.reviewedFilesByScopeKey[scopeKey]);
+      const nextReviewCollapsed = new Map(state.reviewCollapsedRevisionsByScopeKey[scopeKey]);
+      if (staleReviewCollapsedKeys) {
+        for (const key of staleReviewCollapsedKeys) nextReviewCollapsed.delete(key);
+      }
+      for (const { fileKey, reviewed, revision } of updates) {
+        if (reviewed) {
+          nextReviewed.set(fileKey, revision);
+          nextCollapsed.add(fileKey);
+          nextReviewCollapsed.set(fileKey, revision);
+        } else {
+          nextReviewed.delete(fileKey);
+          nextCollapsed.delete(fileKey);
+          nextReviewCollapsed.delete(fileKey);
+        }
+      }
+      const known = state.knownFileKeysByScopeKey[scopeKey] ?? [];
+      return {
+        collapsedFileKeysByScopeKey: {
+          ...state.collapsedFileKeysByScopeKey,
+          [scopeKey]: nextCollapsed,
+        },
+        knownFileKeysByScopeKey: {
+          ...state.knownFileKeysByScopeKey,
+          [scopeKey]: new Set([...known, ...fileKeys]),
+        },
+        reviewedFilesByScopeKey: {
+          ...state.reviewedFilesByScopeKey,
+          [scopeKey]: nextReviewed,
+        },
+        reviewCollapsedRevisionsByScopeKey: {
+          ...state.reviewCollapsedRevisionsByScopeKey,
+          [scopeKey]: nextReviewCollapsed,
         },
       };
     }),

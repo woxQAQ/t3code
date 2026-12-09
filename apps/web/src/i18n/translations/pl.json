@@ -24672,6 +24672,26 @@
   "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
   "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "7d08673032b25e9e": ["Plik ", ["path"], " zmienił się od sprawdzenia"],
+  "1197aa50803f2656": ["Oznacz ", ["path"], " jako sprawdzony"],
+  "83f01a3cec9ba3d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " pliku"],
+        "few": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " plików"],
+        "many": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " plików"],
+        "other": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " plików"]
+      }
+    ]
+  ],
+  "7910d58386031af9": "Ten plik zmienił się od momentu oznaczenia go jako sprawdzony.",
+  "c9544b2fe8d9f3ac": "Zmieniony",
+  "9328c075347a744b": "Sprawdzony",
   "8b9a5f5eadaedd37": "Otwórz w diffie",
-  "4d23451479bb1ed8": "Otwórz w plikach"
+  "4d23451479bb1ed8": "Otwórz w plikach",
+  "1be8ae7244432372": "Sprawdzony",
+  "4638e55382990dda": ["Comment on ", ["range"]],
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
 }

@@ -207,6 +207,8 @@ function setup(failedBaseRef: string | null) {
     useDiffPanelSessionStore.setState({
       collapsedFileKeysByScopeKey: {},
       knownFileKeysByScopeKey: {},
+      reviewedFilesByScopeKey: {},
+      reviewCollapsedRevisionsByScopeKey: {},
     });
     useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
     useComposerDraftStore.setState({
@@ -814,6 +816,108 @@ it("preserves unsaved annotation drafts across hide and reopen without reading w
     useDiffPanelStore.getState().selectGitScope(context.threadRef, "unstaged");
   });
   await expect.element(draftBox).not.toBeInTheDocument();
+});
+
+it("toggles per-file reviewed state, folds reviewed files, updates count, and flags edits", async () => {
+  const context = setup(null);
+  const makeDiff = (bLine: string, bFingerprint: string): ReviewDiffPreviewResult => ({
+    cwd,
+    generatedAt: DateTime.makeUnsafe("2026-04-06T00:00:00Z"),
+    sources: [
+      {
+        id: "branch-range",
+        kind: "branch-range",
+        title: "Changes",
+        baseRef: "main",
+        headRef: "dev",
+        diff: [
+          "diff --git a/a.ts b/a.ts",
+          "--- a/a.ts",
+          "+++ b/a.ts",
+          "@@ -1 +1 @@",
+          "-a-before",
+          "+a-after",
+          "diff --git a/b.ts b/b.ts",
+          "--- a/b.ts",
+          "+++ b/b.ts",
+          "@@ -1 +1 @@",
+          "-b-before",
+          `+${bLine}`,
+          "",
+        ].join("\n"),
+        diffHash: `hash:${bFingerprint}`,
+        truncated: false,
+        files: [
+          {
+            path: "a.ts",
+            previousPath: null,
+            changeType: "change",
+            additions: 1,
+            deletions: 1,
+            fingerprint: "fp-a-1",
+          },
+          {
+            path: "b.ts",
+            previousPath: null,
+            changeType: "change",
+            additions: 1,
+            deletions: 1,
+            fingerprint: bFingerprint,
+          },
+        ],
+      },
+    ],
+  });
+  const previewAtom = Atom.make<AsyncResult.AsyncResult<ReviewDiffPreviewResult, Error>>(
+    AsyncResult.success(makeDiff("b-after-1", "fp-b-1")),
+  );
+  state.previews.set("main", previewAtom);
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId="mut-1" visible />
+      </div>
+    </RegistryContext.Provider>,
+  );
+
+  const reviewA = screen.getByRole("checkbox", { name: "Mark a.ts as reviewed" });
+  const reviewB = screen.getByRole("checkbox", { name: "Mark b.ts as reviewed" });
+  await expect.element(reviewA).not.toBeChecked();
+  await expect.element(reviewB).not.toBeChecked();
+  await expect.element(screen.getByText("a-after", { exact: true })).toBeVisible();
+
+  // Marking a.ts reviewed checks it, collapses its diff body, and shows the reviewed count.
+  await userEvent.click(reviewA);
+  await expect.element(reviewA).toBeChecked();
+  await expect.element(screen.getByRole("button", { name: "Expand a.ts" })).toBeVisible();
+  await expect.element(screen.getByText("1/2", { exact: true })).toBeVisible();
+
+  // Manually expanding a reviewed file keeps it reviewed.
+  await userEvent.click(screen.getByRole("button", { name: "Expand a.ts" }));
+  await expect.element(screen.getByRole("button", { name: "Collapse a.ts" })).toBeVisible();
+  await expect.element(reviewA).toBeChecked();
+
+  // Marking b.ts reviewed collapses it and shows 2/2.
+  await userEvent.click(reviewB);
+  await expect.element(reviewB).toBeChecked();
+  await expect.element(screen.getByText("2/2", { exact: true })).toBeVisible();
+
+  // Editing b.ts invalidates its reviewed mark, shows Changed, and expands it again.
+  await act(() => {
+    context.registry.set(previewAtom, AsyncResult.success(makeDiff("b-after-2", "fp-b-2")));
+  });
+  const staleB = screen.getByRole("checkbox", { name: "b.ts changed since reviewed" });
+  await expect.element(staleB).not.toBeChecked();
+  await expect.element(screen.getByText("Changed", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("b-after-2", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("1/2", { exact: true })).toBeVisible();
+
+  // Unmarking a.ts clears the reviewed counter.
+  await userEvent.click(reviewA);
+  await expect.element(reviewA).not.toBeChecked();
+  await expect.element(screen.getByText("1/2", { exact: true })).not.toBeInTheDocument();
 });
 
 it("unfolds and highlights the requested line range when revealed from a chat diff link", async () => {
