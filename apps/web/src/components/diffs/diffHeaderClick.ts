@@ -2,14 +2,7 @@ export function getDiffHeaderClickAction(event: MouseEvent) {
   const path = event.composedPath();
   // Controls own their actions; handling the chevron here too would toggle twice.
   for (const node of path) {
-    if (
-      node instanceof HTMLButtonElement ||
-      node instanceof HTMLAnchorElement ||
-      node instanceof HTMLInputElement ||
-      (node instanceof HTMLElement && node.hasAttribute("data-reviewed-toggle"))
-    ) {
-      return null;
-    }
+    if (node instanceof HTMLButtonElement || node instanceof HTMLAnchorElement) return null;
   }
   const title = path.find(
     (node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute("data-title"),

@@ -24672,57 +24672,8 @@
   "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
   "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
-  "7d08673032b25e9e": ["Plik ", ["path"], " zmienił się od sprawdzenia"],
-  "1197aa50803f2656": ["Oznacz ", ["path"], " jako sprawdzony"],
-  "83f01a3cec9ba3d5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " pliku"],
-        "few": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " plików"],
-        "many": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " plików"],
-        "other": ["Sprawdzono ", ["reviewed"], " z ", ["count"], " plików"]
-      }
-    ]
-  ],
-  "7910d58386031af9": "Ten plik zmienił się od momentu oznaczenia go jako sprawdzony.",
-  "c9544b2fe8d9f3ac": "Zmieniony",
-  "9328c075347a744b": "Sprawdzony",
   "8b9a5f5eadaedd37": "Otwórz w diffie",
   "4d23451479bb1ed8": "Otwórz w plikach",
-  "1be8ae7244432372": "Sprawdzony",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
-  "e8f940e4613ff5fd": "Akcje przeglądu",
-  "f61c4a12d3c5db17": "Ukryj sprawdzone pliki",
-  "ca298c1aab947bfa": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Pokaż ", ["count"], " ukryty sprawdzony plik"],
-        "few": ["Pokaż ", ["count"], " ukryte sprawdzone pliki"],
-        "many": ["Pokaż ", ["count"], " ukrytych sprawdzonych plików"],
-        "other": ["Pokaż ", ["count"], " ukrytych sprawdzonych plików"]
-      }
-    ]
-  ],
-  "19b63b33f06a34ff": "Pokaż sprawdzone pliki",
-  "e47903014878f2e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Ukryto ", ["count"], " sprawdzony plik"],
-        "few": ["Ukryto ", ["count"], " sprawdzone pliki"],
-        "many": ["Ukryto ", ["count"], " sprawdzonych plików"],
-        "other": ["Ukryto ", ["count"], " sprawdzonych plików"]
-      }
-    ]
-  ],
-  "548bdc1f9190d1d7": "Resetuj sprawdzone",
-  "9f98e12039ea46e9": "Oznacz wszystkie jako sprawdzone",
-  "d31b494430878845": "Resetuj sprawdzone",
-  "9009bab09910f9ea": "Ukryj sprawdzone pliki"
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
 }

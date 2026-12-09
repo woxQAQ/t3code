@@ -21,11 +21,9 @@ import {
 } from "@t3tools/contracts";
 import {
   ArrowRightIcon,
-  CheckCheckIcon,
   CheckIcon,
   ChevronDownIcon,
   Columns2Icon,
-  EyeOffIcon,
   FlaskConicalOffIcon,
   FolderTreeIcon,
   PilcrowIcon,
@@ -36,17 +34,7 @@ import {
   ChevronsUpDownIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import {
-  createContext,
-  memo,
-  type MouseEvent,
-  type ReactNode,
-  use,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { memo, type MouseEvent, useContext, useEffect, useRef, useState } from "react";
 import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
@@ -74,7 +62,6 @@ import {
   selectThreadDiffPanelSelection,
   useDiffPanelSessionStore,
   useDiffPanelStore,
-  useDiffReviewedStore,
 } from "../diffPanelStore";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
@@ -99,11 +86,6 @@ import {
   toggleAllDiffFiles,
   withNewFilesFolded,
 } from "../lib/diffCollapse";
-import {
-  getDiffFileReviewedRange,
-  isDiffFileReviewStale,
-  isDiffFileReviewed,
-} from "../lib/diffReviewed";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "../hooks/useLiveRefresh";
 import {
   useProject,
@@ -124,7 +106,6 @@ import { FileExplorerPane } from "./files/FileExplorerPane";
 import { diffFileTreeEntries } from "./diffs/diffFileTree.logic";
 import { getDiffHeaderClickAction } from "./diffs/diffHeaderClick";
 import { Button, InlineButton } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
 import { ToggleGroup, Toggle } from "./ui/toggle-group";
 import { Switch } from "./ui/switch";
 import {
@@ -138,12 +119,10 @@ import {
 } from "./ui/combobox";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -183,7 +162,6 @@ const THREAD_FOLDER = "__thread_folder__";
 const NO_GIT_REPOSITORIES: ReturnType<typeof threadChangedRepositories> = Object.freeze([]);
 const NO_TURN_DIFF_SECTIONS: ReadonlyArray<TurnDiffSection> = [];
 const DIFF_FILE_TREE_STORAGE_KEY = "t3code.diffFileTreeOpen";
-const DIFF_HIDE_REVIEWED_STORAGE_KEY = "t3code.diffHideReviewedFiles";
 
 function buildDiffRevealRange(
   fileDiff: FileDiffMetadata,
@@ -197,99 +175,6 @@ function buildDiffRevealRange(
 }
 
 const EMPTY_COLLAPSED_DIFF_FILE_KEYS: ReadonlySet<string> = new Set();
-const EMPTY_REVIEWED_FILE_PATHS: ReadonlySet<string> = new Set();
-const DIFF_HEADER_UNSAFE_CSS = `[data-additions-count], [data-deletions-count] { display: none; }
-:host([data-reviewed]) [data-diffs-header] [data-header-content] {
-  opacity: 0.55;
-  transition: opacity 120ms ease;
-}
-:host([data-reviewed]) [data-diffs-header]:hover [data-header-content] {
-  opacity: 0.85;
-}`;
-
-interface DiffFileReviewedToggleState {
-  readonly isReviewed: (fileKey: string) => boolean;
-  readonly isStale: (fileKey: string) => boolean;
-  readonly setFileReviewed: (fileKey: string, reviewed: boolean, extendRange: boolean) => void;
-}
-
-// Context updates reviewed toggles without invalidating memoized header portals.
-const DiffFileReviewedContext = createContext<DiffFileReviewedToggleState | null>(null);
-
-const DiffFileHeaderMetadata = memo(function DiffFileHeaderMetadata({
-  fileKey,
-  filePath,
-  stat,
-}: {
-  readonly fileKey: string;
-  readonly filePath: string;
-  readonly stat: ReactNode;
-}) {
-  const gt = useGT();
-  const reviewedFiles = use(DiffFileReviewedContext);
-  if (reviewedFiles === null) return stat;
-  const reviewed = reviewedFiles.isReviewed(fileKey);
-  const stale = reviewedFiles.isStale(fileKey);
-  return (
-    <span
-      className="flex items-center gap-3"
-      ref={(node) => {
-        const host = node?.closest("diffs-container");
-        if (!host) return;
-        host.toggleAttribute("data-reviewed", reviewed);
-        return () => {
-          host.removeAttribute("data-reviewed");
-        };
-      }}
-    >
-      {stat ? (
-        <span
-          className={cn("inline-flex items-center transition-opacity", reviewed && "opacity-55")}
-        >
-          {stat}
-        </span>
-      ) : null}
-      <label
-        data-reviewed-toggle=""
-        className="flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 text-2xs text-muted-foreground"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <Checkbox
-          aria-label={
-            stale
-              ? gt`${{ path: filePath }} changed since reviewed`
-              : gt`Mark ${{ path: filePath }} as reviewed`
-          }
-          checked={reviewed}
-          onCheckedChange={(next, details) =>
-            reviewedFiles.setFileReviewed(
-              fileKey,
-              next === true,
-              "shiftKey" in details.event && details.event.shiftKey === true,
-            )
-          }
-        />
-        {stale ? (
-          <SharedTooltipTrigger
-            render={<span className="text-warning-foreground" />}
-            label={
-              <>
-                <T>This file has changed since you marked it reviewed.</T>
-              </>
-            }
-            side="bottom"
-          >
-            <T context="file changed since reviewed">Changed</T>
-          </SharedTooltipTrigger>
-        ) : (
-          <span className="@max-xs:hidden">
-            <T context="file marked as reviewed">Reviewed</T>
-          </span>
-        )}
-      </label>
-    </span>
-  );
-});
 
 // The diff view calls its header slots again for every file whenever the panel renders;
 // memo keeps a file's header from rendering again while its own props are unchanged.
@@ -431,18 +316,9 @@ export default function DiffPanel({
     false,
     Schema.Boolean,
   );
-  const [hideReviewedFiles, setHideReviewedFiles] = useLocalStorage(
-    DIFF_HIDE_REVIEWED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
   const [baseRefQuery, setBaseRefQuery] = useState("");
   const [baseRefPickerOpen, setBaseRefPickerOpen] = useState(false);
-  const [lastReviewedAnchor, setLastReviewedAnchor] = useState<{
-    readonly scopeKey: string | null;
-    readonly fileKey: string;
-  } | null>(null);
   // The open commit menu keeps the list it opened with, so rows do not move under the pointer.
   const [openCommitMenu, setOpenCommitMenu] = useState<ReviewBranchCommitsResult | null>(null);
 
@@ -1099,46 +975,12 @@ export default function DiffPanel({
   const testFileCount = renderableFiles.filter((file) =>
     isTestChangedFile(resolveFileDiffPath(file)),
   ).length;
-  const storedReviewedFiles = useDiffReviewedStore((state) =>
-    collapseScopeKey ? state.reviewedFilesByScopeKey[collapseScopeKey] : undefined,
-  );
-  const fileRevisionByKey = new Map<string, string | null>(
-    renderableFileEntries.map(({ fileDiff, fileKey, fileVersion }) => {
-      const path = resolveFileDiffPath(fileDiff);
-      const fingerprint = repeatedStatPaths.has(path)
-        ? undefined
-        : fileStats.get(path)?.fingerprint;
-      if (fingerprint !== undefined) return [fileKey, `fp:${fingerprint}`] as const;
-      if (fileDiff.cacheKey?.endsWith(":pending") === true) return [fileKey, null] as const;
-      return [fileKey, `v:${fileVersion}`] as const;
-    }),
-  );
-  const isFileReviewed = (fileKey: string) =>
-    isDiffFileReviewed(storedReviewedFiles, fileKey, fileRevisionByKey.get(fileKey) ?? null);
-  const isFileReviewStale = (fileKey: string) =>
-    isDiffFileReviewStale(storedReviewedFiles, fileKey, fileRevisionByKey.get(fileKey) ?? null);
   // Hiding is display-only: lazy loading indexes into the full list. A requested file stays visible.
-  const isFileNotHiddenTest = (file: FileDiffMetadata) => {
+  const isFileShown = (file: FileDiffMetadata) => {
     const path = resolveFileDiffPath(file);
     return !hideTestFiles || path === selectedFilePath || !isTestChangedFile(path);
   };
-  const eligibleFileEntries = renderableFileEntries.filter(({ fileDiff }) =>
-    isFileNotHiddenTest(fileDiff),
-  );
-  const hiddenTestFileCount = renderableFileEntries.length - eligibleFileEntries.length;
-  const reviewedEligibleEntries = eligibleFileEntries.filter(({ fileKey }) =>
-    isFileReviewed(fileKey),
-  );
-  const reviewedCount = reviewedEligibleEntries.length;
-  const hasStoredReviewedMarks =
-    storedReviewedFiles !== undefined && Object.keys(storedReviewedFiles).length > 0;
-  const shownFileEntries = hideReviewedFiles
-    ? eligibleFileEntries.filter(
-        ({ fileDiff, fileKey }) =>
-          resolveFileDiffPath(fileDiff) === selectedFilePath || !isFileReviewed(fileKey),
-      )
-    : eligibleFileEntries;
-  const hiddenReviewedFileCount = eligibleFileEntries.length - shownFileEntries.length;
+  const shownFileEntries = renderableFileEntries.filter(({ fileDiff }) => isFileShown(fileDiff));
   const shownFileKeys = shownFileEntries.map((file) => file.fileKey);
   const defaultCollapsedDiffFileKeys =
     !toolCallSelection && settings.diffFilesCollapsed
@@ -1168,50 +1010,6 @@ export default function DiffPanel({
         update,
       );
   };
-  const setDiffFileReviewed = useStableCallback(
-    (fileKey: string, reviewed: boolean, extendRange: boolean) => {
-      if (!collapseScopeKey) return;
-      const anchorKey =
-        extendRange && lastReviewedAnchor?.scopeKey === collapseScopeKey
-          ? lastReviewedAnchor.fileKey
-          : null;
-      const range = getDiffFileReviewedRange(shownFileEntries, fileKey, anchorKey);
-      if (range.length === 0) return;
-      setLastReviewedAnchor({ scopeKey: collapseScopeKey, fileKey });
-      useDiffReviewedStore.getState().setReviewedFiles(
-        collapseScopeKey,
-        range.map((file) => ({
-          fileKey: file.fileKey,
-          reviewed,
-          revision: fileRevisionByKey.get(file.fileKey) ?? null,
-        })),
-      );
-    },
-  );
-  const markAllFilesReviewed = () => {
-    if (!collapseScopeKey || eligibleFileEntries.length === 0) return;
-    useDiffReviewedStore.getState().setReviewedFiles(
-      collapseScopeKey,
-      eligibleFileEntries.map((file) => ({
-        fileKey: file.fileKey,
-        reviewed: true,
-        revision: fileRevisionByKey.get(file.fileKey) ?? null,
-      })),
-    );
-  };
-  const resetReviewedFiles = () => {
-    if (!collapseScopeKey) return;
-    useDiffReviewedStore.getState().clearScope(collapseScopeKey);
-  };
-  const diffFileReviewed: DiffFileReviewedToggleState = {
-    isReviewed: isFileReviewed,
-    isStale: isFileReviewStale,
-    setFileReviewed: setDiffFileReviewed,
-  };
-  const reviewedFilePaths =
-    reviewedCount === 0
-      ? EMPTY_REVIEWED_FILE_PATHS
-      : new Set(reviewedEligibleEntries.map(({ fileDiff }) => resolveFileDiffPath(fileDiff)));
   const renderLoadingBoundary = () =>
     remainingFileCount > 0 ? (
       <DiffFileLoadingBoundary load={loadNextFiles} count={remainingFileCount} />
@@ -1224,12 +1022,12 @@ export default function DiffPanel({
     collapsed:
       collapsedDiffFileKeys.has(fileKey) || fileDiff.cacheKey?.endsWith(":pending") === true,
   }));
-  const pendingFiles = shownFileEntries
-    .map(({ fileDiff }) => fileDiff)
-    .filter((file) => file.cacheKey?.endsWith(":pending"));
+  const pendingFiles = renderableFiles.filter(
+    (file) => file.cacheKey?.endsWith(":pending") && isFileShown(file),
+  );
   const allDiffFilesCollapsed = areAllDiffFilesCollapsed(shownFileKeys, collapsedDiffFileKeys);
   const diffLineStat = sourceLineStat ?? getDiffLineStat(renderableFiles);
-  const fileTreeEntries = diffFileTreeEntries(shownFileEntries.map(({ fileDiff }) => fileDiff));
+  const fileTreeEntries = diffFileTreeEntries(renderableFiles.filter(isFileShown));
   const codeViewReveal = useCodeViewFileReveal();
   // Lazy files that sat above the saved position load again only when asked for.
   const codeViewScroll = useCodeViewScrollRestore(
@@ -1954,80 +1752,6 @@ export default function DiffPanel({
           headerCommitSha !== null && "gap-0",
         )}
       >
-        {eligibleFileEntries.length > 0 ? (
-          <DropdownMenu>
-            <SharedTooltipTrigger
-              render={
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size={reviewedCount > 0 ? "xs" : "icon-sm"}
-                      variant="ghost"
-                      aria-label={
-                        reviewedCount > 0
-                          ? gt`${plural(
-                              { count: eligibleFileEntries.length },
-                              {
-                                one: part`${{ reviewed: reviewedCount }} of ${{ count: eligibleFileEntries.length }} file reviewed`,
-                                other: part`${{ reviewed: reviewedCount }} of ${{ count: eligibleFileEntries.length }} files reviewed`,
-                              },
-                            )}`
-                          : gt`Review actions`
-                      }
-                    />
-                  }
-                />
-              }
-              label={
-                reviewedCount > 0
-                  ? gt`${plural(
-                      { count: eligibleFileEntries.length },
-                      {
-                        one: part`${{ reviewed: reviewedCount }} of ${{ count: eligibleFileEntries.length }} file reviewed`,
-                        other: part`${{ reviewed: reviewedCount }} of ${{ count: eligibleFileEntries.length }} files reviewed`,
-                      },
-                    )}`
-                  : gt`Review actions`
-              }
-            >
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1 tabular-nums",
-                  reviewedCount === eligibleFileEntries.length && "text-success-foreground",
-                )}
-              >
-                <CheckCheckIcon aria-hidden className="size-3.5" />
-                {reviewedCount > 0 ? (
-                  <span>
-                    {reviewedCount}/{eligibleFileEntries.length}
-                  </span>
-                ) : null}
-              </span>
-            </SharedTooltipTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                disabled={reviewedCount === eligibleFileEntries.length}
-                onClick={markAllFilesReviewed}
-              >
-                <T>Mark all as reviewed</T>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={reviewedCount === 0 && !hasStoredReviewedMarks}
-                onClick={resetReviewedFiles}
-              >
-                <T>Reset reviewed</T>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={hideReviewedFiles}
-                onCheckedChange={(checked) => setHideReviewedFiles(Boolean(checked))}
-              >
-                <T>Hide reviewed files</T>
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
         {codeViewFiles.length > 0 || (isGitSelection && selectedGitSource?.files?.length) ? (
           <span className={cn("contents", narrowHeaderHidden)}>
             <DiffStatLabel
@@ -2129,34 +1853,6 @@ export default function DiffPanel({
         >
           <PilcrowIcon className="size-3.5" />
         </SharedTooltipTrigger>
-        {(reviewedCount > 0 || hideReviewedFiles) && eligibleFileEntries.length > 0 && (
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={gt`Hide reviewed files`}
-                variant="ghost"
-                size="sm"
-                pressed={hideReviewedFiles}
-                onPressedChange={(pressed) => setHideReviewedFiles(Boolean(pressed))}
-              />
-            }
-            label={
-              hideReviewedFiles && hiddenReviewedFileCount > 0
-                ? gt`${plural(
-                    { count: hiddenReviewedFileCount },
-                    {
-                      one: part`Show ${{ count: hiddenReviewedFileCount }} hidden reviewed file`,
-                      other: part`Show ${{ count: hiddenReviewedFileCount }} hidden reviewed files`,
-                    },
-                  )}`
-                : hideReviewedFiles
-                  ? gt`Show reviewed files`
-                  : gt`Hide reviewed files`
-            }
-          >
-            <EyeOffIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        )}
         {testFileCount > 0 && (
           <SharedTooltipTrigger
             render={
@@ -2283,42 +1979,20 @@ export default function DiffPanel({
                   </p>
                 </div>
               )
-            ) : shownFileEntries.length === 0 &&
-              (hiddenReviewedFileCount > 0 || hiddenTestFileCount > 0) ? (
+            ) : shownFileEntries.length === 0 && testFileCount > 0 ? (
               <div className="flex h-full flex-wrap items-center justify-center gap-2 px-3 py-2 text-xs text-muted-foreground/70">
-                {hiddenReviewedFileCount > 0 ? (
-                  <>
-                    <p>
-                      {gt`${plural(
-                        { count: hiddenReviewedFileCount },
-                        {
-                          one: part`${{ count: hiddenReviewedFileCount }} reviewed file hidden`,
-                          other: part`${{ count: hiddenReviewedFileCount }} reviewed files hidden`,
-                        },
-                      )}`}
-                    </p>
-                    <InlineButton onClick={() => setHideReviewedFiles(false)}>
-                      {gt`Show reviewed files`}
-                    </InlineButton>
-                    <InlineButton onClick={resetReviewedFiles}>{gt`Reset reviewed`}</InlineButton>
-                  </>
-                ) : null}
-                {hiddenTestFileCount > 0 ? (
-                  <>
-                    <p>
-                      {gt`${plural(
-                        { count: hiddenTestFileCount },
-                        {
-                          one: part`${{ count: hiddenTestFileCount }} test file hidden`,
-                          other: part`${{ count: hiddenTestFileCount }} test files hidden`,
-                        },
-                      )}`}
-                    </p>
-                    <InlineButton onClick={() => setHideTestFiles(false)}>
-                      {gt`Show test files`}
-                    </InlineButton>
-                  </>
-                ) : null}
+                <p>
+                  {gt`${plural(
+                    { count: testFileCount },
+                    {
+                      one: part`${{ count: testFileCount }} test file hidden`,
+                      other: part`${{ count: testFileCount }} test files hidden`,
+                    },
+                  )}`}
+                </p>
+                <InlineButton onClick={() => setHideTestFiles(false)}>
+                  {gt`Show test files`}
+                </InlineButton>
               </div>
             ) : (lazySource || renderablePatch?.kind === "files") && !workerPoolReady ? (
               <DiffPanelLoadingState label={selectedPatchLoadingLabel} />
@@ -2358,91 +2032,84 @@ export default function DiffPanel({
                     );
                   }}
                 >
-                  <DiffFileReviewedContext value={diffFileReviewed}>
-                    <AnnotatableCodeView
-                      key={collapseScopeKey ?? reviewSectionId}
-                      environmentId={activeThread?.environmentId}
-                      projectId={activeThread?.projectId}
-                      viewerRef={attachCodeView}
-                      onScroll={codeViewScroll.onScroll}
-                      codeViewKey={codeViewMountKey}
-                      className="@container h-full min-h-0 overflow-auto"
-                      files={codeViewFiles}
-                      pendingFiles={pendingFiles}
-                      renderCodeViewFooter={renderLoadingBoundary}
-                      sectionId={reviewSectionId}
-                      sectionTitle={reviewSectionTitle}
-                      composerDraftTarget={composerDraftTarget}
-                      renderHeaderFilenameSuffix={(fileDiff) => {
-                        const path = resolveFileDiffPath(fileDiff);
-                        const state = fileStates.get(path);
-                        return (
-                          <DiffFileHeaderSuffix
-                            filePath={path}
-                            workspaceRoot={activeCwd}
-                            hasStat={fileStats.has(path)}
-                            error={state?.error ?? false}
-                            truncated={state?.truncated ?? false}
-                            onRetry={retry}
-                          />
-                        );
-                      }}
-                      unsafeCSSExtra={DIFF_HEADER_UNSAFE_CSS}
-                      renderHeaderMetadata={(fileDiff: FileDiffMetadata, fileKey: string) => {
-                        const path = resolveFileDiffPath(fileDiff);
-                        const stat = lazySource
-                          ? repeatedStatPaths.has(path)
-                            ? undefined
-                            : fileStats.get(path)
-                          : getDiffLineStat([fileDiff]);
-                        return (
-                          <DiffFileHeaderMetadata
-                            fileKey={fileKey}
-                            filePath={path}
-                            stat={
-                              stat ? (
-                                <DiffStatLabel
-                                  additions={stat.additions}
-                                  deletions={stat.deletions}
-                                />
-                              ) : null
-                            }
-                          />
-                        );
-                      }}
-                      onFileCollapsedChange={setDiffFileCollapsed}
-                      revealedSelection={revealedCodeViewSelection}
-                      imagePreviewPath={imagePreviewPath}
-                      renderImagePreview={renderImagePreview}
-                      renderHeaderPrefix={(fileDiff, fileKey, collapsed) => {
-                        return (
-                          <DiffFileCollapseToggle
-                            filePath={resolveFileDiffPath(fileDiff)}
-                            fileKey={fileKey}
-                            collapsed={collapsed}
-                            onToggle={toggleDiffFileCollapsed}
-                            {...(fileDiff.cacheKey?.endsWith(":pending") &&
-                            !collapsedDiffFileKeys.has(fileKey)
-                              ? {
-                                  load: () => requestFile(resolveFileDiffPath(fileDiff)),
-                                }
-                              : {})}
-                          />
-                        );
-                      }}
-                      options={{
-                        diffStyle: diffLayout === "split" ? "split" : "unified",
-                        lineDiffType: "none",
-                        overflow: wordWrap ? "wrap" : "scroll",
-                        theme: diffThemeName,
-                        preferredHighlighter: PREFERRED_HIGHLIGHTER,
-                        themeType: resolvedTheme as DiffThemeType,
-                        stickyHeaders: true,
-                        onPostRender: flushCodeView,
-                        ...(currentLoadDiffFiles ? { loadDiffFiles } : {}),
-                      }}
-                    />
-                  </DiffFileReviewedContext>
+                  <AnnotatableCodeView
+                    key={collapseScopeKey ?? reviewSectionId}
+                    environmentId={activeThread?.environmentId}
+                    projectId={activeThread?.projectId}
+                    viewerRef={attachCodeView}
+                    onScroll={codeViewScroll.onScroll}
+                    codeViewKey={codeViewMountKey}
+                    className="h-full min-h-0 overflow-auto"
+                    files={codeViewFiles}
+                    pendingFiles={pendingFiles}
+                    renderCodeViewFooter={renderLoadingBoundary}
+                    sectionId={reviewSectionId}
+                    sectionTitle={reviewSectionTitle}
+                    composerDraftTarget={composerDraftTarget}
+                    renderHeaderFilenameSuffix={(fileDiff) => {
+                      const path = resolveFileDiffPath(fileDiff);
+                      const state = fileStates.get(path);
+                      return (
+                        <DiffFileHeaderSuffix
+                          filePath={path}
+                          workspaceRoot={activeCwd}
+                          hasStat={fileStats.has(path)}
+                          error={state?.error ?? false}
+                          truncated={state?.truncated ?? false}
+                          onRetry={retry}
+                        />
+                      );
+                    }}
+                    {...(lazySource
+                      ? {
+                          unsafeCSSExtra:
+                            "[data-additions-count], [data-deletions-count] { display: none; }",
+                          renderHeaderMetadata: (fileDiff: FileDiffMetadata) => {
+                            const path = resolveFileDiffPath(fileDiff);
+                            const stat = repeatedStatPaths.has(path)
+                              ? undefined
+                              : fileStats.get(path);
+                            return stat ? (
+                              <DiffStatLabel
+                                additions={stat.additions}
+                                deletions={stat.deletions}
+                              />
+                            ) : null;
+                          },
+                        }
+                      : {})}
+                    onFileCollapsedChange={setDiffFileCollapsed}
+                    revealedSelection={revealedCodeViewSelection}
+                    imagePreviewPath={imagePreviewPath}
+                    renderImagePreview={renderImagePreview}
+                    renderHeaderPrefix={(fileDiff, fileKey, collapsed) => {
+                      return (
+                        <DiffFileCollapseToggle
+                          filePath={resolveFileDiffPath(fileDiff)}
+                          fileKey={fileKey}
+                          collapsed={collapsed}
+                          onToggle={toggleDiffFileCollapsed}
+                          {...(fileDiff.cacheKey?.endsWith(":pending") &&
+                          !collapsedDiffFileKeys.has(fileKey)
+                            ? {
+                                load: () => requestFile(resolveFileDiffPath(fileDiff)),
+                              }
+                            : {})}
+                        />
+                      );
+                    }}
+                    options={{
+                      diffStyle: diffLayout === "split" ? "split" : "unified",
+                      lineDiffType: "none",
+                      overflow: wordWrap ? "wrap" : "scroll",
+                      theme: diffThemeName,
+                      preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                      themeType: resolvedTheme as DiffThemeType,
+                      stickyHeaders: true,
+                      onPostRender: flushCodeView,
+                      ...(currentLoadDiffFiles ? { loadDiffFiles } : {}),
+                    }}
+                  />
                 </div>
                 {fileTreeOpen ? (
                   <FileExplorerPane
@@ -2456,7 +2123,6 @@ export default function DiffPanel({
                       entries={fileTreeEntries}
                       selectedPath={selectedFilePath}
                       revealRequestId={selectedFileRevealRequestId}
-                      reviewedPaths={reviewedFilePaths}
                       onSelectFile={(path) => {
                         revealDiffFile(path);
                       }}

@@ -170,11 +170,7 @@ vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null 
 
 import DiffPanel from "./DiffPanel";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import {
-  useDiffPanelSessionStore,
-  useDiffPanelStore,
-  useDiffReviewedStore,
-} from "~/diffPanelStore";
+import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 
 const cwd = "/project-worktree";
@@ -212,11 +208,6 @@ function setup(failedBaseRef: string | null) {
       collapsedFileKeysByScopeKey: {},
       knownFileKeysByScopeKey: {},
     });
-    useDiffReviewedStore.setState({
-      reviewedFilesByScopeKey: {},
-    });
-    window.localStorage.removeItem("t3code.diffHideReviewedFiles");
-    window.localStorage.removeItem("t3code:diff-reviewed-state:v1");
     useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
     useComposerDraftStore.setState({
       draftsByThreadKey: {},
@@ -823,136 +814,6 @@ it("preserves unsaved annotation drafts across hide and reopen without reading w
     useDiffPanelStore.getState().selectGitScope(context.threadRef, "unstaged");
   });
   await expect.element(draftBox).not.toBeInTheDocument();
-});
-
-it("toggles reviewed without folding, dims reviewed headers, filters hidden files, and supports bulk actions", async () => {
-  const context = setup(null);
-  const makeDiff = (bLine: string, bFingerprint: string): ReviewDiffPreviewResult => ({
-    cwd,
-    generatedAt: DateTime.makeUnsafe("2026-04-06T00:00:00Z"),
-    sources: [
-      {
-        id: "branch-range",
-        kind: "branch-range",
-        title: "Changes",
-        baseRef: "main",
-        headRef: "dev",
-        diff: [
-          "diff --git a/a.ts b/a.ts",
-          "--- a/a.ts",
-          "+++ b/a.ts",
-          "@@ -1 +1 @@",
-          "-a-before",
-          "+a-after",
-          "diff --git a/b.ts b/b.ts",
-          "--- a/b.ts",
-          "+++ b/b.ts",
-          "@@ -1 +1 @@",
-          "-b-before",
-          `+${bLine}`,
-          "",
-        ].join("\n"),
-        diffHash: `hash:${bFingerprint}`,
-        truncated: false,
-        files: [
-          {
-            path: "a.ts",
-            previousPath: null,
-            changeType: "change",
-            additions: 1,
-            deletions: 1,
-            fingerprint: "fp-a-1",
-          },
-          {
-            path: "b.ts",
-            previousPath: null,
-            changeType: "change",
-            additions: 1,
-            deletions: 1,
-            fingerprint: bFingerprint,
-          },
-        ],
-      },
-    ],
-  });
-  const previewAtom = Atom.make<AsyncResult.AsyncResult<ReviewDiffPreviewResult, Error>>(
-    AsyncResult.success(makeDiff("b-after-1", "fp-b-1")),
-  );
-  state.previews.set("main", previewAtom);
-  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
-
-  await using screen = await render(
-    <RegistryContext.Provider value={context.registry}>
-      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId="mut-1" visible />
-      </div>
-    </RegistryContext.Provider>,
-  );
-
-  const reviewA = screen.getByRole("checkbox", { name: "Mark a.ts as reviewed" });
-  const reviewB = screen.getByRole("checkbox", { name: "Mark b.ts as reviewed" });
-  await expect.element(reviewA).not.toBeChecked();
-  await expect.element(reviewB).not.toBeChecked();
-  await expect.element(screen.getByText("a-after", { exact: true })).toBeVisible();
-
-  // Marking a.ts reviewed does NOT collapse its diff block, dims its header, and shows 1/2.
-  await userEvent.click(reviewA);
-  await expect.element(reviewA).toBeChecked();
-  await expect.element(screen.getByRole("button", { name: "Collapse a.ts" })).toBeVisible();
-  await expect.element(screen.getByText("a-after", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("1/2", { exact: true })).toBeVisible();
-  await vi.waitFor(() => {
-    const reviewedHosts = screen.container.querySelectorAll("diffs-container[data-reviewed]");
-    expect(reviewedHosts.length).toBe(1);
-    const headerContent = reviewedHosts[0]?.shadowRoot?.querySelector<HTMLElement>(
-      "[data-diffs-header] [data-header-content]",
-    );
-    expect(headerContent).not.toBeNull();
-    // Pointer is still hovering over a.ts's header after the click, so hover opacity (0.85) applies.
-    expect(Number(getComputedStyle(headerContent!).opacity)).toBeLessThan(1);
-  });
-  await userEvent.hover(reviewB);
-  await vi.waitFor(() => {
-    const reviewedHost = screen.container.querySelector("diffs-container[data-reviewed]");
-    const headerContent = reviewedHost?.shadowRoot?.querySelector<HTMLElement>(
-      "[data-diffs-header] [data-header-content]",
-    );
-    expect(Number(getComputedStyle(headerContent!).opacity)).toBeCloseTo(0.55, 1);
-  });
-
-  // Hiding reviewed files filters out a.ts while keeping b.ts visible.
-  const hideReviewedToggle = screen.getByRole("button", { name: "Hide reviewed files" });
-  await userEvent.click(hideReviewedToggle);
-  await expect.element(screen.getByText("a-after", { exact: true })).not.toBeInTheDocument();
-  await expect.element(screen.getByText("b-after-1", { exact: true })).toBeVisible();
-
-  // Mark all as reviewed via the review actions menu hides all files and shows the empty state.
-  await userEvent.click(screen.getByRole("button", { name: "1 of 2 files reviewed" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Mark all as reviewed" }));
-  await expect.element(screen.getByText("2/2", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("2 reviewed files hidden", { exact: true })).toBeVisible();
-
-  // Showing reviewed files brings both files back.
-  await userEvent.click(screen.getByRole("button", { name: "Show reviewed files" }));
-  await expect.element(reviewA).toBeChecked();
-  await expect.element(reviewB).toBeChecked();
-
-  // Editing b.ts invalidates its reviewed mark and shows Changed without altering fold state.
-  await act(() => {
-    context.registry.set(previewAtom, AsyncResult.success(makeDiff("b-after-2", "fp-b-2")));
-  });
-  const staleB = screen.getByRole("checkbox", { name: "b.ts changed since reviewed" });
-  await expect.element(staleB).not.toBeChecked();
-  await expect.element(screen.getByText("Changed", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("b-after-2", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("1/2", { exact: true })).toBeVisible();
-
-  // Reset reviewed clears both reviewed and stale marks.
-  await userEvent.click(screen.getByRole("button", { name: "1 of 2 files reviewed" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Reset reviewed" }));
-  await expect.element(reviewA).not.toBeChecked();
-  await expect.element(reviewB).not.toBeChecked();
-  await expect.element(screen.getByText("1/2", { exact: true })).not.toBeInTheDocument();
 });
 
 it("unfolds and highlights the requested line range when revealed from a chat diff link", async () => {

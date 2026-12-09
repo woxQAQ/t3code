@@ -22745,51 +22745,8 @@
   "e7099a2abf7a2773": "tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback",
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
   "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
-  "7d08673032b25e9e": [["path"], " changed since reviewed"],
-  "1197aa50803f2656": ["Mark ", ["path"], " as reviewed"],
-  "83f01a3cec9ba3d5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["reviewed"], " of ", ["count"], " file reviewed"],
-        "other": [["reviewed"], " of ", ["count"], " files reviewed"]
-      }
-    ]
-  ],
-  "7910d58386031af9": "This file has changed since you marked it reviewed.",
-  "c9544b2fe8d9f3ac": "Changed",
-  "9328c075347a744b": "Reviewed",
   "8b9a5f5eadaedd37": "Open in diff",
   "4d23451479bb1ed8": "Open in files",
-  "1be8ae7244432372": "Reviewed",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
-  "e8f940e4613ff5fd": "Review actions",
-  "f61c4a12d3c5db17": "Hide reviewed files",
-  "ca298c1aab947bfa": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Show ", ["count"], " hidden reviewed file"],
-        "other": ["Show ", ["count"], " hidden reviewed files"]
-      }
-    ]
-  ],
-  "19b63b33f06a34ff": "Show reviewed files",
-  "e47903014878f2e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " reviewed file hidden"],
-        "other": [["count"], " reviewed files hidden"]
-      }
-    ]
-  ],
-  "548bdc1f9190d1d7": "Reset reviewed",
-  "9f98e12039ea46e9": "Mark all as reviewed",
-  "d31b494430878845": "Reset reviewed",
-  "9009bab09910f9ea": "Hide reviewed files"
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
 }

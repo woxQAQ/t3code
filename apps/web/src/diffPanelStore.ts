@@ -12,7 +12,6 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { withNewFilesFolded } from "./lib/diffCollapse";
-import type { DiffReviewedScopeRecord } from "./lib/diffReviewed";
 import { resolveStorage } from "./lib/storage";
 
 export interface DiffPanelFileReveal {
@@ -299,8 +298,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
             },
           };
         }),
-      removeThread: (ref) => {
-        useDiffReviewedStore.getState().removeThread(ref);
+      removeThread: (ref) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
           if (
@@ -324,8 +322,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
             branchBaseRefByThreadKey,
             gitRepositoryPathByThreadKey,
           };
-        });
-      },
+        }),
     }),
     {
       name: "t3code:diff-panel-state:v1",
@@ -337,97 +334,6 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
         byThreadKey: state.byThreadKey,
         branchBaseRefByThreadKey: state.branchBaseRefByThreadKey,
         gitRepositoryPathByThreadKey: state.gitRepositoryPathByThreadKey,
-      }),
-    },
-  ),
-);
-
-export interface DiffFileReviewedUpdate {
-  readonly fileKey: string;
-  readonly reviewed: boolean;
-  readonly revision: string | null;
-}
-
-const MAX_PERSISTED_REVIEWED_SCOPES = 100;
-
-interface DiffReviewedStoreState {
-  // Maps scopeKey -> { fileKey: content revision recorded when marked reviewed }.
-  reviewedFilesByScopeKey: Record<string, DiffReviewedScopeRecord>;
-  setReviewedFiles: (scopeKey: string, updates: ReadonlyArray<DiffFileReviewedUpdate>) => void;
-  clearScope: (scopeKey: string) => void;
-  removeThread: (ref: ScopedThreadRef) => void;
-}
-
-function withBoundedReviewedScope(
-  byScopeKey: Record<string, DiffReviewedScopeRecord>,
-  scopeKey: string,
-  nextScope: Record<string, string | null>,
-): Record<string, DiffReviewedScopeRecord> {
-  const { [scopeKey]: _existing, ...rest } = byScopeKey;
-  if (Object.keys(nextScope).length === 0) return rest;
-  const entries = [...Object.entries(rest), [scopeKey, nextScope] as const];
-  const trimmed =
-    entries.length > MAX_PERSISTED_REVIEWED_SCOPES
-      ? entries.slice(entries.length - MAX_PERSISTED_REVIEWED_SCOPES)
-      : entries;
-  return Object.fromEntries(trimmed);
-}
-
-export const useDiffReviewedStore = create<DiffReviewedStoreState>()(
-  persist(
-    (set) => ({
-      reviewedFilesByScopeKey: {},
-      setReviewedFiles: (scopeKey, updates) =>
-        set((state) => {
-          if (updates.length === 0) return state;
-          const nextScope: Record<string, string | null> = {
-            ...state.reviewedFilesByScopeKey[scopeKey],
-          };
-          let changed = false;
-          for (const { fileKey, reviewed, revision } of updates) {
-            if (reviewed) {
-              if (!Object.hasOwn(nextScope, fileKey) || nextScope[fileKey] !== revision) {
-                nextScope[fileKey] = revision;
-                changed = true;
-              }
-            } else if (Object.hasOwn(nextScope, fileKey)) {
-              delete nextScope[fileKey];
-              changed = true;
-            }
-          }
-          if (!changed) return state;
-          return {
-            reviewedFilesByScopeKey: withBoundedReviewedScope(
-              state.reviewedFilesByScopeKey,
-              scopeKey,
-              nextScope,
-            ),
-          };
-        }),
-      clearScope: (scopeKey) =>
-        set((state) => {
-          if (!Object.hasOwn(state.reviewedFilesByScopeKey, scopeKey)) return state;
-          const { [scopeKey]: _removed, ...rest } = state.reviewedFilesByScopeKey;
-          return { reviewedFilesByScopeKey: rest };
-        }),
-      removeThread: (ref) =>
-        set((state) => {
-          const prefix = `${scopedThreadKey(ref)}:`;
-          const remaining = Object.entries(state.reviewedFilesByScopeKey).filter(
-            ([scopeKey]) => !scopeKey.startsWith(prefix),
-          );
-          if (remaining.length === Object.keys(state.reviewedFilesByScopeKey).length) return state;
-          return { reviewedFilesByScopeKey: Object.fromEntries(remaining) };
-        }),
-    }),
-    {
-      name: "t3code:diff-reviewed-state:v1",
-      version: 1,
-      storage: createJSONStorage(() =>
-        resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
-      ),
-      partialize: (state) => ({
-        reviewedFilesByScopeKey: state.reviewedFilesByScopeKey,
       }),
     },
   ),
