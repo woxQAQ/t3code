@@ -2500,9 +2500,7 @@ code {
 }
 
 /* Avoid a heavy focus ring over clipped text when clicking/scrolling tables. */
-.chat-markdown
-  .chat-markdown-table-container
-  [data-slot="scroll-area-viewport"]:focus-visible {
+.chat-markdown .chat-markdown-table-container [data-slot="scroll-area-viewport"]:focus-visible {
   box-shadow: none;
 }
 
@@ -2513,6 +2511,18 @@ code {
   opacity: 1;
   --app-scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
   --app-scrollbar-thumb-hover: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
+}
+
+.chat-markdown [data-markdown-comment-slot] p {
+  margin: 0;
+}
+
+.chat-markdown tr[data-markdown-comment-row] > td {
+  max-width: none;
+  padding: 0.35rem 0;
+  border-bottom: none;
+  font-weight: normal;
+  word-break: normal;
 }
 
 :root {

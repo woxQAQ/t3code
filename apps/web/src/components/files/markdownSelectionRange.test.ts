@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  resolveMarkdownSelectionRange,
-  stripMarkdownLineSyntax,
-} from "./markdownSelectionRange";
+import { resolveMarkdownSelectionRange, stripMarkdownLineSyntax } from "./markdownSelectionRange";
 
 describe("stripMarkdownLineSyntax", () => {
   it("strips heading, list, quote, and inline markdown formatting", () => {
@@ -115,6 +112,51 @@ describe("resolveMarkdownSelectionRange", () => {
       endLine: 15,
       excerpt: "rendered-only-svg-label",
       exact: false,
+    });
+  });
+
+  it("uses lineRangeHint to disambiguate duplicate text and preserve code block syntax", () => {
+    const repeatedChunk = [
+      "## Setup",
+      "",
+      "Run `pnpm install` first.",
+      "",
+      "## Troubleshooting",
+      "",
+      "Run `pnpm install` first.",
+      "",
+      "```bash",
+      "# comment line",
+      "- flag line",
+      "```",
+    ].join("\n");
+
+    const secondParagraph = resolveMarkdownSelectionRange({
+      chunks: [{ text: repeatedChunk, startLine: 1, endLine: 12 }],
+      startChunkIndex: 0,
+      endChunkIndex: 0,
+      selectedText: "pnpm install",
+      lineRangeHint: { startLine: 7, endLine: 7 },
+    });
+    expect(secondParagraph).toEqual({
+      startLine: 7,
+      endLine: 7,
+      excerpt: "Run `pnpm install` first.",
+      exact: true,
+    });
+
+    const codeLine = resolveMarkdownSelectionRange({
+      chunks: [{ text: repeatedChunk, startLine: 1, endLine: 12 }],
+      startChunkIndex: 0,
+      endChunkIndex: 0,
+      selectedText: "# comment line",
+      lineRangeHint: { startLine: 9, endLine: 12, isCodeBlock: true },
+    });
+    expect(codeLine).toEqual({
+      startLine: 10,
+      endLine: 10,
+      excerpt: "# comment line",
+      exact: true,
     });
   });
 });

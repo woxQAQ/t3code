@@ -4,8 +4,7 @@ import { MessageSquarePlusIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
+import { type DraftId } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import {
   isSelectionRectVisible,
@@ -21,8 +20,15 @@ import {
 
 import { formatFileCommentRange, nextFileCommentId } from "./fileCommentAnnotations";
 import {
+  collectMarkdownDomBlocks,
+  extractMarkdownSourceBlocks,
+  findDomBlockForSelectionNode,
+  mapMarkdownDomBlocksToLines,
+} from "./markdownLineBlocks";
+import {
   resolveMarkdownSelectionRange,
   type MarkdownSelectionChunk,
+  type MarkdownSelectionLineHint,
 } from "./markdownSelectionRange";
 
 export interface MarkdownCommentingTarget {
@@ -31,26 +37,91 @@ export interface MarkdownCommentingTarget {
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
 }
 
-type ToolbarPlacement = Pick<
-  Parameters<typeof resolveSelectionToolbarPosition>[0],
-  "bounds" | "selection" | "anchorLeft"
->;
+export interface MarkdownSelectionChunkInfo extends MarkdownSelectionChunk {
+  readonly offsetShift: number;
+}
 
-interface ActiveMarkdownSelection {
+export interface MarkdownCommentSelection {
   readonly startLine: number;
   readonly endLine: number;
   readonly excerpt: string;
   readonly previewText: string;
   readonly exact: boolean;
+}
+
+type ToolbarPlacement = Pick<
+  Parameters<typeof resolveSelectionToolbarPosition>[0],
+  "bounds" | "selection" | "anchorLeft"
+>;
+
+interface ActiveMarkdownSelection extends MarkdownCommentSelection {
   readonly placement: ToolbarPlacement;
 }
 
-function chunkIndexOf(node: Node, container: HTMLElement): number | null {
+function chunkHostOf(
+  node: Node,
+  container: HTMLElement,
+): {
+  readonly index: number;
+  readonly host: HTMLElement;
+} | null {
   const element = node instanceof Element ? node : node.parentElement;
   const host = element?.closest<HTMLElement>("[data-markdown-chunk-index]");
   if (!host || !container.contains(host)) return null;
   const parsed = Number(host.dataset.markdownChunkIndex);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+  if (!Number.isInteger(parsed) || parsed < 0) return null;
+  return { index: parsed, host };
+}
+
+function resolveDomBlockHint(
+  node: Node,
+  host: HTMLElement,
+  chunkIndex: number,
+  chunk: MarkdownSelectionChunkInfo | undefined,
+) {
+  if (!chunk) return null;
+  const markdownRoot = host.querySelector<HTMLElement>(".chat-markdown");
+  if (!markdownRoot) return null;
+  const domBlocks = collectMarkdownDomBlocks(markdownRoot, {
+    chunkText: chunk.text,
+    chunkStartLine: chunk.startLine,
+    offsetShift: chunk.offsetShift,
+  });
+  if (domBlocks.length === 0) return null;
+  const sourceBlocks = extractMarkdownSourceBlocks(chunk.text, chunk.startLine, {
+    skipFrontmatter: chunkIndex === 0,
+  });
+  const mapped = mapMarkdownDomBlocksToLines(domBlocks, sourceBlocks);
+  return findDomBlockForSelectionNode(node, mapped);
+}
+
+function resolveSelectionLineHint(
+  range: Range,
+  startHost: { readonly index: number; readonly host: HTMLElement },
+  endHost: { readonly index: number; readonly host: HTMLElement },
+  chunks: ReadonlyArray<MarkdownSelectionChunkInfo>,
+): MarkdownSelectionLineHint | undefined {
+  const startBlock = resolveDomBlockHint(
+    range.startContainer,
+    startHost.host,
+    startHost.index,
+    chunks[startHost.index],
+  );
+  const endBlock =
+    startHost.host === endHost.host && range.startContainer === range.endContainer
+      ? startBlock
+      : resolveDomBlockHint(range.endContainer, endHost.host, endHost.index, chunks[endHost.index]);
+  if (!startBlock || !endBlock) return undefined;
+  const sameBlock = startBlock.element === endBlock.element;
+  const startLine = Math.min(startBlock.startLine, endBlock.startLine);
+  const endLine = sameBlock
+    ? Math.max(startLine, startBlock.ownEndLine)
+    : Math.max(startLine, startBlock.ownEndLine, endBlock.ownEndLine);
+  return {
+    startLine,
+    endLine,
+    isCodeBlock: sameBlock && startBlock.kind === "code",
+  };
 }
 
 function positionFloatingElement(
@@ -72,35 +143,66 @@ function positionFloatingElement(
   element.style.top = `${position.y}px`;
 }
 
+export function buildMarkdownReviewComment(input: {
+  readonly draft: MarkdownCommentSelection;
+  readonly relativePath: string;
+  readonly fullText: string;
+  readonly text: string;
+}): ReviewCommentContext {
+  const id = nextFileCommentId();
+  if (input.draft.exact) {
+    return buildFileReviewComment({
+      id,
+      filePath: input.relativePath,
+      startLine: input.draft.startLine,
+      endLine: input.draft.endLine,
+      text: input.text,
+      contents: input.fullText,
+    });
+  }
+  const { startLine, endLine } = input.draft;
+  const rangeLabel = startLine === endLine ? `L${startLine}` : `L${startLine} to L${endLine}`;
+  return {
+    id,
+    sectionId: `file:${input.relativePath}`,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
+    sectionTitle: "File comment",
+    filePath: input.relativePath,
+    startIndex: Math.max(0, startLine - 1),
+    endIndex: Math.max(0, endLine - 1),
+    rangeLabel,
+    text: input.text.trim(),
+    diff: input.draft.excerpt,
+    fenceLanguage: inferReviewCommentFenceLanguage(input.relativePath),
+  };
+}
+
 /**
  * Enables range comments in rendered Markdown previews: selecting any text or paragraph span
- * shows a floating Comment action that opens an inline-styled draft popover and attaches a
- * standard `ReviewCommentContext` to the active thread composer.
+ * shows a floating Comment action that opens an inline comment draft directly below the
+ * corresponding rendered line/block.
  */
 export function MarkdownSelectionCommentLayer({
   containerRef,
-  relativePath,
-  fullText,
   chunks,
-  commenting,
+  disabled = false,
+  onOpenDraft,
 }: {
   readonly containerRef: RefObject<HTMLElement | null>;
-  readonly relativePath: string;
-  readonly fullText: string;
-  readonly chunks: ReadonlyArray<MarkdownSelectionChunk>;
-  readonly commenting: MarkdownCommentingTarget;
+  readonly chunks: ReadonlyArray<MarkdownSelectionChunkInfo>;
+  readonly disabled?: boolean;
+  readonly onOpenDraft: (selection: MarkdownCommentSelection) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const [selection, setSelection] = useState<ActiveMarkdownSelection | null>(null);
-  const [draft, setDraft] = useState<ActiveMarkdownSelection | null>(null);
-  const [draftText, setDraftText] = useState("");
   const toolbarRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const chunksRef = useRef(chunks);
-  chunksRef.current = chunks;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest chunk metadata available to selectionchange listeners without resubscribing
+  useLayoutEffect(() => {
+    chunksRef.current = chunks;
+  }, [chunks]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clamps floating button inside viewport before paint
   useLayoutEffect(() => {
@@ -109,29 +211,10 @@ export function MarkdownSelectionCommentLayer({
     }
   }, [selection]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clamps floating draft popover inside viewport before paint
-  useLayoutEffect(() => {
-    if (popoverRef.current && draft) {
-      positionFloatingElement(popoverRef.current, draft.placement, false);
-    }
-  }, [draft]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismisses open markdown draft popover on outside clicks
-  useEffect(() => {
-    if (!draft) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (popoverRef.current?.contains(event.target as Node)) return;
-      setDraft(null);
-      setDraftText("");
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onPointerDown, true);
-  }, [draft]);
-
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selection events inside the markdown preview
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || draft !== null) {
+    if (!container || disabled) {
       setSelection(null);
       return;
     }
@@ -143,10 +226,7 @@ export function MarkdownSelectionCommentLayer({
         return;
       }
       const range = nativeSelection.getRangeAt(0);
-      if (
-        !container.contains(range.startContainer) ||
-        !container.contains(range.endContainer)
-      ) {
+      if (!container.contains(range.startContainer) || !container.contains(range.endContainer)) {
         clear();
         return;
       }
@@ -154,7 +234,11 @@ export function MarkdownSelectionCommentLayer({
         range.startContainer instanceof Element
           ? range.startContainer
           : range.startContainer.parentElement;
-      if (startEl?.closest("[data-diff-comment-annotation]")) {
+      if (
+        startEl?.closest(
+          "[data-diff-comment-annotation], [data-markdown-comment-slot], [data-markdown-comment-row]",
+        )
+      ) {
         clear();
         return;
       }
@@ -163,17 +247,19 @@ export function MarkdownSelectionCommentLayer({
         clear();
         return;
       }
-      const startChunkIndex = chunkIndexOf(range.startContainer, container);
-      const endChunkIndex = chunkIndexOf(range.endContainer, container);
-      if (startChunkIndex === null || endChunkIndex === null) {
+      const startHost = chunkHostOf(range.startContainer, container);
+      const endHost = chunkHostOf(range.endContainer, container);
+      if (!startHost || !endHost) {
         clear();
         return;
       }
+      const lineRangeHint = resolveSelectionLineHint(range, startHost, endHost, chunksRef.current);
       const resolved = resolveMarkdownSelectionRange({
         chunks: chunksRef.current,
-        startChunkIndex,
-        endChunkIndex,
+        startChunkIndex: startHost.index,
+        endChunkIndex: endHost.index,
         selectedText,
+        lineRangeHint,
       });
       if (!resolved) {
         clear();
@@ -212,92 +298,18 @@ export function MarkdownSelectionCommentLayer({
       actions.dispose();
       actionsRef.current = null;
     };
-  }, [containerRef, draft]);
+  }, [containerRef, disabled]);
 
   const openDraft = () => {
     if (!selection) return;
     actionsRef.current?.cancel();
-    setDraft(selection);
-    setDraftText("");
+    const { placement: _placement, ...commentSelection } = selection;
     setSelection(null);
     window.getSelection()?.removeAllRanges();
+    onOpenDraft(commentSelection);
   };
 
-  const closeDraft = () => {
-    setDraft(null);
-    setDraftText("");
-  };
-
-  const submitDraft = (text: string) => {
-    if (!draft) return;
-    const id = nextFileCommentId();
-    const comment: ReviewCommentContext = draft.exact
-      ? buildFileReviewComment({
-          id,
-          filePath: relativePath,
-          startLine: draft.startLine,
-          endLine: draft.endLine,
-          text,
-          contents: fullText,
-        })
-      : {
-          id,
-          sectionId: `file:${relativePath}`,
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
-          sectionTitle: "File comment",
-          filePath: relativePath,
-          startIndex: Math.max(0, draft.startLine - 1),
-          endIndex: Math.max(0, draft.endLine - 1),
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
-          rangeLabel:
-            draft.startLine === draft.endLine
-              ? `L${draft.startLine}`
-              : `L${draft.startLine} to L${draft.endLine}`,
-          text: text.trim(),
-          diff: draft.excerpt,
-          fenceLanguage: inferReviewCommentFenceLanguage(relativePath),
-        };
-    addReviewComment(commenting.composerDraftTarget, comment);
-    closeDraft();
-  };
-
-  if (draft) {
-    const rangeLabel = formatFileCommentRange(draft.startLine, draft.endLine, messages);
-    return createPortal(
-      <div
-        ref={popoverRef}
-        data-markdown-comment-popover
-        className="fixed z-50 w-[min(28rem,calc(100vw-1rem))] rounded-xl border border-border/80 bg-popover shadow-lg"
-        style={{ left: draft.placement.anchorLeft, top: draft.placement.selection.top }}
-      >
-        {draft.previewText ? (
-          <div className="border-b border-border/50 px-3 py-1.5 text-2xs text-muted-foreground">
-            <span className="line-clamp-2 italic">“{draft.previewText}”</span>
-          </div>
-        ) : null}
-        <DiffCommentAnnotation
-          environmentId={commenting.environmentId}
-          projectId={commenting.projectId}
-          ownerKey={JSON.stringify([
-            commenting.environmentId,
-            commenting.composerDraftTarget,
-            relativePath,
-            draft.startLine,
-            draft.endLine,
-          ])}
-          kind="draft"
-          rangeLabel={rangeLabel}
-          text={draftText}
-          onTextChange={setDraftText}
-          onCancel={closeDraft}
-          onComment={submitDraft}
-        />
-      </div>,
-      document.body,
-    );
-  }
-
-  if (!selection) return null;
+  if (!selection || disabled) return null;
   const rangeText = formatFileCommentRange(selection.startLine, selection.endLine, messages);
   return createPortal(
     <Button
@@ -306,7 +318,7 @@ export function MarkdownSelectionCommentLayer({
       size="xs"
       variant="glass"
       data-markdown-selection-comment-button
-      aria-label={gt("Comment on {range}", { range: rangeText })}
+      aria-label={gt`Comment on ${{ range: rangeText }}`}
       className="fixed z-50 max-w-[calc(100vw-1rem)]"
       style={{ left: selection.placement.anchorLeft, top: selection.placement.selection.top }}
       onPointerDown={(event) => event.preventDefault()}
@@ -321,7 +333,7 @@ export function MarkdownSelectionCommentLayer({
       }}
     >
       <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
-      <span>{gt("Comment {range}", { range: rangeText })}</span>
+      <span>{gt`Comment ${{ range: rangeText }}`}</span>
     </Button>,
     document.body,
   );

@@ -33,6 +33,8 @@ interface DiffCommentAnnotationProps {
   ownerKey?: string;
   kind: "draft" | "comment";
   rangeLabel: string;
+  /** Always display `rangeLabel` on submitted comments, even for single-line ranges. */
+  alwaysShowRange?: boolean;
   /** Optional subtle note shown alongside the range pill (e.g. cross-hunk host fallback). */
   rangeNote?: string | undefined;
   text: string;
@@ -56,6 +58,7 @@ export function DiffCommentAnnotation({
   ownerKey,
   kind,
   rangeLabel,
+  alwaysShowRange = false,
   rangeNote,
   text,
   onTextChange,
@@ -87,7 +90,7 @@ export function DiffCommentAnnotation({
   }, [focusOnMount, kind]);
 
   const formattedRange = rangeLabel ? reviewCommentRangeText(rangeLabel, messages) : "";
-  const isRange = / to |\d+ lines$/u.test(rangeLabel);
+  const showRange = alwaysShowRange || / to |\d+ lines$/u.test(rangeLabel);
 
   if (kind === "comment") {
     return (
@@ -101,7 +104,7 @@ export function DiffCommentAnnotation({
       >
         <MessageCircle className="size-3.5 h-5 shrink-0 text-primary/70" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          {isRange && formattedRange ? (
+          {showRange && formattedRange ? (
             <span
               data-diff-comment-range
               className="w-fit rounded bg-primary/10 px-1.5 py-0.5 font-mono text-3xs font-medium text-primary"

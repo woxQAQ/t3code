@@ -126,7 +126,7 @@ function tableRows(table: Element): Element[] {
   return [
     ...table.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"),
     ...table.querySelectorAll(":scope > tfoot > tr"),
-  ];
+  ].filter((row) => !row.hasAttribute("data-markdown-comment-row"));
 }
 
 function serializeTable(table: Element): string {
@@ -677,13 +677,16 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
   let looseRows: Element[] | undefined;
   for (const child of table.children) {
     if (child.tagName === "TR") {
+      if (child.hasAttribute("data-markdown-comment-row")) continue;
       if (!looseRows) groups.push((looseRows = []));
       looseRows.push(child);
       continue;
     }
     looseRows = undefined;
     if (TABLE_SECTION_TAGS.has(child.tagName)) {
-      const rows = [...child.children].filter((row) => row.tagName === "TR");
+      const rows = [...child.children].filter(
+        (row) => row.tagName === "TR" && !row.hasAttribute("data-markdown-comment-row"),
+      );
       (child.tagName === "TFOOT" ? footers : groups).push(rows);
     }
   }
@@ -962,12 +965,15 @@ export function serializeTableElementToHtml(table: Element): string {
   };
   for (const child of table.children) {
     if (child.tagName === "TR") {
+      if (child.hasAttribute("data-markdown-comment-row")) continue;
       looseRows.push(child);
       continue;
     }
     if (!TABLE_SECTION_TAGS.has(child.tagName)) continue;
     flushLooseRows();
-    const rows = [...child.children].filter((row) => row.tagName === "TR");
+    const rows = [...child.children].filter(
+      (row) => row.tagName === "TR" && !row.hasAttribute("data-markdown-comment-row"),
+    );
     lines.push(...htmlTableSection(child.tagName.toLowerCase(), rows, rtl));
   }
   flushLooseRows();
