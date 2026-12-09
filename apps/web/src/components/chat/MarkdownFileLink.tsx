@@ -47,6 +47,9 @@ interface MarkdownFileLinkProps {
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenInPanel: (panelPath: string, line: number | undefined) => void;
+  canOpenInDiff?: (() => boolean) | undefined;
+  onOpenInDiff?: ((panelPath: string, line: number | undefined) => void) | undefined;
+  onOpenInFiles?: ((panelPath: string, line: number | undefined) => void) | undefined;
   resolveDragPath: () => Promise<string>;
   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
   openInEditorMenuLabel: string;
@@ -75,6 +78,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   threadRef,
   onOpen,
   onOpenInPanel,
+  canOpenInDiff,
+  onOpenInDiff,
+  onOpenInFiles,
   openInEditorMenuLabel,
   onOpenInBrowser,
   onOpenMedia,
@@ -261,9 +267,21 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 
     try {
       const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath });
+      const showDiffMenuItems =
+        threadRef !== undefined &&
+        panelPath !== null &&
+        onOpenInDiff !== undefined &&
+        onOpenInFiles !== undefined &&
+        canOpenInDiff?.() === true;
       const clicked = await api.contextMenu.show(
         [
           ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
+          ...(showDiffMenuItems
+            ? ([
+                { id: "open-in-diff", label: gt`Open in diff` },
+                { id: "open-in-files", label: gt`Open in files` },
+              ] as const)
+            : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
           ...(onOpenInBrowser
             ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
@@ -282,6 +300,14 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 
       if (clicked === "preview-media") {
         onOpenMedia?.();
+        return;
+      }
+      if (clicked === "open-in-diff" && panelPath) {
+        onOpenInDiff?.(panelPath, line);
+        return;
+      }
+      if (clicked === "open-in-files" && panelPath) {
+        onOpenInFiles?.(panelPath, line);
         return;
       }
       if (clicked === "open") {
@@ -450,6 +476,9 @@ function areMarkdownFileLinkPropsEqual(
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpen === next.onOpen &&
     previous.onOpenInPanel === next.onOpenInPanel &&
+    previous.canOpenInDiff === next.canOpenInDiff &&
+    previous.onOpenInDiff === next.onOpenInDiff &&
+    previous.onOpenInFiles === next.onOpenInFiles &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
     previous.onOpenInBrowser === next.onOpenInBrowser &&
     previous.onOpenMedia === next.onOpenMedia &&

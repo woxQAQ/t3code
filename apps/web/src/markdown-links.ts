@@ -6,6 +6,7 @@ import {
   normalizeMarkdownLinkDestination,
   parseMarkdownFileLink,
   resolveMarkdownFileLink,
+  type MarkdownFileLinkView,
 } from "@t3tools/shared/markdownLinks";
 import { parseFileUrlHref, splitFilePathPosition } from "@t3tools/shared/fileLinks";
 
@@ -23,6 +24,7 @@ export interface MarkdownFileLinkMeta {
   column?: number;
   endLine?: number;
   fragment?: string;
+  view?: MarkdownFileLinkView;
 }
 
 export function shouldOpenMarkdownFileLinkInEditor(
@@ -37,7 +39,7 @@ export function rewriteMarkdownFileUriHref(href: string | undefined): string | n
   const normalized = normalizeMarkdownLinkDestination(href);
   const target = parseFileUrlHref(normalized);
   if (!target) return null;
-  const rewritten = `${target.path}${target.hash}`;
+  const rewritten = `${target.path}${target.search ?? ""}${target.hash}`;
   // Only the scheme marks some host paths, like `/nix/store/x/bin/tool`, as files.
   return parseMarkdownFileLink(rewritten) || !parseMarkdownFileLink(normalized)
     ? rewritten
@@ -129,6 +131,7 @@ function resolveMarkdownFileLinkMetaUncached(
     targetPath,
     position: { path, ...lines },
     fragment,
+    view,
   } = resolved;
   return {
     filePath: path,
@@ -138,6 +141,7 @@ function resolveMarkdownFileLinkMetaUncached(
     basename: fileBasename(path),
     ...lines,
     ...(fragment !== undefined ? { fragment } : {}),
+    ...(view !== undefined ? { view } : {}),
     workspaceLookupPath:
       !isAbsolutePath(sourcePath) &&
       baseDir !== undefined &&

@@ -96,6 +96,7 @@ vi.mock(import("../state/filesystem"), async (original) => {
   };
 });
 const threadWorktrees = vi.hoisted(() => new Map<string, string>());
+const threadCheckpoints = vi.hoisted(() => new Map<string, ReadonlyArray<unknown>>());
 vi.mock(import("../state/entities"), async (original) => {
   const actual = await original();
   return {
@@ -104,6 +105,9 @@ vi.mock(import("../state/entities"), async (original) => {
       const worktreePath = threadWorktrees.get(ref.threadId);
       return worktreePath === undefined ? actual.readThreadShell(ref as never) : { worktreePath };
     }) as never,
+    readThreadCheckpointSummaries: ((ref: { threadId: string }) =>
+      threadCheckpoints.get(ref.threadId) ??
+      actual.readThreadCheckpointSummaries(ref as never)) as never,
   };
 });
 vi.mock(import("../remoteOpen"), async (original) => ({
@@ -655,6 +659,64 @@ describe("ChatMarkdown workspace file opens", () => {
         undefined,
       ),
     );
+  });
+
+  it("opens modified turn files in the diff panel at the cited line range unless ?view=file is set", async () => {
+    setup();
+    const { CheckpointRef, RunId } = await import("@t3tools/contracts");
+    const { selectThreadDiffFileReveal, selectThreadDiffPanelSelection, useDiffPanelStore } =
+      await import("../diffPanelStore");
+    const diffThread = { ...threadRef, threadId: ThreadId.make("diff-thread") };
+    const runId = RunId.make("run-diff-1");
+    threadWorktrees.set(diffThread.threadId, "/repo-diff");
+    threadCheckpoints.set(diffThread.threadId, [
+      {
+        runId,
+        checkpointTurnCount: 1,
+        checkpointRef: CheckpointRef.make("ref-1"),
+        status: "ready",
+        files: [{ path: "src/app.ts", kind: "modified", additions: 4, deletions: 1 }],
+        assistantMessageId: null,
+        completedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    using openPanel = vi.spyOn(useRightPanelStore.getState(), "open");
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+
+    await using screen = await renderText(
+      "Updated [app.ts:42-50](/repo-diff/src/app.ts:42-50), force [app.ts:42](/repo-diff/src/app.ts:42?view=file), and read [notes.md:10](/repo-diff/notes.md:10).",
+      {
+        cwd: "/repo-diff",
+        threadRef: diffThread,
+        turnId: runId,
+      },
+    );
+
+    const links = [
+      ...screen.container.querySelectorAll<HTMLAnchorElement>("a.chat-markdown-file-link"),
+    ];
+    expect(links).toHaveLength(3);
+
+    await act(async () => links[0]!.click());
+    expect(openPanel).toHaveBeenCalledWith(diffThread, "diff");
+    expect(
+      selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, diffThread),
+    ).toMatchObject({ kind: "turn", turnId: runId, filePath: "src/app.ts" });
+    expect(selectThreadDiffFileReveal(useDiffPanelStore.getState(), diffThread)).toMatchObject({
+      filePath: "src/app.ts",
+      line: 42,
+      endLine: 50,
+    });
+    expect(openFile).not.toHaveBeenCalled();
+
+    await act(async () => links[1]!.click());
+    expect(openFile).toHaveBeenCalledWith(diffThread, "src/app.ts", 42, undefined, undefined);
+
+    await act(async () => links[2]!.click());
+    expect(openFile).toHaveBeenCalledWith(diffThread, "notes.md", 10, undefined, undefined);
+
+    threadCheckpoints.delete(diffThread.threadId);
+    useDiffPanelStore.getState().removeThread(diffThread);
   });
 });
 

@@ -3,11 +3,13 @@ import {
   createVcsEnvironmentAtoms,
   createVcsStatusRevalidationAtomFamily,
 } from "@t3tools/client-runtime/state/vcs";
+import type { EnvironmentId, VcsStatusResult } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { subscribeDocumentReturn } from "../lib/documentActivity";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 
 const vcs = createVcsEnvironmentAtoms(connectionAtomRuntime);
 const statusWithEquality = Atom.family((status: ReturnType<typeof vcs.status>) =>
@@ -26,6 +28,16 @@ export const vcsEnvironment = {
   ...vcs,
   status: (target: Parameters<typeof vcs.status>[0]) => statusWithEquality(vcs.status(target)),
 };
+
+/** Reads VCS status only when already mounted in the registry, avoiding an extra fetch. */
+export function readLoadedVcsStatus(
+  environmentId: EnvironmentId,
+  cwd: string,
+): VcsStatusResult | null {
+  const atom = vcsEnvironment.status({ environmentId, input: { cwd } });
+  if (!appAtomRegistry.getNodes().has(atom)) return null;
+  return AsyncResult.getOrElse(appAtomRegistry.get(atom), () => null);
+}
 export const vcsActionManager = createVcsActionManager(connectionAtomRuntime);
 
 /** Only what a chat view reads, so changing file counts don't re-render it on every edit. */

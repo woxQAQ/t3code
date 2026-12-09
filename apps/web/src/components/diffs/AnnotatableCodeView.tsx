@@ -103,7 +103,7 @@ interface AnnotatableCodeViewProps {
   className?: string;
   renderCodeViewFooter?: () => ReactNode;
   unsafeCSSExtra?: string;
-  renderHeaderMetadata?: (fileDiff: FileDiffMetadata) => ReactNode;
+  renderHeaderMetadata?: (fileDiff: FileDiffMetadata, fileKey: string) => ReactNode;
   renderHeaderFilenameSuffix: (fileDiff: FileDiffMetadata) => ReactNode;
   renderHeaderPrefix: (
     fileDiff: FileDiffMetadata,
@@ -111,6 +111,12 @@ interface AnnotatableCodeViewProps {
     collapsed: boolean,
   ) => ReactNode;
   onFileCollapsedChange: (fileKey: string, collapsed: boolean) => void;
+  /** External line range reveal (e.g. from a chat file link) to highlight without opening a draft. */
+  revealedSelection?: {
+    readonly id: string;
+    readonly range: SelectedLineRange;
+    readonly requestId: number;
+  } | null;
   /** Git sends no patch for an image, so its row can show the file at this path instead. */
   imagePreviewPath?: (fileDiff: FileDiffMetadata) => string | null;
   renderImagePreview?: (path: string) => ReactNode;
@@ -139,6 +145,7 @@ export function AnnotatableCodeView({
   renderHeaderFilenameSuffix,
   renderHeaderPrefix,
   onFileCollapsedChange,
+  revealedSelection,
   imagePreviewPath,
   renderImagePreview,
 }: AnnotatableCodeViewProps) {
@@ -151,6 +158,7 @@ export function AnnotatableCodeView({
     id: string;
     range: SelectedLineRange;
   } | null>(null);
+  const [appliedRevealRequestId, setAppliedRevealRequestId] = useState<number | null>(null);
   const [draft, setDraft] = useState<{
     fileKey: string;
     filePath: string;
@@ -173,6 +181,14 @@ export function AnnotatableCodeView({
     setDraft(null);
     setDraftText("");
     setSelectedLines(null);
+  }
+  if (
+    revealedSelection != null &&
+    revealedSelection.requestId !== appliedRevealRequestId &&
+    draft === null
+  ) {
+    setAppliedRevealRequestId(revealedSelection.requestId);
+    setSelectedLines({ id: revealedSelection.id, range: revealedSelection.range });
   }
   const items: CodeViewDiffItem<DiffCommentAnnotationGroup>[] = files.map(
     ({ fileDiff, filePath, fileKey, fileVersion, collapsed }) => {
@@ -274,7 +290,11 @@ export function AnnotatableCodeView({
     };
     const existingEntry = draft?.annotation.metadata.entries[0];
     // Deduplicate back-to-back gutter click + lineSelectionEnd notifications for the same range.
-    if (draft?.fileKey === item.id && existingEntry && rangesEqual(existingEntry.range, orderedRange)) {
+    if (
+      draft?.fileKey === item.id &&
+      existingEntry &&
+      rangesEqual(existingEntry.range, orderedRange)
+    ) {
       return;
     }
     // Preserve typed draft text when Shift+clicking or re-dragging lines in the same file.
@@ -322,7 +342,7 @@ export function AnnotatableCodeView({
       {...(renderHeaderMetadata
         ? {
             renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) =>
-              item.type === "diff" ? renderHeaderMetadata(item.fileDiff) : null,
+              item.type === "diff" ? renderHeaderMetadata(item.fileDiff, item.id) : null,
           }
         : {})}
       {...(renderCodeViewFooter ? { renderCodeViewFooter } : {})}

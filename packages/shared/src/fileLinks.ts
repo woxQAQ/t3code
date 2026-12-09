@@ -19,7 +19,7 @@ const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+)|-L?(\d+))?$/i;
 export function parseFileUrlHref(
   href: string,
   localHostname?: string,
-): { readonly path: string; readonly hash: string } | null {
+): { readonly path: string; readonly hash: string; readonly search?: string } | null {
   // Chromium on Windows parses any one-letter scheme as a drive letter
   // (`new URL("d:x")` is `file:///D:/x`), so the protocol check alone would turn
   // such links into file links only on Windows.
@@ -42,7 +42,11 @@ export function parseFileUrlHref(
       ? `\\\\${uncHostname}${parsed.pathname.replaceAll("/", "\\")}`
       : parsed.pathname;
     if (path.length === 0) return null;
-    return { path: stripSlashPrefixedWindowsDrive(quoteStrayPercents(path)), hash: parsed.hash };
+    return {
+      path: stripSlashPrefixedWindowsDrive(quoteStrayPercents(path)),
+      hash: parsed.hash,
+      ...(parsed.search ? { search: parsed.search } : {}),
+    };
   } catch {
     return null;
   }

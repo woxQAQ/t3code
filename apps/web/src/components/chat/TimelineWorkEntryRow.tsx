@@ -307,6 +307,7 @@ function ReasoningTraceEntry({
           text={text}
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
+          turnId={entry.runId ?? undefined}
           skills={ctx.skills}
           isStreaming={isStreaming}
           streamingId={entry.id}

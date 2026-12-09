@@ -302,8 +302,11 @@ export function normalizeMarkdownLinkDestination(value: string): string {
   return trimmed.startsWith("<") && trimmed.endsWith(">") ? trimmed.slice(1, -1) : trimmed;
 }
 
+export type MarkdownFileLinkView = "diff" | "file";
+
 export function splitMarkdownLinkSearchAndHash(value: string): {
   readonly path: string;
+  readonly search: string;
   readonly hash: string;
 } {
   const hashIndex = value.indexOf("#");
@@ -312,6 +315,7 @@ export function splitMarkdownLinkSearchAndHash(value: string): {
   const queryIndex = pathWithSearch.indexOf("?");
   return {
     path: queryIndex >= 0 ? pathWithSearch.slice(0, queryIndex) : pathWithSearch,
+    search: queryIndex >= 0 ? pathWithSearch.slice(queryIndex) : "",
     hash,
   };
 }
@@ -1054,6 +1058,26 @@ function extractMarkdownFileLinkHash(href: string): string {
   return splitMarkdownLinkSearchAndHash(normalized).hash;
 }
 
+function extractMarkdownFileLinkSearch(href: string): string {
+  const normalized = normalizeMarkdownLinkDestination(href);
+  const sandboxPrefix = /^sandbox:(?=\/|[A-Za-z]:[\\/])/i.exec(normalized);
+  if (sandboxPrefix) {
+    return splitMarkdownLinkSearchAndHash(normalized.slice(sandboxPrefix[0].length)).search;
+  }
+  if (normalized.toLowerCase().startsWith("file:")) {
+    return parseFileUrlHref(normalized)?.search ?? "";
+  }
+  return splitMarkdownLinkSearchAndHash(normalized).search;
+}
+
+function extractMarkdownFileLinkView(href: string | undefined): MarkdownFileLinkView | undefined {
+  if (!href) return undefined;
+  const search = extractMarkdownFileLinkSearch(href);
+  if (!search) return undefined;
+  const view = new URLSearchParams(search).get("view")?.trim().toLowerCase();
+  return view === "diff" || view === "file" ? view : undefined;
+}
+
 function extractMarkdownFileLinkFragment(
   href: string | undefined,
   position: FilePathPosition,
@@ -1067,8 +1091,7 @@ function extractMarkdownFileLinkFragment(
 
 function collapseResolvedDotSegments(target: string): string {
   if (!target.includes("/.") && !target.includes("\\.")) return target;
-  const separator =
-    target.startsWith("\\\\") ? "\\" : /^[A-Za-z]:\\/.test(target) ? "\\" : "/";
+  const separator = target.startsWith("\\\\") ? "\\" : /^[A-Za-z]:\\/.test(target) ? "\\" : "/";
   let prefix = "";
   let rest = target;
   if (target.startsWith("\\\\")) {
@@ -1111,6 +1134,7 @@ export function resolveMarkdownFileLink(
   targetPath: string;
   position: FilePathPosition;
   fragment?: string;
+  view?: MarkdownFileLinkView;
 } | null {
   const source = href ? parseMarkdownFileLink(href) : null;
   if (!source) return null;
@@ -1118,6 +1142,7 @@ export function resolveMarkdownFileLink(
   const targetPath = resolveParsedFileLinkTarget(source, cwd, baseDir);
   if (!targetPath) return null;
   const fragment = extractMarkdownFileLinkFragment(href, source);
+  const view = extractMarkdownFileLinkView(href);
   return {
     sourcePath: source.path,
     targetPath,
@@ -1126,6 +1151,7 @@ export function resolveMarkdownFileLink(
       ...(source.endLine !== undefined ? { endLine: source.endLine } : {}),
     },
     ...(fragment !== undefined ? { fragment } : {}),
+    ...(view !== undefined ? { view } : {}),
   };
 }
 

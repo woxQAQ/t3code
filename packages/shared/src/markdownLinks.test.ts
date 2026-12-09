@@ -3,6 +3,7 @@ import { serializeComposerFileLink } from "./composerTrigger.ts";
 import {
   extractInlineCodeSpans,
   extractMarkdownLinkHrefs,
+  resolveMarkdownFileLink,
   resolveMarkdownFileLinkTarget,
 } from "./markdownLinks.ts";
 
@@ -210,6 +211,31 @@ describe("resolveMarkdownFileLinkTarget", () => {
         "/D:/Programme/t3code/apps/web/src/components/chat/OpenInPicker.tsx#L69",
       ),
     ).toBe("D:/Programme/t3code/apps/web/src/components/chat/OpenInPicker.tsx:69");
+  });
+
+  it("parses optional view query hints without polluting the resolved path", () => {
+    expect(resolveMarkdownFileLink("/repo/src/http.ts:42-60?view=diff", "/repo")).toMatchObject({
+      targetPath: "/repo/src/http.ts:42",
+      position: { path: "/repo/src/http.ts", line: 42, endLine: 60 },
+      view: "diff",
+    });
+    expect(
+      resolveMarkdownFileLink("file:///repo/src/http.ts?view=file#L12", "/repo"),
+    ).toMatchObject({
+      targetPath: "/repo/src/http.ts:12",
+      position: { path: "/repo/src/http.ts", line: 12 },
+      view: "file",
+    });
+    expect(resolveMarkdownFileLink("sandbox:/repo/src/http.ts:8?view=DIFF", "/repo")).toMatchObject(
+      {
+        targetPath: "/repo/src/http.ts:8",
+        position: { path: "/repo/src/http.ts", line: 8 },
+        view: "diff",
+      },
+    );
+    expect(
+      resolveMarkdownFileLink("/repo/src/http.ts:8?view=other", "/repo")?.view,
+    ).toBeUndefined();
   });
 });
 

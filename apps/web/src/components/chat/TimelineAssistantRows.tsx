@@ -80,6 +80,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                   : []
               }
               threadRef={ctx.threadRef ?? undefined}
+              turnId={row.projectedItem?.item.runId ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
               streamingId={row.message.id}
               lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}

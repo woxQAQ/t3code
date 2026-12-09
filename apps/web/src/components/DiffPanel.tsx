@@ -1,13 +1,18 @@
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
+import type {
+  FileDiffContentsLoader,
+  FileDiffMetadata,
+  SelectedLineRange,
+  SelectionSide,
+} from "@pierre/diffs";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
@@ -157,6 +162,17 @@ const THREAD_FOLDER = "__thread_folder__";
 const NO_GIT_REPOSITORIES: ReturnType<typeof threadChangedRepositories> = Object.freeze([]);
 const NO_TURN_DIFF_SECTIONS: ReadonlyArray<TurnDiffSection> = [];
 const DIFF_FILE_TREE_STORAGE_KEY = "t3code.diffFileTreeOpen";
+
+function buildDiffRevealRange(
+  fileDiff: FileDiffMetadata,
+  line: number | undefined,
+  endLine: number | undefined,
+): SelectedLineRange | undefined {
+  if (line === undefined || line <= 0) return undefined;
+  const side: SelectionSide = fileDiff.type === "deleted" ? "deletions" : "additions";
+  const end = endLine !== undefined && endLine >= line ? endLine : line;
+  return { start: line, end, side, endSide: side };
+}
 
 const EMPTY_COLLAPSED_DIFF_FILE_KEYS: ReadonlySet<string> = new Set();
 
@@ -495,9 +511,17 @@ export default function DiffPanel({
     diffSelection.kind === "branch" || diffSelection.kind === "commit"
       ? diffSelection.baseRef
       : null;
-  const selectedFilePath = diffSelection.kind === "turn" ? (diffSelection.filePath ?? null) : null;
+  const explicitFileReveal = useDiffPanelStore((state) =>
+    panelThreadRef ? (state.fileRevealByThreadKey[scopedThreadKey(panelThreadRef)] ?? null) : null,
+  );
+  const selectedFilePath =
+    explicitFileReveal?.filePath ??
+    (diffSelection.kind === "turn" ? (diffSelection.filePath ?? null) : null);
+  const selectedFileLine = explicitFileReveal?.line;
+  const selectedFileEndLine = explicitFileReveal?.endLine;
   const selectedFileRevealRequestId =
-    diffSelection.kind === "turn" ? diffSelection.revealRequestId : 0;
+    explicitFileReveal?.revealRequestId ??
+    (diffSelection.kind === "turn" ? diffSelection.revealRequestId : 0);
   const selectedTurn =
     selectedRunId === null
       ? undefined
@@ -1019,21 +1043,26 @@ export default function DiffPanel({
     codeViewScroll.flush();
     codeViewReveal.flush();
   });
-  const revealDiffFile = (filePath: string) => {
+  const revealDiffFile = (
+    filePath: string,
+    lineRange?: { readonly line?: number; readonly endLine?: number },
+  ): "revealed" | "loading" | "missing" => {
     const index = renderableFileEntries.findIndex(
       (candidate) => resolveFileDiffPath(candidate.fileDiff) === filePath,
     );
     const file = renderableFileEntries[index];
-    if (!file) return false;
+    if (!file) return "missing";
     codeViewScroll.discard();
     updateCollapsedDiffFiles((current) => {
       const next = new Set(current);
       next.delete(file.fileKey);
       return next;
     });
+    const isPendingFile = file.fileDiff.cacheKey?.endsWith(":pending") === true;
     if (lazySource) requestFile(filePath);
-    codeViewReveal.request(file.fileKey);
-    return true;
+    const range = buildDiffRevealRange(file.fileDiff, lineRange?.line, lineRange?.endLine);
+    codeViewReveal.request(file.fileKey, isPendingFile ? undefined : range);
+    return isPendingFile && range !== undefined ? "loading" : "revealed";
   };
 
   // A file another view asked to reveal (a chat diff link): retried as the diff loads until it
@@ -1045,12 +1074,55 @@ export default function DiffPanel({
       externalRevealRef.current = null;
       return;
     }
-    const key = JSON.stringify([collapseScopeKey, selectedFilePath, selectedFileRevealRequestId]);
+    const key = JSON.stringify([
+      collapseScopeKey,
+      selectedFilePath,
+      selectedFileLine ?? null,
+      selectedFileEndLine ?? null,
+      selectedFileRevealRequestId,
+    ]);
     if (externalRevealRef.current === key) return;
-    if (revealDiffFile(selectedFilePath)) {
+    const status = revealDiffFile(
+      selectedFilePath,
+      selectedFileLine !== undefined
+        ? {
+            line: selectedFileLine,
+            ...(selectedFileEndLine !== undefined ? { endLine: selectedFileEndLine } : {}),
+          }
+        : undefined,
+    );
+    if (status === "revealed") {
       externalRevealRef.current = key;
     }
-  }, [collapseScopeKey, selectedFilePath, selectedFileRevealRequestId, revealDiffFile]);
+  }, [
+    collapseScopeKey,
+    externalRevealRef,
+    selectedFilePath,
+    selectedFileLine,
+    selectedFileEndLine,
+    selectedFileRevealRequestId,
+    revealDiffFile,
+  ]);
+
+  const revealedCodeViewEntry =
+    selectedFilePath !== null && selectedFileLine !== undefined && selectedFileRevealRequestId > 0
+      ? renderableFileEntries.find(
+          (candidate) =>
+            resolveFileDiffPath(candidate.fileDiff) === selectedFilePath &&
+            candidate.fileDiff.cacheKey?.endsWith(":pending") !== true,
+        )
+      : undefined;
+  const revealedCodeViewRange = revealedCodeViewEntry
+    ? buildDiffRevealRange(revealedCodeViewEntry.fileDiff, selectedFileLine, selectedFileEndLine)
+    : undefined;
+  const revealedCodeViewSelection =
+    revealedCodeViewEntry && revealedCodeViewRange
+      ? {
+          id: revealedCodeViewEntry.fileKey,
+          range: revealedCodeViewRange,
+          requestId: selectedFileRevealRequestId,
+        }
+      : null;
 
   // A tracked repository's file is named from the thread's folder; on disk it belongs to the
   // repository's own folder, which may sit outside the thread's.
@@ -2007,6 +2079,7 @@ export default function DiffPanel({
                         }
                       : {})}
                     onFileCollapsedChange={setDiffFileCollapsed}
+                    revealedSelection={revealedCodeViewSelection}
                     imagePreviewPath={imagePreviewPath}
                     renderImagePreview={renderImagePreview}
                     renderHeaderPrefix={(fileDiff, fileKey, collapsed) => {
@@ -2050,7 +2123,9 @@ export default function DiffPanel({
                       entries={fileTreeEntries}
                       selectedPath={selectedFilePath}
                       revealRequestId={selectedFileRevealRequestId}
-                      onSelectFile={revealDiffFile}
+                      onSelectFile={(path) => {
+                        revealDiffFile(path);
+                      }}
                     />
                   </FileExplorerPane>
                 ) : null}

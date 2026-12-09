@@ -1,10 +1,11 @@
-import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   resolveToolCallDiffTarget,
+  selectThreadDiffFileReveal,
   selectThreadGitRepositoryPath,
   useDiffPanelSessionStore,
   useDiffPanelStore,
@@ -14,6 +15,7 @@ describe("diffPanelStore", () => {
   beforeEach(() => {
     useDiffPanelStore.setState({
       byThreadKey: {},
+      fileRevealByThreadKey: {},
       branchBaseRefByThreadKey: {},
       gitRepositoryPathByThreadKey: {},
     });
@@ -145,5 +147,38 @@ describe("diffPanelStore", () => {
     store.selectGitRepository(other, "/work/api");
     store.removeThread(other);
     expect(repository(other)).toBeNull();
+  });
+
+  it("tracks session file and line reveal targets across turn and git scopes", () => {
+    const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+    const store = useDiffPanelStore.getState();
+
+    store.selectTurn(ref, RunId.make("run-1"), "src/app.ts", { line: 42, endLine: 58 });
+    expect(selectThreadDiffFileReveal(useDiffPanelStore.getState(), ref)).toEqual({
+      filePath: "src/app.ts",
+      line: 42,
+      endLine: 58,
+      revealRequestId: 1,
+    });
+
+    store.revealFile(ref, { filePath: "src/app.ts", line: 90 });
+    expect(selectThreadDiffFileReveal(useDiffPanelStore.getState(), ref)).toEqual({
+      filePath: "src/app.ts",
+      line: 90,
+      revealRequestId: 2,
+    });
+
+    store.selectGitScope(ref, "unstaged", { filePath: "src/next.ts", line: 12 });
+    expect(useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)]).toEqual({
+      kind: "unstaged",
+    });
+    expect(selectThreadDiffFileReveal(useDiffPanelStore.getState(), ref)).toEqual({
+      filePath: "src/next.ts",
+      line: 12,
+      revealRequestId: 3,
+    });
+
+    store.selectGitScope(ref, "branch");
+    expect(selectThreadDiffFileReveal(useDiffPanelStore.getState(), ref)).toBeNull();
   });
 });

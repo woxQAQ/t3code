@@ -298,6 +298,12 @@ export function useThreadCheckpointSummaries(
   );
 }
 
+export function readThreadCheckpointSummaries(
+  ref: ScopedThreadRef,
+): ReadonlyArray<ThreadCheckpointSummary> {
+  return appAtomRegistry.get(environmentThreadDetails.checkpointSummariesAtom(ref));
+}
+
 export function readProject(ref: ScopedProjectRef): EnvironmentProject | null {
   return appAtomRegistry.get(environmentProjects.projectAtom(ref));
 }

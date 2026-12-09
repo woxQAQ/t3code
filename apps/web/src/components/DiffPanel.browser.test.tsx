@@ -815,3 +815,59 @@ it("preserves unsaved annotation drafts across hide and reopen without reading w
   });
   await expect.element(draftBox).not.toBeInTheDocument();
 });
+
+it("unfolds and highlights the requested line range when revealed from a chat diff link", async () => {
+  using context = setup("main");
+  state.diffFilesCollapsed = true;
+  state.checkpoints = [
+    {
+      runId: RunId.make("run-reveal"),
+      checkpointTurnCount: 1,
+      checkpointRef: "ref",
+      status: "ready",
+      files: [{ path: "src/app.ts", kind: "modified", additions: 3, deletions: 0 }],
+      assistantMessageId: null,
+      completedAt: "2026-01-01T00:00:00Z",
+    },
+  ];
+  state.checkpointDiff = {
+    diff: [
+      "diff --git a/src/app.ts b/src/app.ts",
+      "--- a/src/app.ts",
+      "+++ b/src/app.ts",
+      "@@ -1,1 +1,4 @@",
+      " const first = 1;",
+      "+const second = 2;",
+      "+const third = 3;",
+      "+const fourth = 4;",
+    ].join("\n"),
+  };
+  useDiffPanelStore
+    .getState()
+    .selectTurn(context.threadRef, RunId.make("run-reveal"), "src/app.ts", {
+      line: 2,
+      endLine: 3,
+    });
+
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      </div>
+    </RegistryContext.Provider>,
+  );
+
+  await expect
+    .element(screen.getByRole("button", { name: "Collapse src/app.ts", exact: true }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByText("const second = 2;", { exact: true })).toBeVisible();
+  await vi.waitFor(() => {
+    const selectedLines = [...document.querySelectorAll("diffs-container")].flatMap((container) =>
+      [...(container.shadowRoot?.querySelectorAll("[data-line][data-selected-line]") ?? [])].map(
+        (el) => el.getAttribute("data-line"),
+      ),
+    );
+    expect(selectedLines).toEqual(["2", "3"]);
+  });
+  expect(screen.container.querySelector("textarea")).toBeNull();
+});

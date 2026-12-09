@@ -17,7 +17,11 @@ import {
 } from "@t3tools/shared/markdownLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
-import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import {
+  isHostPath,
+  resolveWorkspaceFilePath,
+  workspaceRelativeFilePath,
+} from "@t3tools/shared/path";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
@@ -53,6 +57,7 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
+  type RunId,
   type ServerConfig,
   type ScopedThreadRef,
   type ServerProviderSkill,
@@ -154,7 +159,15 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
-import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
+import {
+  rightPanelHostRef,
+  selectActiveRightPanelSurface,
+  useRightPanelStore,
+} from "../rightPanelStore";
+import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../diffPanelStore";
+import { resolveChatFileDiffTarget, type ChatFileDiffTarget } from "../lib/chatFileDiffTarget";
+import { readLoadedDiffPreviewPaths } from "../state/review";
+import { readLoadedVcsStatus } from "../state/vcs";
 import { useOpenIssueLink } from "../lib/openIssueLink";
 import {
   preloadIssueDetailPanel,
@@ -162,7 +175,7 @@ import {
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
-import { readThreadShell, useProjects } from "../state/entities";
+import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
 import { assetEnvironment } from "../state/assets";
@@ -241,10 +254,7 @@ import {
   canUseMarkdownFileShellActions,
   markdownFileCopyMenuItems,
 } from "./chat/MarkdownFileLink.logic";
-import {
-  decodeMarkdownFragmentId,
-  handleMarkdownFragmentClick,
-} from "./chat/markdownFragments";
+import { decodeMarkdownFragmentId, handleMarkdownFragmentClick } from "./chat/markdownFragments";
 import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
 import {
   extractCodeBlock,
@@ -268,6 +278,8 @@ interface ChatMarkdownProps {
   /** Folders the agent worked in before writing `text`, the latest first; read when a link opens. */
   agentDirectories?: (() => ReadonlyArray<string>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
+  /** The turn/run that authored this markdown, used to target its diff on file link clicks. */
+  turnId?: RunId | null | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
@@ -625,6 +637,7 @@ function useChatMarkdownState(
     cwd,
     agentDirectories,
     threadRef,
+    turnId,
     pullRequestPanelRef,
     environmentId: explicitEnvironmentId,
     onTaskListChange,
@@ -1012,22 +1025,147 @@ function useChatMarkdownState(
     }
     return findAgentDirectoryMatch(workspaceRelativePath, agentRoots, searchRoot);
   };
-  const openFileInPanel = (fileLinkMeta: MarkdownFileLinkMeta, panelPath: string) => {
+  const resolvePanelRoot = (ref: ScopedThreadRef) => {
+    const shell = readThreadShell(ref);
+    return (
+      shell?.worktreePath ??
+      projects.find(
+        (project) => project.environmentId === ref.environmentId && project.id === shell?.projectId,
+      )?.workspaceRoot
+    );
+  };
+  const resolveTargetPathForThread = (ref: ScopedThreadRef, path: string) => {
+    const panelRoot = resolvePanelRoot(ref);
+    return cwd && panelRoot !== undefined && cwd !== panelRoot
+      ? resolveWorkspaceFilePath(path, cwd)
+      : path;
+  };
+  const resolveDiffTargetForPanelPath = (
+    ref: ScopedThreadRef,
+    resolvedTargetPath: string,
+  ): ChatFileDiffTarget | null => {
+    if (documentNavigation) return null;
+    const panelRef = rightPanelHostRef(ref);
+    const panelRoot = resolvePanelRoot(panelRef) ?? cwd;
+    const isSameHostThread = panelRef.threadId === ref.threadId;
+    const absolutePath =
+      panelRoot !== undefined
+        ? resolveWorkspaceFilePath(resolvedTargetPath, panelRoot)
+        : isHostPath(resolvedTargetPath)
+          ? resolvedTargetPath
+          : null;
+    const threadRelativePath =
+      panelRoot !== undefined && absolutePath !== null
+        ? workspaceRelativeFilePath(absolutePath, panelRoot)
+        : !isHostPath(resolvedTargetPath)
+          ? resolvedTargetPath
+          : null;
+    const vcsStatus =
+      panelRoot !== undefined ? readLoadedVcsStatus(panelRef.environmentId, panelRoot) : null;
+    const gitRoot = vcsStatus?.workingTree.rootPath ?? panelRoot;
+    const gitRelativePath =
+      gitRoot !== undefined && absolutePath !== null
+        ? workspaceRelativeFilePath(absolutePath, gitRoot)
+        : threadRelativePath;
+    const workingTreePaths =
+      vcsStatus?.isRepo === true
+        ? new Set(vcsStatus.workingTree.files.map((file) => file.path))
+        : null;
+    const diffStore = useDiffPanelStore.getState();
+    const activeDiffSelection = selectThreadDiffPanelSelection(diffStore.byThreadKey, panelRef);
+    const isDiffPanelActive =
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, panelRef)?.kind ===
+      "diff";
+
+    let loadedGitDiffPaths: ReadonlySet<string> | null = null;
+    if (
+      panelRoot !== undefined &&
+      (activeDiffSelection.kind === "branch" ||
+        activeDiffSelection.kind === "unstaged" ||
+        activeDiffSelection.kind === "commit")
+    ) {
+      const sourceKind =
+        activeDiffSelection.kind === "unstaged"
+          ? "working-tree"
+          : activeDiffSelection.kind === "commit"
+            ? "commit"
+            : "branch-range";
+      const baseRef =
+        activeDiffSelection.kind === "branch" || activeDiffSelection.kind === "commit"
+          ? activeDiffSelection.baseRef
+          : null;
+      const commitSha = activeDiffSelection.kind === "commit" ? activeDiffSelection.sha : null;
+      const previewCwd = gitRoot ?? panelRoot;
+      const previewSourceKind =
+        activeDiffSelection.kind === "unstaged"
+          ? ("working-tree" as const)
+          : ("branch-range" as const);
+      for (const ignoreWhitespace of [false, true]) {
+        loadedGitDiffPaths = readLoadedDiffPreviewPaths(
+          {
+            environmentId: panelRef.environmentId,
+            input: {
+              cwd: previewCwd,
+              ...(baseRef ? { baseRef } : {}),
+              ...(commitSha ? { commitSha } : {}),
+              ignoreWhitespace,
+              ...(commitSha === null ? { sourceKind: previewSourceKind } : {}),
+            },
+          },
+          sourceKind,
+        );
+        if (loadedGitDiffPaths !== null) break;
+      }
+    }
+
+    return resolveChatFileDiffTarget({
+      threadRelativePath,
+      gitRelativePath,
+      absolutePath,
+      messageTurnId: isSameHostThread ? (turnId ?? null) : null,
+      turnDiffSummaries: readThreadCheckpointSummaries(panelRef),
+      workingTreePaths,
+      loadedGitDiffPaths,
+      activeDiffSelection,
+      isDiffPanelActive,
+    });
+  };
+  const openChatFileDiffTarget = (
+    ref: ScopedThreadRef,
+    target: ChatFileDiffTarget,
+    fileLinkMeta: MarkdownFileLinkMeta,
+  ) => {
+    const panelRef = rightPanelHostRef(ref);
+    const lineRange = {
+      ...(fileLinkMeta.line !== undefined ? { line: fileLinkMeta.line } : {}),
+      ...(fileLinkMeta.endLine !== undefined ? { endLine: fileLinkMeta.endLine } : {}),
+    };
+    const diffStore = useDiffPanelStore.getState();
+    if (target.kind === "turn") {
+      diffStore.selectTurn(panelRef, target.turnId, target.filePath, lineRange);
+    } else if (target.kind === "git") {
+      diffStore.selectGitScope(panelRef, target.scope, {
+        filePath: target.filePath,
+        ...lineRange,
+      });
+    } else {
+      diffStore.revealFile(panelRef, {
+        filePath: target.filePath,
+        ...lineRange,
+      });
+    }
+    useRightPanelStore.getState().open(ref, "diff");
+  };
+  const openFileInPanel = (
+    fileLinkMeta: MarkdownFileLinkMeta,
+    panelPath: string,
+    mode: "auto" | "file" | "diff" = "auto",
+  ) => {
     if (!threadRef) return;
     // The panel reads relative paths from the thread's folder. A pull request body's `cwd` is the
     // checkout of its repository, which can be another folder.
-    const shell = readThreadShell(threadRef);
-    const panelRoot =
-      shell?.worktreePath ??
-      projects.find(
-        (project) => project.environmentId === environmentId && project.id === shell?.projectId,
-      )?.workspaceRoot;
-    const resolveTargetPath = (path: string) =>
-      cwd && panelRoot !== undefined && cwd !== panelRoot
-        ? resolveWorkspaceFilePath(path, cwd)
-        : path;
     const openAt = (path: string) => {
-      const targetPath = resolveTargetPath(path);
+      const targetPath = resolveTargetPathForThread(threadRef, path);
       if (documentNavigation) {
         documentNavigation.onNavigateFile({
           relativePath: targetPath,
@@ -1035,6 +1173,14 @@ function useChatMarkdownState(
           ...(fileLinkMeta.fragment !== undefined ? { fragment: fileLinkMeta.fragment } : {}),
         });
         return;
+      }
+      const shouldTryDiff = mode === "diff" || (mode === "auto" && fileLinkMeta.view !== "file");
+      if (shouldTryDiff) {
+        const diffTarget = resolveDiffTargetForPanelPath(threadRef, targetPath);
+        if (diffTarget !== null) {
+          openChatFileDiffTarget(threadRef, diffTarget, fileLinkMeta);
+          return;
+        }
       }
       useRightPanelStore
         .getState()
@@ -1315,7 +1461,26 @@ function useChatMarkdownState(
         resolveCopyPaths={async () =>
           markdownFileCopyPaths(fileLinkMeta, await resolveHostPath(), cwd)
         }
-        onOpenInPanel={(path) => openFileInPanel(fileLinkMeta, path)}
+        onOpenInPanel={(path) => openFileInPanel(fileLinkMeta, path, "auto")}
+        canOpenInDiff={
+          !documentNavigation && threadRef && panelPath && !isAppBundle
+            ? () =>
+                resolveDiffTargetForPanelPath(
+                  threadRef,
+                  resolveTargetPathForThread(threadRef, panelPath),
+                ) !== null
+            : undefined
+        }
+        onOpenInDiff={
+          !documentNavigation && threadRef
+            ? (path) => openFileInPanel(fileLinkMeta, path, "diff")
+            : undefined
+        }
+        onOpenInFiles={
+          !documentNavigation && threadRef
+            ? (path) => openFileInPanel(fileLinkMeta, path, "file")
+            : undefined
+        }
         onOpenMedia={
           threadRef && canPreviewMedia
             ? () => openMarkdownMedia(mediaPath, fileLinkMeta.filePath)
