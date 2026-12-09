@@ -251,6 +251,12 @@ stdenv.mkDerivation {
 
   pnpmBuildScript = "build:desktop";
 
+  # apps/server/scripts/cli.ts copies dev blueprint icons into dist/client;
+  # apply production web icons to match upstream release builds.
+  postBuild = ''
+    node scripts/apply-web-brand-assets.ts production apps/server/dist/client
+  '';
+
   # Dependencies include prebuilt artifacts for foreign systems and statically
   # linked executables, which must not be patched or audited as host binaries.
   dontPatchELF = true;
@@ -362,6 +368,16 @@ stdenv.mkDerivation {
       exit 1
     }
     test -f "$out/libexec/t3code/apps/server/dist/client/material-icons/nushell.svg"
+    cmp -s "$out/libexec/t3code/apps/server/dist/client/apple-touch-icon.png" \
+      assets/prod/t3-black-web-apple-touch-180.png || {
+      echo "error: bundled web client apple-touch-icon.png is not the production brand icon" >&2
+      exit 1
+    }
+    cmp -s "$out/libexec/t3code/apps/server/dist/client/favicon.ico" \
+      assets/prod/t3-black-web-favicon.ico || {
+      echo "error: bundled web client favicon.ico is not the production brand icon" >&2
+      exit 1
+    }
   '';
   versionCheckProgramArg = [ "--version" ];
 
