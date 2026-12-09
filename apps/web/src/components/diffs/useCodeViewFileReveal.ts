@@ -12,7 +12,7 @@ interface FileRevealHandle {
         getRenderedItems?(): readonly {
           id: string;
           instance: {
-            options?: { readonly loadDiffFiles?: unknown };
+            options?: object | undefined;
             getDiffForSearch?(): FileDiffMetadata | undefined;
             revealLine?(line: number, side?: SelectionSide): boolean;
             expandHunk?(hunkIndex: number, direction: "up" | "down", lineCount: number): void;
@@ -103,7 +103,9 @@ export function createCodeViewFileReveal() {
       const { range } = pending;
       const startLine = additionLine(range.start, range.side);
       const endLine = additionLine(range.end, range.endSide ?? range.side);
-      const canLoadPartialDiff = rendered.instance.options?.loadDiffFiles != null;
+      const options = rendered.instance.options;
+      const canLoadPartialDiff =
+        options !== undefined && "loadDiffFiles" in options && options.loadDiffFiles != null;
       // A patch-only diff holds no unchanged lines, and `revealLine` declines to expand it. The
       // viewer's own expander loads the file first, so a line outside every hunk is opened with it
       // only when a loader is attached (turn and tool-call patches have none).
