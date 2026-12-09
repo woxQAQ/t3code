@@ -170,7 +170,11 @@ vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null 
 
 import DiffPanel from "./DiffPanel";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
+import {
+  useDiffPanelSessionStore,
+  useDiffPanelStore,
+  useDiffReviewedStore,
+} from "~/diffPanelStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 
 const cwd = "/project-worktree";
@@ -207,9 +211,12 @@ function setup(failedBaseRef: string | null) {
     useDiffPanelSessionStore.setState({
       collapsedFileKeysByScopeKey: {},
       knownFileKeysByScopeKey: {},
-      reviewedFilesByScopeKey: {},
-      reviewCollapsedRevisionsByScopeKey: {},
     });
+    useDiffReviewedStore.setState({
+      reviewedFilesByScopeKey: {},
+    });
+    window.localStorage.removeItem("t3code.diffHideReviewedFiles");
+    window.localStorage.removeItem("t3code:diff-reviewed-state:v1");
     useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
     useComposerDraftStore.setState({
       draftsByThreadKey: {},
@@ -818,7 +825,7 @@ it("preserves unsaved annotation drafts across hide and reopen without reading w
   await expect.element(draftBox).not.toBeInTheDocument();
 });
 
-it("toggles per-file reviewed state, folds reviewed files, updates count, and flags edits", async () => {
+it("toggles reviewed without folding, dims reviewed headers, filters hidden files, and supports bulk actions", async () => {
   const context = setup(null);
   const makeDiff = (bLine: string, bFingerprint: string): ReviewDiffPreviewResult => ({
     cwd,
@@ -888,23 +895,49 @@ it("toggles per-file reviewed state, folds reviewed files, updates count, and fl
   await expect.element(reviewB).not.toBeChecked();
   await expect.element(screen.getByText("a-after", { exact: true })).toBeVisible();
 
-  // Marking a.ts reviewed checks it, collapses its diff body, and shows the reviewed count.
+  // Marking a.ts reviewed does NOT collapse its diff block, dims its header, and shows 1/2.
   await userEvent.click(reviewA);
   await expect.element(reviewA).toBeChecked();
-  await expect.element(screen.getByRole("button", { name: "Expand a.ts" })).toBeVisible();
-  await expect.element(screen.getByText("1/2", { exact: true })).toBeVisible();
-
-  // Manually expanding a reviewed file keeps it reviewed.
-  await userEvent.click(screen.getByRole("button", { name: "Expand a.ts" }));
   await expect.element(screen.getByRole("button", { name: "Collapse a.ts" })).toBeVisible();
-  await expect.element(reviewA).toBeChecked();
+  await expect.element(screen.getByText("a-after", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("1/2", { exact: true })).toBeVisible();
+  await vi.waitFor(() => {
+    const reviewedHosts = screen.container.querySelectorAll("diffs-container[data-reviewed]");
+    expect(reviewedHosts.length).toBe(1);
+    const headerContent = reviewedHosts[0]?.shadowRoot?.querySelector<HTMLElement>(
+      "[data-diffs-header] [data-header-content]",
+    );
+    expect(headerContent).not.toBeNull();
+    // Pointer is still hovering over a.ts's header after the click, so hover opacity (0.85) applies.
+    expect(Number(getComputedStyle(headerContent!).opacity)).toBeLessThan(1);
+  });
+  await userEvent.hover(reviewB);
+  await vi.waitFor(() => {
+    const reviewedHost = screen.container.querySelector("diffs-container[data-reviewed]");
+    const headerContent = reviewedHost?.shadowRoot?.querySelector<HTMLElement>(
+      "[data-diffs-header] [data-header-content]",
+    );
+    expect(Number(getComputedStyle(headerContent!).opacity)).toBeCloseTo(0.55, 1);
+  });
 
-  // Marking b.ts reviewed collapses it and shows 2/2.
-  await userEvent.click(reviewB);
-  await expect.element(reviewB).toBeChecked();
+  // Hiding reviewed files filters out a.ts while keeping b.ts visible.
+  const hideReviewedToggle = screen.getByRole("button", { name: "Hide reviewed files" });
+  await userEvent.click(hideReviewedToggle);
+  await expect.element(screen.getByText("a-after", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("b-after-1", { exact: true })).toBeVisible();
+
+  // Mark all as reviewed via the review actions menu hides all files and shows the empty state.
+  await userEvent.click(screen.getByRole("button", { name: "1 of 2 files reviewed" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Mark all as reviewed" }));
   await expect.element(screen.getByText("2/2", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("2 reviewed files hidden", { exact: true })).toBeVisible();
 
-  // Editing b.ts invalidates its reviewed mark, shows Changed, and expands it again.
+  // Showing reviewed files brings both files back.
+  await userEvent.click(screen.getByRole("button", { name: "Show reviewed files" }));
+  await expect.element(reviewA).toBeChecked();
+  await expect.element(reviewB).toBeChecked();
+
+  // Editing b.ts invalidates its reviewed mark and shows Changed without altering fold state.
   await act(() => {
     context.registry.set(previewAtom, AsyncResult.success(makeDiff("b-after-2", "fp-b-2")));
   });
@@ -914,9 +947,11 @@ it("toggles per-file reviewed state, folds reviewed files, updates count, and fl
   await expect.element(screen.getByText("b-after-2", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("1/2", { exact: true })).toBeVisible();
 
-  // Unmarking a.ts clears the reviewed counter.
-  await userEvent.click(reviewA);
+  // Reset reviewed clears both reviewed and stale marks.
+  await userEvent.click(screen.getByRole("button", { name: "1 of 2 files reviewed" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Reset reviewed" }));
   await expect.element(reviewA).not.toBeChecked();
+  await expect.element(reviewB).not.toBeChecked();
   await expect.element(screen.getByText("1/2", { exact: true })).not.toBeInTheDocument();
 });
 

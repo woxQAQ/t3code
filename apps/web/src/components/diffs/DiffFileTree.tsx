@@ -31,6 +31,20 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 
+const DIFF_FILE_TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
+  button[data-type='item']:has([data-item-section='decoration'] > span) > [data-item-section='content'],
+  button[data-type='item']:has([data-item-section='decoration'] > span) > [data-item-section='icon'],
+  button[data-type='item']:has([data-item-section='decoration'] > span) > [data-item-section='git'] {
+    opacity: 0.55;
+    transition: opacity 120ms ease;
+  }
+  button[data-type='item']:hover:has([data-item-section='decoration'] > span) > [data-item-section='content'],
+  button[data-type='item']:hover:has([data-item-section='decoration'] > span) > [data-item-section='icon'],
+  button[data-type='item']:hover:has([data-item-section='decoration'] > span) > [data-item-section='git'] {
+    opacity: 0.85;
+  }
+`;
+
 function sameStringSet(
   a: ReadonlySet<string> | undefined,
   b: ReadonlySet<string> | undefined,
@@ -131,7 +145,7 @@ export function DiffFileTree({
     renderRowDecoration,
     search: false,
     sort: ordering.sort,
-    unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
+    unsafeCSS: DIFF_FILE_TREE_UNSAFE_CSS,
   });
   // The folders shown under expansionKey that already have their saved state applied.
   const appliedDirectories = useRef<{ key: string; paths: ReadonlySet<string> } | null>(null);

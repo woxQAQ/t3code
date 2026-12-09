@@ -22764,5 +22764,32 @@
   "4d23451479bb1ed8": "Open in files",
   "1be8ae7244432372": "Reviewed",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
+  "e8f940e4613ff5fd": "Review actions",
+  "f61c4a12d3c5db17": "Hide reviewed files",
+  "ca298c1aab947bfa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Show ", ["count"], " hidden reviewed file"],
+        "other": ["Show ", ["count"], " hidden reviewed files"]
+      }
+    ]
+  ],
+  "19b63b33f06a34ff": "Show reviewed files",
+  "e47903014878f2e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " reviewed file hidden"],
+        "other": [["count"], " reviewed files hidden"]
+      }
+    ]
+  ],
+  "548bdc1f9190d1d7": "Reset reviewed",
+  "9f98e12039ea46e9": "Mark all as reviewed",
+  "d31b494430878845": "Reset reviewed",
+  "9009bab09910f9ea": "Hide reviewed files"
 }

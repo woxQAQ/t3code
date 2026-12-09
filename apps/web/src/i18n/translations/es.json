@@ -23050,5 +23050,32 @@
   "4d23451479bb1ed8": "Abrir en archivos",
   "1be8ae7244432372": "Revisado",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
+  "e8f940e4613ff5fd": "Acciones de revisión",
+  "f61c4a12d3c5db17": "Ocultar archivos revisados",
+  "ca298c1aab947bfa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mostrar ", ["count"], " archivo revisado oculto"],
+        "other": ["Mostrar ", ["count"], " archivos revisados ocultos"]
+      }
+    ]
+  ],
+  "19b63b33f06a34ff": "Mostrar archivos revisados",
+  "e47903014878f2e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo revisado oculto"],
+        "other": [["count"], " archivos revisados ocultos"]
+      }
+    ]
+  ],
+  "548bdc1f9190d1d7": "Restablecer revisados",
+  "9f98e12039ea46e9": "Marcar todo como revisado",
+  "d31b494430878845": "Restablecer revisados",
+  "9009bab09910f9ea": "Ocultar archivos revisados"
 }

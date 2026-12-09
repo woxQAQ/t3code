@@ -23161,5 +23161,32 @@
   "4d23451479bb1ed8": "Ouvrir dans les fichiers",
   "1be8ae7244432372": "Révisé",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
+  "e8f940e4613ff5fd": "Actions de révision",
+  "f61c4a12d3c5db17": "Masquer les fichiers révisés",
+  "ca298c1aab947bfa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Afficher ", ["count"], " fichier révisé masqué"],
+        "other": ["Afficher ", ["count"], " fichiers révisés masqués"]
+      }
+    ]
+  ],
+  "19b63b33f06a34ff": "Afficher les fichiers révisés",
+  "e47903014878f2e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier révisé masqué"],
+        "other": [["count"], " fichiers révisés masqués"]
+      }
+    ]
+  ],
+  "548bdc1f9190d1d7": "Réinitialiser les fichiers révisés",
+  "9f98e12039ea46e9": "Tout marquer comme révisé",
+  "d31b494430878845": "Réinitialiser les fichiers révisés",
+  "9009bab09910f9ea": "Masquer les fichiers révisés"
 }

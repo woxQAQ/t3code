@@ -22899,5 +22899,32 @@
   "4d23451479bb1ed8": "Öppna i filer",
   "1be8ae7244432372": "Granskad",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]]
+  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
+  "e8f940e4613ff5fd": "Granskningsåtgärder",
+  "f61c4a12d3c5db17": "Dölj granskade filer",
+  "ca298c1aab947bfa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Visa ", ["count"], " dold granskad fil"],
+        "other": ["Visa ", ["count"], " dolda granskade filer"]
+      }
+    ]
+  ],
+  "19b63b33f06a34ff": "Visa granskade filer",
+  "e47903014878f2e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " granskad fil dold"],
+        "other": [["count"], " granskade filer dolda"]
+      }
+    ]
+  ],
+  "548bdc1f9190d1d7": "Återställ granskade",
+  "9f98e12039ea46e9": "Markera alla som granskade",
+  "d31b494430878845": "Återställ granskade",
+  "9009bab09910f9ea": "Dölj granskade filer"
 }

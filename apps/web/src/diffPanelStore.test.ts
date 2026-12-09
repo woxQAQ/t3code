@@ -4,7 +4,6 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
-  collectStaleReviewCollapsedKeys,
   getDiffFileReviewedRange,
   isDiffFileReviewStale,
   isDiffFileReviewed,
@@ -15,6 +14,7 @@ import {
   selectThreadGitRepositoryPath,
   useDiffPanelSessionStore,
   useDiffPanelStore,
+  useDiffReviewedStore,
 } from "./diffPanelStore";
 
 describe("diffPanelStore", () => {
@@ -28,8 +28,9 @@ describe("diffPanelStore", () => {
     useDiffPanelSessionStore.setState({
       collapsedFileKeysByScopeKey: {},
       knownFileKeysByScopeKey: {},
+    });
+    useDiffReviewedStore.setState({
       reviewedFilesByScopeKey: {},
-      reviewCollapsedRevisionsByScopeKey: {},
     });
   });
 
@@ -190,95 +191,56 @@ describe("diffPanelStore", () => {
     expect(selectThreadDiffFileReveal(useDiffPanelStore.getState(), ref)).toBeNull();
   });
 
-  it("tracks reviewed files, auto-folds on toggle, and unfolds stale reviewed edits", () => {
-    const scopeKey = "environment-1:thread-1:branch";
+  it("persists reviewed files independently of fold state, clears scopes, and prunes removed threads", () => {
+    const ref = { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make("t-1") };
+    const scopeKey = `${scopedThreadKey(ref)}:branch`;
     const fileKeys = ["a.ts", "b.ts", "c.ts"];
-    const defaults = new Set<string>();
-    const session = useDiffPanelSessionStore.getState();
+    const reviewed = useDiffReviewedStore.getState();
 
-    // Mark a.ts reviewed at rev-1 -> reviewed and auto-collapsed.
-    session.setReviewedFiles(
-      scopeKey,
-      [{ fileKey: "a.ts", reviewed: true, revision: "rev-1" }],
-      fileKeys,
-      defaults,
-    );
-    let current = useDiffPanelSessionStore.getState();
-    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "a.ts", "rev-1")).toBe(
-      true,
-    );
-    expect(current.collapsedFileKeysByScopeKey[scopeKey]).toEqual(new Set(["a.ts"]));
-
-    // Manually expanding a reviewed file keeps its reviewed mark.
-    session.updateCollapsedFileKeys(scopeKey, fileKeys, defaults, (collapsed) => {
-      const next = new Set(collapsed);
-      next.delete("a.ts");
-      return next;
-    });
-    current = useDiffPanelSessionStore.getState();
-    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "a.ts", "rev-1")).toBe(
-      true,
-    );
-    expect(current.collapsedFileKeysByScopeKey[scopeKey]).toEqual(new Set());
-
-    // Mark b.ts reviewed at rev-1, then edit b.ts to rev-2 -> becomes stale and unfolds.
-    session.setReviewedFiles(
-      scopeKey,
-      [{ fileKey: "b.ts", reviewed: true, revision: "rev-1" }],
-      fileKeys,
-      defaults,
-    );
-    current = useDiffPanelSessionStore.getState();
-    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "b.ts", "rev-2")).toBe(
-      false,
-    );
-    expect(isDiffFileReviewStale(current.reviewedFilesByScopeKey[scopeKey], "b.ts", "rev-2")).toBe(
-      true,
-    );
-    const staleCollapsed = collectStaleReviewCollapsedKeys(
-      current.reviewCollapsedRevisionsByScopeKey[scopeKey],
-      new Map([
-        ["a.ts", "rev-1"],
-        ["b.ts", "rev-2"],
-        ["c.ts", "rev-1"],
-      ]),
-    );
-    expect(staleCollapsed).toEqual(new Set(["b.ts"]));
-
-    // Manually collapsing a stale file sticks instead of reverting to expanded.
-    session.updateCollapsedFileKeys(
-      scopeKey,
-      fileKeys,
-      defaults,
-      (collapsed) => {
-        expect(collapsed.has("b.ts")).toBe(false);
-        const next = new Set(collapsed);
-        next.add("b.ts");
-        return next;
-      },
-      staleCollapsed,
-    );
-    current = useDiffPanelSessionStore.getState();
-    expect(current.collapsedFileKeysByScopeKey[scopeKey]?.has("b.ts")).toBe(true);
+    // Mark a.ts reviewed at rev-1 -> reviewed without touching collapsedFileKeysByScopeKey.
+    reviewed.setReviewedFiles(scopeKey, [{ fileKey: "a.ts", reviewed: true, revision: "rev-1" }]);
     expect(
-      collectStaleReviewCollapsedKeys(
-        current.reviewCollapsedRevisionsByScopeKey[scopeKey],
-        new Map([["b.ts", "rev-2"]]),
+      isDiffFileReviewed(
+        useDiffReviewedStore.getState().reviewedFilesByScopeKey[scopeKey],
+        "a.ts",
+        "rev-1",
       ),
-    ).toEqual(new Set());
+    ).toBe(true);
+    expect(
+      useDiffPanelSessionStore.getState().collapsedFileKeysByScopeKey[scopeKey],
+    ).toBeUndefined();
 
-    // Unmarking reviewed expands and removes the mark.
-    session.setReviewedFiles(
-      scopeKey,
-      [{ fileKey: "a.ts", reviewed: false, revision: "rev-1" }],
-      fileKeys,
-      defaults,
-    );
-    current = useDiffPanelSessionStore.getState();
-    expect(isDiffFileReviewed(current.reviewedFilesByScopeKey[scopeKey], "a.ts", "rev-1")).toBe(
-      false,
-    );
-    expect(current.collapsedFileKeysByScopeKey[scopeKey]?.has("a.ts")).toBe(false);
+    // Editing a.ts to rev-2 marks it stale without mutating collapse state.
+    expect(
+      isDiffFileReviewed(
+        useDiffReviewedStore.getState().reviewedFilesByScopeKey[scopeKey],
+        "a.ts",
+        "rev-2",
+      ),
+    ).toBe(false);
+    expect(
+      isDiffFileReviewStale(
+        useDiffReviewedStore.getState().reviewedFilesByScopeKey[scopeKey],
+        "a.ts",
+        "rev-2",
+      ),
+    ).toBe(true);
+
+    // Unmarking the sole reviewed file drops the empty scope entry.
+    reviewed.setReviewedFiles(scopeKey, [{ fileKey: "a.ts", reviewed: false, revision: "rev-1" }]);
+    expect(useDiffReviewedStore.getState().reviewedFilesByScopeKey[scopeKey]).toBeUndefined();
+
+    // Marking multiple files, clearing a scope, and removing a thread clean up persisted state.
+    reviewed.setReviewedFiles(scopeKey, [
+      { fileKey: "a.ts", reviewed: true, revision: "rev-1" },
+      { fileKey: "b.ts", reviewed: true, revision: "rev-1" },
+    ]);
+    reviewed.clearScope(scopeKey);
+    expect(useDiffReviewedStore.getState().reviewedFilesByScopeKey[scopeKey]).toBeUndefined();
+
+    reviewed.setReviewedFiles(scopeKey, [{ fileKey: "c.ts", reviewed: true, revision: "rev-1" }]);
+    useDiffPanelStore.getState().removeThread(ref);
+    expect(useDiffReviewedStore.getState().reviewedFilesByScopeKey[scopeKey]).toBeUndefined();
 
     // Shift-click range helper covers inclusive slices in either direction.
     const items = fileKeys.map((fileKey) => ({ fileKey }));
