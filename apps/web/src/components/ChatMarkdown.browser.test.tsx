@@ -661,7 +661,7 @@ describe("ChatMarkdown workspace file opens", () => {
     );
   });
 
-  it("opens modified turn files in the diff panel at the cited line range unless ?view=file is set", async () => {
+  it("opens diff panel only when ?view=diff is set, falling back to files when unmodified", async () => {
     setup();
     const { CheckpointRef, RunId } = await import("@t3tools/contracts");
     const { selectThreadDiffFileReveal, selectThreadDiffPanelSelection, useDiffPanelStore } =
@@ -684,7 +684,7 @@ describe("ChatMarkdown workspace file opens", () => {
     using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
 
     await using screen = await renderText(
-      "Updated [app.ts:42-50](/repo-diff/src/app.ts:42-50), force [app.ts:42](/repo-diff/src/app.ts:42?view=file), and read [notes.md:10](/repo-diff/notes.md:10).",
+      "Plain [app.ts:42-50](/repo-diff/src/app.ts:42-50), review [app.ts:42-50](/repo-diff/src/app.ts:42-50?view=diff), and unmodified [notes.md:10](/repo-diff/notes.md:10?view=diff).",
       {
         cwd: "/repo-diff",
         threadRef: diffThread,
@@ -698,6 +698,10 @@ describe("ChatMarkdown workspace file opens", () => {
     expect(links).toHaveLength(3);
 
     await act(async () => links[0]!.click());
+    expect(openFile).toHaveBeenCalledWith(diffThread, "src/app.ts", 42, undefined, undefined);
+    expect(openPanel).not.toHaveBeenCalled();
+
+    await act(async () => links[1]!.click());
     expect(openPanel).toHaveBeenCalledWith(diffThread, "diff");
     expect(
       selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, diffThread),
@@ -707,10 +711,6 @@ describe("ChatMarkdown workspace file opens", () => {
       line: 42,
       endLine: 50,
     });
-    expect(openFile).not.toHaveBeenCalled();
-
-    await act(async () => links[1]!.click());
-    expect(openFile).toHaveBeenCalledWith(diffThread, "src/app.ts", 42, undefined, undefined);
 
     await act(async () => links[2]!.click());
     expect(openFile).toHaveBeenCalledWith(diffThread, "notes.md", 10, undefined, undefined);

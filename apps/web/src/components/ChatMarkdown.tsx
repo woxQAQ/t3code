@@ -1174,7 +1174,7 @@ function useChatMarkdownState(
         });
         return;
       }
-      const shouldTryDiff = mode === "diff" || (mode === "auto" && fileLinkMeta.view !== "file");
+      const shouldTryDiff = mode === "diff" || (mode === "auto" && fileLinkMeta.view === "diff");
       if (shouldTryDiff) {
         const diffTarget = resolveDiffTargetForPanelPath(threadRef, targetPath);
         if (diffTarget !== null) {
