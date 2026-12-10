@@ -74,3 +74,55 @@ it("keeps a collapsed folder from a later page collapsed when that page loads ag
   await vi.waitFor(() => expect(findTreeRow("late/")).not.toBeNull());
   expect(findTreeRow("late/a.ts")).toBeNull();
 });
+
+it("renders and updates +/- line stats on file rows", async () => {
+  const renderTree = (
+    entries: ReadonlyArray<{
+      readonly path: string;
+      readonly status: "added" | "modified" | "deleted";
+      readonly additions?: number;
+      readonly deletions?: number;
+    }>,
+  ) => (
+    <div className="flex h-[400px] w-[300px]">
+      <DiffFileTree ariaLabel="Files" entries={entries} onSelectFile={() => {}} />
+    </div>
+  );
+
+  await using screen = await render(
+    renderTree([
+      { path: "src/a.ts", status: "modified", additions: 12, deletions: 3 },
+      { path: "src/b.ts", status: "added", additions: 7, deletions: 0 },
+      { path: "src/empty.ts", status: "modified", additions: 0, deletions: 0 },
+    ]),
+  );
+
+  await vi.waitFor(() =>
+    expect(
+      findTreeRow("src/a.ts")?.querySelector('[data-item-section="decoration"]')?.textContent,
+    ).toBe("+12-3"),
+  );
+  expect(
+    findTreeRow("src/b.ts")?.querySelector('[data-item-section="decoration"]')?.textContent,
+  ).toBe("+7");
+  expect(
+    findTreeRow("src/empty.ts")?.querySelector('[data-item-section="decoration"]')?.textContent,
+  ).toBe("");
+  expect(findTreeRow("src/")?.querySelector('[data-item-section="decoration"]')?.textContent).toBe(
+    "",
+  );
+
+  await screen.rerender(
+    renderTree([
+      { path: "src/a.ts", status: "modified", additions: 20, deletions: 5 },
+      { path: "src/b.ts", status: "added", additions: 7, deletions: 0 },
+      { path: "src/empty.ts", status: "modified", additions: 0, deletions: 0 },
+    ]),
+  );
+
+  await vi.waitFor(() =>
+    expect(
+      findTreeRow("src/a.ts")?.querySelector('[data-item-section="decoration"]')?.textContent,
+    ).toBe("+20-5"),
+  );
+});

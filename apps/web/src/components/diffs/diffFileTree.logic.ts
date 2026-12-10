@@ -2,16 +2,20 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import type {
   FileTreeBatchOperation,
   FileTreeIconConfig,
+  FileTreeRowDecoration,
   FileTreeSortComparator,
   GitStatus,
 } from "@pierre/trees";
+import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 
-import { resolveFileDiffPath } from "~/lib/diffRendering";
+import { type DiffLineStat, getDiffLineStat, resolveFileDiffPath } from "~/lib/diffRendering";
 import { basenameOfPath, getT3PierreIcons, resolvePierreIconForEntry } from "~/pierre-icons";
 
 export interface DiffFileTreeEntry {
   readonly path: string;
   readonly status: GitStatus;
+  readonly additions?: number;
+  readonly deletions?: number;
 }
 
 function toGitStatus(file: FileDiffMetadata): GitStatus {
@@ -30,23 +34,68 @@ function toGitStatus(file: FileDiffMetadata): GitStatus {
 
 export function diffFileTreeEntries(
   files: ReadonlyArray<FileDiffMetadata>,
+  getFileStat?: (file: FileDiffMetadata, path: string) => DiffLineStat | undefined,
 ): ReadonlyArray<DiffFileTreeEntry> {
-  const statusByPath = new Map<string, GitStatus>();
+  const entriesByPath = new Map<
+    string,
+    { status: GitStatus; additions: number; deletions: number }
+  >();
   for (const file of files) {
     const path = resolveFileDiffPath(file);
     const status = toGitStatus(file);
-    const previous = statusByPath.get(path);
-    statusByPath.set(path, previous === undefined || previous === status ? status : "modified");
+    const stat = getFileStat?.(file, path) ?? getDiffLineStat([file]);
+    const previous = entriesByPath.get(path);
+    if (previous === undefined) {
+      entriesByPath.set(path, {
+        status,
+        additions: stat.additions,
+        deletions: stat.deletions,
+      });
+    } else {
+      entriesByPath.set(path, {
+        status: previous.status === status ? status : "modified",
+        additions: previous.additions + stat.additions,
+        deletions: previous.deletions + stat.deletions,
+      });
+    }
   }
-  return [...statusByPath].map(([path, status]) => ({ path, status }));
+  return [...entriesByPath].map(([path, entry]) => ({
+    path,
+    status: entry.status,
+    additions: entry.additions,
+    deletions: entry.deletions,
+  }));
+}
+
+export function diffFileTreeRowDecoration(
+  stat: { readonly additions?: number; readonly deletions?: number } | undefined,
+): FileTreeRowDecoration | null {
+  if (!stat) return null;
+  const additions = stat.additions ?? 0;
+  const deletions = stat.deletions ?? 0;
+  if (additions <= 0 && deletions <= 0) return null;
+  const parts: Array<{ readonly text: string; readonly color: string }> = [];
+  if (additions > 0) {
+    parts.push({
+      text: `+${formatDiffCount(additions)}`,
+      color: "var(--diff-addition-foreground)",
+    });
+  }
+  if (deletions > 0) {
+    parts.push({
+      text: `-${formatDiffCount(deletions)}`,
+      color: "var(--diff-deletion-foreground)",
+    });
+  }
+  return {
+    text: parts.map((part) => part.text).join(" "),
+    parts,
+  };
 }
 
 // Pierre cannot store a file and a directory at the same path. Give only those
 // files an invisible suffix, keeping real paths at the diff/viewer boundary.
-export function diffFileTreeModel(
-  paths: ReadonlyArray<string>,
-  theme: "light" | "dark" = "dark",
-) {
+export function diffFileTreeModel(paths: ReadonlyArray<string>, theme: "light" | "dark" = "dark") {
   const baseIcons = getT3PierreIcons(theme) as FileTreeIconConfig;
   const directories = new Set(collectDirectoryPaths(paths));
   // Icon overrides match basenames case-insensitively, so aliases must also avoid

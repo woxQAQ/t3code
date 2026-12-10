@@ -1,4 +1,8 @@
-import type { GitStatusEntry } from "@pierre/trees";
+import type {
+  FileTreeRowDecoration,
+  FileTreeRowDecorationContext,
+  GitStatusEntry,
+} from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { T, useGT } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
@@ -24,8 +28,10 @@ import {
   compareDiffFileTreeEntries,
   collectDirectoryPaths,
   diffFileTreeModel,
+  diffFileTreeRowDecoration,
   type DiffFileTreeEntry,
 } from "./diffFileTree.logic";
+import type { DiffLineStat } from "~/lib/diffRendering";
 import { diffFileTreePositions } from "@t3tools/client-runtime/diff-file-order";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -34,6 +40,36 @@ export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 // Session-only: a remounted tree with the same expansionKey collapses the folders it left collapsed,
 // including folders from later diff pages once they load again.
 const collapsedDirectoriesByExpansionKey = new Map<string, ReadonlyArray<string>>();
+
+const DIFF_FILE_TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
+  [data-item-section='decoration'] {
+    flex: 1 0 auto;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  [data-item-section='decoration'] > span {
+    gap: 0.25rem;
+  }
+`;
+
+function diffStatsEqual(
+  left: ReadonlyMap<string, DiffLineStat>,
+  right: ReadonlyMap<string, DiffLineStat>,
+): boolean {
+  if (left.size !== right.size) return false;
+  for (const [path, stat] of left) {
+    const other = right.get(path);
+    if (
+      other === undefined ||
+      other.additions !== stat.additions ||
+      other.deletions !== stat.deletions
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 interface DiffFileTreeProps {
   readonly entries: ReadonlyArray<DiffFileTreeEntry>;
@@ -79,6 +115,28 @@ export function DiffFileTree({
     path: presented.modelPath(entry.path),
     status: entry.status,
   }));
+  const statsByModelPath = new Map<string, DiffLineStat>();
+  for (const entry of entries) {
+    if (entry.additions === undefined && entry.deletions === undefined) continue;
+    statsByModelPath.set(presented.modelPath(entry.path), {
+      additions: entry.additions ?? 0,
+      deletions: entry.deletions ?? 0,
+    });
+  }
+  const [rowDecorations] = useState(() => {
+    let currentStats: ReadonlyMap<string, DiffLineStat> = new Map();
+    return {
+      render: ({ item, row }: FileTreeRowDecorationContext): FileTreeRowDecoration | null => {
+        if (row.kind !== "file") return null;
+        return diffFileTreeRowDecoration(currentStats.get(item.path));
+      },
+      update: (nextStats: ReadonlyMap<string, DiffLineStat>): boolean => {
+        if (diffStatsEqual(currentStats, nextStats)) return false;
+        currentStats = nextStats;
+        return true;
+      },
+    };
+  });
   const syncingSelectionRef = useRef(false);
   const handledRevealRef = useRef<{
     path: string;
@@ -102,9 +160,10 @@ export function DiffFileTree({
     icons,
     onSelectionChange: handleSelectionChange,
     paths: [],
+    renderRowDecoration: rowDecorations.render,
     search: false,
     sort: ordering.sort,
-    unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
+    unsafeCSS: DIFF_FILE_TREE_UNSAFE_CSS,
   });
   // The folders shown under expansionKey that already have their saved state applied.
   const appliedDirectories = useRef<{ key: string; paths: ReadonlySet<string> } | null>(null);
@@ -136,11 +195,15 @@ export function DiffFileTree({
     model.setIcons(icons);
   }, [icons, model]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies path updates, ordering and git status to the imperative Pierre file tree model
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies path updates, ordering, git status and line stats to the imperative Pierre file tree model
   useEffect(() => {
     ordering.update(positions);
+    const statsChanged = rowDecorations.update(statsByModelPath);
     const mounted = mountedPresentationRef.current;
-    if (mounted?.paths === modelPaths) return;
+    if (mounted?.paths === modelPaths) {
+      if (statsChanged) model.setLabels(undefined);
+      return;
+    }
     mountedPresentationRef.current = presented;
     if (mounted === null) {
       model.resetPaths(modelPaths);
@@ -193,7 +256,21 @@ export function DiffFileTree({
       appliedDirectories.current = { key: expansionKey, paths: new Set(directoryPaths) };
     }
     model.setGitStatus(gitStatus);
-  }, [directoryPaths, expansionKey, gitStatus, model, modelPaths, ordering, positions, presented]);
+    if (mounted !== null && statsChanged) {
+      model.setLabels(undefined);
+    }
+  }, [
+    directoryPaths,
+    expansionKey,
+    gitStatus,
+    model,
+    modelPaths,
+    ordering,
+    positions,
+    presented,
+    rowDecorations,
+    statsByModelPath,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands ancestors, selects and scrolls to the requested file in the Pierre tree model
   useEffect(() => {
