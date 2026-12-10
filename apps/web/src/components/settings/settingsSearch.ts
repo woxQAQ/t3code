@@ -866,6 +866,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("collapsed expanded collapse expand files pull request pr code tab")],
   },
   {
+    id: "preview-markdown-diffs",
+    title: msg("Preview Markdown in diffs"),
+    to: "/settings/diffs",
+    searchTerms: [msg("markdown md mdx rich rendered preview diff default")],
+  },
+  {
     id: "diff-layout",
     title: msg("Diff layout"),
     to: "/settings/diffs",

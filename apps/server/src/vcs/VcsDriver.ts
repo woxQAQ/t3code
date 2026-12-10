@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
 import type {
+  ReviewDiffChangeType,
   VcsError,
   VcsInitInput,
   VcsListRemotesResult,
@@ -61,6 +62,22 @@ export interface VcsRestoreCheckpointInput {
 }
 
 export const CHECKPOINT_DIFF_MAX_OUTPUT_BYTES = 10_000_000;
+export const CHECKPOINT_FILE_MAX_OUTPUT_BYTES = 1024 * 1024;
+
+export interface VcsReadCheckpointFileContentsInput {
+  readonly cwd: string;
+  readonly fromCheckpointRef: CheckpointRef;
+  readonly toCheckpointRef: CheckpointRef;
+  readonly changeType: ReviewDiffChangeType;
+  readonly oldPath: string;
+  readonly newPath: string;
+  readonly maxOutputBytes?: number;
+}
+
+export interface VcsReadCheckpointFileContentsResult {
+  readonly oldContents: string;
+  readonly newContents: string;
+}
 
 export interface VcsDiffCheckpointsInput {
   readonly cwd: string;
@@ -132,6 +149,9 @@ export interface VcsCheckpointOps {
     input: VcsRestoreCheckpointInput,
   ) => Effect.Effect<boolean, VcsError>;
   readonly diffCheckpoints: (input: VcsDiffCheckpointsInput) => Effect.Effect<string, VcsError>;
+  readonly readCheckpointFileContents: (
+    input: VcsReadCheckpointFileContentsInput,
+  ) => Effect.Effect<VcsReadCheckpointFileContentsResult, VcsError>;
   readonly listAuthoredPaths: (
     input: VcsListAuthoredPathsInput,
   ) => Effect.Effect<ReadonlySet<string> | null, VcsError>;

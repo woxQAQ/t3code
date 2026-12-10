@@ -9,10 +9,13 @@ import { FileDiff } from "@pierre/diffs/react";
 import { useState } from "react";
 
 import { useRenderedAppearance } from "~/hooks/useTheme";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
 import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
+import { MarkdownDiffPreview, MarkdownPreviewToggleButton } from "../../diffs/MarkdownDiffPreview";
+import { isMarkdownPreviewFile } from "../../files/filePreviewMode";
 import {
   getReviewPositionAnchor,
   PendingReviewCommentCard,
@@ -44,11 +47,24 @@ export function GuideFileDiff({
 }) {
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
+  const diffPreviewMarkdown = useClientSettings((settings) => settings.diffPreviewMarkdown);
+  const diffLayout = useClientSettings((settings) => settings.diffLayout);
+  const [previewOverride, setPreviewOverride] = useState<boolean | null>(null);
+  const isMarkdown = isMarkdownPreviewFile(path);
+  const showMarkdownPreview = isMarkdown && (previewOverride ?? diffPreviewMarkdown);
   const [draft, setDraft] = useState<CommentDraft | null>(null);
   const [hoveredRange, setHoveredRange] = useState<SelectedLineRange | null>(null);
   // Loading the unchanged lines rewrites the diff it is given; the excerpts read the same file
   // as a patch, so this view expands a copy of its own.
   const expandable = cloneFileDiffMetadata(file);
+  const pendingCount = (commenting?.pending ?? []).filter((c) => c.path === path).length;
+  const readContents = async (fileDiff: FileDiffMetadata) => {
+    const loaded = await loadDiffFiles(fileDiff);
+    return {
+      oldContents: loaded.oldFile?.contents ?? "",
+      newContents: loaded.newFile?.contents ?? "",
+    };
+  };
 
   const annotations = (() => {
     const groups = new Map<string, DiffLineAnnotation<FileAnnotation>>();
@@ -101,33 +117,52 @@ export function GuideFileDiff({
   };
   return (
     <div className="border-t border-border/60">
-      <FileDiff<FileAnnotation>
-        fileDiff={expandable}
-        options={options}
-        lineAnnotations={annotations}
-        selectedLines={draft?.range ?? hoveredRange}
-        renderAnnotation={(annotation) => (
-          <div className="font-sans">
-            {annotation.metadata.pending.map((comment) => (
-              <PendingReviewCommentCard
-                key={comment.id}
-                comment={comment}
-                onRemove={() => commenting?.onRemove(comment.id)}
-                onHighlightRange={draft === null ? setHoveredRange : undefined}
-              />
-            ))}
-            {annotation.metadata.draft && draft !== null && commenting !== null ? (
-              <GuideCommentDraft
-                path={path}
-                file={file}
-                draft={draft}
-                commenting={commenting}
-                onClose={() => setDraft(null)}
-              />
-            ) : null}
-          </div>
-        )}
-      />
+      {isMarkdown ? (
+        <div className="flex items-center justify-end border-b border-border/40 bg-muted/15 px-2.5 py-1">
+          <MarkdownPreviewToggleButton
+            previewing={showMarkdownPreview}
+            onToggle={() => setPreviewOverride(!showMarkdownPreview)}
+          />
+        </div>
+      ) : null}
+      {showMarkdownPreview ? (
+        <MarkdownDiffPreview
+          fileDiff={file}
+          filePath={path}
+          loadContents={readContents}
+          diffLayout={diffLayout}
+          commentCount={pendingCount}
+          onSwitchToSource={() => setPreviewOverride(false)}
+        />
+      ) : (
+        <FileDiff<FileAnnotation>
+          fileDiff={expandable}
+          options={options}
+          lineAnnotations={annotations}
+          selectedLines={draft?.range ?? hoveredRange}
+          renderAnnotation={(annotation) => (
+            <div className="font-sans">
+              {annotation.metadata.pending.map((comment) => (
+                <PendingReviewCommentCard
+                  key={comment.id}
+                  comment={comment}
+                  onRemove={() => commenting?.onRemove(comment.id)}
+                  onHighlightRange={draft === null ? setHoveredRange : undefined}
+                />
+              ))}
+              {annotation.metadata.draft && draft !== null && commenting !== null ? (
+                <GuideCommentDraft
+                  path={path}
+                  file={file}
+                  draft={draft}
+                  commenting={commenting}
+                  onClose={() => setDraft(null)}
+                />
+              ) : null}
+            </div>
+          )}
+        />
+      )}
     </div>
   );
 }

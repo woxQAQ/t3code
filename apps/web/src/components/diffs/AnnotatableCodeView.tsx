@@ -34,6 +34,11 @@ interface DiffCommentAnnotationEntry {
 interface DiffCommentAnnotationGroup {
   entries: DiffCommentAnnotationEntry[];
   imagePath?: string;
+  markdownPreview?: {
+    readonly originalFileDiff: FileDiffMetadata;
+    readonly fileKey: string;
+    readonly commentCount: number;
+  };
 }
 
 type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
@@ -104,7 +109,7 @@ interface AnnotatableCodeViewProps {
   renderCodeViewFooter?: () => ReactNode;
   unsafeCSSExtra?: string;
   renderHeaderMetadata?: (fileDiff: FileDiffMetadata, fileKey: string) => ReactNode;
-  renderHeaderFilenameSuffix: (fileDiff: FileDiffMetadata) => ReactNode;
+  renderHeaderFilenameSuffix: (fileDiff: FileDiffMetadata, fileKey: string) => ReactNode;
   renderHeaderPrefix: (
     fileDiff: FileDiffMetadata,
     fileKey: string,
@@ -120,6 +125,12 @@ interface AnnotatableCodeViewProps {
   /** Git sends no patch for an image, so its row can show the file at this path instead. */
   imagePreviewPath?: (fileDiff: FileDiffMetadata) => string | null;
   renderImagePreview?: (path: string) => ReactNode;
+  isMarkdownPreview?: (fileDiff: FileDiffMetadata, fileKey: string) => boolean;
+  renderMarkdownPreview?: (
+    fileDiff: FileDiffMetadata,
+    fileKey: string,
+    commentCount: number,
+  ) => ReactNode;
 }
 
 interface DiffSelectionContext {
@@ -148,6 +159,8 @@ export function AnnotatableCodeView({
   revealedSelection,
   imagePreviewPath,
   renderImagePreview,
+  isMarkdownPreview,
+  renderMarkdownPreview,
 }: AnnotatableCodeViewProps) {
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
@@ -210,25 +223,60 @@ export function AnnotatableCodeView({
             text: comment.text,
           });
         }, []);
-      const imagePath = imagePreviewPath?.(fileDiff) ?? null;
-      const draftEntry = draft?.fileKey === fileKey ? draft.annotation.metadata.entries[0] : null;
-      const commentAnnotations = draftEntry
-        ? appendAnnotationEntry(persisted, draftEntry.range, draftEntry)
-        : persisted;
+      const markdownPreview = isMarkdownPreview?.(fileDiff, fileKey) === true;
+      const imagePath = markdownPreview ? null : (imagePreviewPath?.(fileDiff) ?? null);
+      const draftEntry =
+        !markdownPreview && draft?.fileKey === fileKey
+          ? draft.annotation.metadata.entries[0]
+          : null;
+      const commentAnnotations = markdownPreview
+        ? []
+        : draftEntry
+          ? appendAnnotationEntry(persisted, draftEntry.range, draftEntry)
+          : persisted;
+      const persistedCommentCount = persisted.reduce(
+        (count, annotation) => count + annotation.metadata.entries.length,
+        0,
+      );
       const annotations = [
         ...commentAnnotations,
+        ...(markdownPreview
+          ? [
+              {
+                side: fileDiff.type === "deleted" ? ("deletions" as const) : ("additions" as const),
+                lineNumber: 0,
+                metadata: {
+                  entries: [],
+                  markdownPreview: {
+                    originalFileDiff: fileDiff,
+                    fileKey,
+                    commentCount: persistedCommentCount,
+                  },
+                },
+              },
+            ]
+          : []),
         ...(imagePath === null
           ? []
           : [{ side: "additions" as const, lineNumber: 0, metadata: { entries: [], imagePath } }]),
       ];
+      const displayFileDiff: FileDiffMetadata = markdownPreview
+        ? {
+            ...fileDiff,
+            hunks: [],
+            deletionLines: [],
+            additionLines: [],
+            cacheKey: `${fileDiff.cacheKey ?? fileKey}:md-preview`,
+          }
+        : fileDiff;
       return {
         id: fileKey,
         type: "diff",
-        fileDiff,
+        fileDiff: displayFileDiff,
         annotations,
         collapsed,
         version: fnv1a32(
-          `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:${annotations
+          `${fileVersion}:${collapsed ? "1" : "0"}:${markdownPreview ? `md:${persistedCommentCount}` : ""}:${imagePath ?? ""}:${annotations
             .flatMap((annotation) =>
               annotation.metadata.entries.map(
                 (entry) => `${entry.id}:${entry.rangeLabel}:${entry.text}`,
@@ -342,7 +390,9 @@ export function AnnotatableCodeView({
       {...(renderHeaderMetadata
         ? {
             renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) =>
-              item.type === "diff" ? renderHeaderMetadata(item.fileDiff, item.id) : null,
+              item.type === "diff"
+                ? renderHeaderMetadata(filesByKey.get(item.id)?.fileDiff ?? item.fileDiff, item.id)
+                : null,
           }
         : {})}
       {...(renderCodeViewFooter ? { renderCodeViewFooter } : {})}
@@ -359,14 +409,24 @@ export function AnnotatableCodeView({
           onFileCollapsedChange(nextItem.id, nextItem.collapsed === true),
       }}
       renderHeaderFilenameSuffix={(item) =>
-        item.type === "diff" ? renderHeaderFilenameSuffix(item.fileDiff) : null
+        item.type === "diff"
+          ? renderHeaderFilenameSuffix(filesByKey.get(item.id)?.fileDiff ?? item.fileDiff, item.id)
+          : null
       }
       renderHeaderPrefix={(item) =>
         item.type === "diff"
-          ? renderHeaderPrefix(item.fileDiff, item.id, item.collapsed === true)
+          ? renderHeaderPrefix(
+              filesByKey.get(item.id)?.fileDiff ?? item.fileDiff,
+              item.id,
+              item.collapsed === true,
+            )
           : null
       }
       renderAnnotation={(...[annotation, _fileDiff, item]) => {
+        if (annotation.metadata.markdownPreview !== undefined) {
+          const { originalFileDiff, fileKey, commentCount } = annotation.metadata.markdownPreview;
+          return renderMarkdownPreview?.(originalFileDiff, fileKey, commentCount) ?? null;
+        }
         if (annotation.metadata.imagePath !== undefined) {
           return renderImagePreview?.(annotation.metadata.imagePath) ?? null;
         }

@@ -6,12 +6,15 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
+  OrchestrationGetTurnDiffFileContentsInput,
+  OrchestrationGetTurnDiffFileContentsResult,
   PullRequestDiffFileContentsInput,
   PullRequestDiffFileContentsResult,
   PullRequestRef,
   ReviewDiffFileContentsInput,
   ReviewDiffFileContentsResult,
   ReviewDiffPreviewSourceKind,
+  ThreadId,
 } from "@t3tools/contracts";
 
 import { m } from "../i18n/messages";
@@ -42,6 +45,65 @@ type GetPullRequestDiffFileContents<E> = (request: {
   readonly environmentId: EnvironmentId;
   readonly input: PullRequestDiffFileContentsInput;
 }) => Promise<AtomCommandResult<PullRequestDiffFileContentsResult, E>>;
+
+type GetTurnDiffFileContents<E> = (request: {
+  readonly environmentId: EnvironmentId;
+  readonly input: OrchestrationGetTurnDiffFileContentsInput;
+}) => Promise<AtomCommandResult<OrchestrationGetTurnDiffFileContentsResult, E>>;
+
+export interface DiffFileContentsPair {
+  readonly oldContents: string;
+  readonly newContents: string;
+}
+
+export type DiffFileContentsReader = (fileDiff: FileDiffMetadata) => Promise<DiffFileContentsPair>;
+
+interface CheckpointDiffFileContentsSource {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly fromTurnCount: number;
+  readonly toTurnCount: number;
+  readonly repositoryPath?: string | undefined;
+  readonly cacheKey: string;
+}
+
+const MAX_CACHED_DIFF_FILE_CONTENTS = 64;
+
+function createCachedDiffFileContentsReader(
+  load: (input: {
+    readonly changeType: PullRequestDiffFileContentsInput["changeType"];
+    readonly oldPath: string;
+    readonly newPath: string;
+  }) => Promise<DiffFileContentsPair>,
+  cacheKey: string,
+): DiffFileContentsReader {
+  const cache = new Map<string, Promise<DiffFileContentsPair>>();
+  return (fileDiff) => {
+    const newPath = resolveFileDiffPath(fileDiff);
+    const oldPath = fileDiff.prevName
+      ? resolveFileDiffPath({ ...fileDiff, name: fileDiff.prevName })
+      : newPath;
+    const entryKey = `${cacheKey}\u0000${fileDiff.type}\u0000${oldPath}\u0000${newPath}`;
+    const cached = cache.get(entryKey);
+    if (cached !== undefined) {
+      cache.delete(entryKey);
+      cache.set(entryKey, cached);
+      return cached;
+    }
+    const pending = load({ changeType: fileDiff.type, oldPath, newPath }).catch((error) => {
+      if (cache.get(entryKey) === pending) {
+        cache.delete(entryKey);
+      }
+      throw error;
+    });
+    cache.set(entryKey, pending);
+    if (cache.size > MAX_CACHED_DIFF_FILE_CONTENTS) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    return pending;
+  };
+}
 
 // Mirrors Pierre's splitFileContents so line counts match its hydration.
 function splitLines(contents: string): ReadonlyArray<string> {
@@ -111,7 +173,7 @@ function createDiffFileContentsLoader(
     readonly changeType: PullRequestDiffFileContentsInput["changeType"];
     readonly oldPath: string;
     readonly newPath: string;
-  }) => Promise<{ readonly oldContents: string; readonly newContents: string }>,
+  }) => Promise<DiffFileContentsPair>,
   cacheKey: string,
 ): FileDiffContentsLoader {
   return async (fileDiff) => {
@@ -142,6 +204,76 @@ function createDiffFileContentsLoader(
       newFile,
     };
   };
+}
+
+export function createGitDiffFileContentsReader<E>(
+  getDiffFileContents: GetDiffFileContents<E>,
+  source: GitDiffFileContentsSource,
+): DiffFileContentsReader {
+  return createCachedDiffFileContentsReader(async ({ changeType, oldPath, newPath }) => {
+    const result = await getDiffFileContents({
+      environmentId: source.environmentId,
+      input: {
+        cwd: source.cwd,
+        sourceKind: source.sourceKind,
+        changeType,
+        baseRef: source.baseRef,
+        headRef: source.headRef,
+        oldPath,
+        newPath,
+      },
+    });
+    if (result._tag !== "Success") {
+      throw squashAtomCommandFailure(result);
+    }
+    return result.value;
+  }, source.cacheKey);
+}
+
+export function createPullRequestDiffFileContentsReader<E>(
+  getDiffFileContents: GetPullRequestDiffFileContents<E>,
+  source: PullRequestDiffFileContentsSource,
+): DiffFileContentsReader {
+  return createCachedDiffFileContentsReader(async ({ changeType, oldPath, newPath }) => {
+    const result = await getDiffFileContents({
+      environmentId: source.environmentId,
+      input: {
+        ...source.reference,
+        ...(source.commit === null ? {} : { commit: source.commit }),
+        changeType,
+        oldPath,
+        newPath,
+      },
+    });
+    if (result._tag !== "Success") {
+      throw squashAtomCommandFailure(result);
+    }
+    return result.value;
+  }, source.cacheKey);
+}
+
+export function createCheckpointDiffFileContentsReader<E>(
+  getTurnDiffFileContents: GetTurnDiffFileContents<E>,
+  source: CheckpointDiffFileContentsSource,
+): DiffFileContentsReader {
+  return createCachedDiffFileContentsReader(async ({ changeType, oldPath, newPath }) => {
+    const result = await getTurnDiffFileContents({
+      environmentId: source.environmentId,
+      input: {
+        threadId: source.threadId,
+        fromTurnCount: source.fromTurnCount,
+        toTurnCount: source.toTurnCount,
+        ...(source.repositoryPath !== undefined ? { repositoryPath: source.repositoryPath } : {}),
+        changeType,
+        oldPath,
+        newPath,
+      },
+    });
+    if (result._tag !== "Success") {
+      throw squashAtomCommandFailure(result);
+    }
+    return result.value;
+  }, source.cacheKey);
 }
 
 export function createGitDiffFileContentsLoader<E>(

@@ -596,6 +596,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Diff whitespace changes`]
       : []),
     ...(settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? [gt`Diff layout`] : []),
+    ...(settings.diffPreviewMarkdown !== DEFAULT_UNIFIED_SETTINGS.diffPreviewMarkdown
+      ? [gt`Preview Markdown in diffs`]
+      : []),
     ...(settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled
       ? [gt`Open pull requests and changes panels proactively`]
       : []),
@@ -739,6 +742,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
+      diffPreviewMarkdown: DEFAULT_UNIFIED_SETTINGS.diffPreviewMarkdown,
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
@@ -1803,6 +1807,31 @@ export function DiffsSettingsPanel() {
                 </SelectItem>
               </SelectPopup>
             </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("preview-markdown-diffs")}
+          description={gt`Render Markdown files as a rich diff preview by default. You can still toggle any file between preview and source diff.`}
+          resetAction={
+            settings.diffPreviewMarkdown !== DEFAULT_UNIFIED_SETTINGS.diffPreviewMarkdown ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Markdown diff preview to default`}
+                onClick={() =>
+                  updateSettings({
+                    diffPreviewMarkdown: DEFAULT_UNIFIED_SETTINGS.diffPreviewMarkdown,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.diffPreviewMarkdown}
+              onCheckedChange={(checked) =>
+                updateSettings({ diffPreviewMarkdown: Boolean(checked) })
+              }
+              aria-label={gt`Preview Markdown in diffs by default`}
+            />
           }
         />
         <DiffColorsSettingsRow />

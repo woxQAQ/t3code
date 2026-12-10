@@ -3,6 +3,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import * as Struct from "effect/Struct";
 
 import { NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ReviewDiffChangeType } from "./review.ts";
 
 /** Ends a checkpoint diff the server cut off at its output size limit. */
 export const CHECKPOINT_DIFF_TRUNCATED_MARKER = "\n\n[truncated]";
@@ -66,8 +67,36 @@ export type OrchestrationGetFullThreadDiffInput = typeof OrchestrationGetFullThr
 export const OrchestrationGetFullThreadDiffResult = ThreadTurnDiff;
 export type OrchestrationGetFullThreadDiffResult = typeof OrchestrationGetFullThreadDiffResult.Type;
 
+export const OrchestrationGetTurnDiffFileContentsInput = TurnCountRange.mapFields(
+  Struct.assign({
+    threadId: ThreadId,
+    repositoryPath: Schema.optionalKey(TrimmedNonEmptyString),
+    changeType: ReviewDiffChangeType,
+    oldPath: Schema.NonEmptyString,
+    newPath: Schema.NonEmptyString,
+  }),
+  { unsafePreserveChecks: true },
+);
+export type OrchestrationGetTurnDiffFileContentsInput =
+  typeof OrchestrationGetTurnDiffFileContentsInput.Type;
+
+export const OrchestrationGetTurnDiffFileContentsResult = Schema.Struct({
+  oldContents: Schema.String,
+  newContents: Schema.String,
+});
+export type OrchestrationGetTurnDiffFileContentsResult =
+  typeof OrchestrationGetTurnDiffFileContentsResult.Type;
+
 export class OrchestrationGetTurnDiffError extends Schema.TaggedError<OrchestrationGetTurnDiffError>()(
   "OrchestrationGetTurnDiffError",
+  {
+    message: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export class OrchestrationGetTurnDiffFileContentsError extends Schema.TaggedError<OrchestrationGetTurnDiffFileContentsError>()(
+  "OrchestrationGetTurnDiffFileContentsError",
   {
     message: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),

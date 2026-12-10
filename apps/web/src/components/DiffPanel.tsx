@@ -68,7 +68,8 @@ import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { ChatMarkdownAssetImage } from "./chat/ChatMarkdownMedia";
-import { workspaceAssetResource } from "./files/filePreviewMode";
+import { isMarkdownPreviewFile, workspaceAssetResource } from "./files/filePreviewMode";
+import { MarkdownDiffPreview, MarkdownPreviewToggleButton } from "./diffs/MarkdownDiffPreview";
 import { useHideTestFiles } from "./diffs/useHideTestFiles";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -133,11 +134,17 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { serverEnvironment } from "../state/server";
+import { orchestrationEnvironment } from "../state/orchestration";
 import { reviewEnvironment } from "../state/review";
 import { filesystemEnvironment } from "../state/filesystem";
 import { vcsEnvironment } from "../state/vcs";
 import { buildBaseRefChoices, filterBaseRefChoices } from "../lib/baseRefChoices";
-import { createGitDiffFileContentsLoader } from "../lib/diffFileContents";
+import {
+  createCheckpointDiffFileContentsReader,
+  createGitDiffFileContentsLoader,
+  createGitDiffFileContentsReader,
+  type DiffFileContentsReader,
+} from "../lib/diffFileContents";
 
 import { observeIntersection } from "~/lib/observeIntersection";
 import { useReviewFilePatches } from "./diffs/useReviewFilePatches";
@@ -238,6 +245,8 @@ const DiffFileHeaderSuffix = memo(function DiffFileHeaderSuffix({
   error,
   truncated,
   onRetry,
+  markdownPreview,
+  onToggleMarkdownPreview,
 }: {
   filePath: string;
   workspaceRoot: string | undefined;
@@ -245,12 +254,22 @@ const DiffFileHeaderSuffix = memo(function DiffFileHeaderSuffix({
   error: boolean;
   truncated: boolean;
   onRetry: (path: string) => void;
+  markdownPreview?: boolean | undefined;
+  onToggleMarkdownPreview?: (() => void) | undefined;
 }) {
   return (
     <>
       <span data-diff-copy-path className="inline-flex">
         <DiffFilePathCopyButton filePath={filePath} workspaceRoot={workspaceRoot} />
       </span>
+      {onToggleMarkdownPreview !== undefined ? (
+        <span className="inline-flex">
+          <MarkdownPreviewToggleButton
+            previewing={markdownPreview === true}
+            onToggle={onToggleMarkdownPreview}
+          />
+        </span>
+      ) : null}
       {hasStat && (error || truncated) ? (
         <DiffFileStatus error={error} retry={() => onRetry(filePath)} />
       ) : null}
@@ -303,6 +322,7 @@ export default function DiffPanel({
     diffFilesCollapsed: settings.diffFilesCollapsed,
     diffIgnoreWhitespace: settings.diffIgnoreWhitespace,
     diffLayout: settings.diffLayout,
+    diffPreviewMarkdown: settings.diffPreviewMarkdown,
     timestampFormat: settings.timestampFormat,
     wordWrap: settings.wordWrap,
   }));
@@ -356,6 +376,11 @@ export default function DiffPanel({
     serverConfig?.availableEditors ?? [],
   );
   const getDiffFileContents = useAtomCommand(reviewEnvironment.diffFileContents);
+  const getTurnDiffFileContents = useAtomCommand(orchestrationEnvironment.turnDiffFileContents);
+  const [markdownPreviewOverrides, setMarkdownPreviewOverrides] = useState<{
+    readonly scopeKey: string;
+    readonly overrides: ReadonlyMap<string, boolean>;
+  }>({ scopeKey: "", overrides: new Map() });
   const atomRegistry = useContext(RegistryContext);
   const gitStatusScopeKey =
     activeThread !== null && activeThread !== undefined && activeCwd != null
@@ -847,6 +872,56 @@ export default function DiffPanel({
           cacheKey: selectedGitSource.diffHash,
         })
       : undefined;
+  const currentReadGitDiffFiles =
+    isGitSelection && activeThread && preview && selectedGitSource && canReadFiles
+      ? createGitDiffFileContentsReader(getDiffFileContents, {
+          environmentId: activeThread.environmentId,
+          cwd: preview.cwd,
+          sourceKind: selectedGitSource.kind,
+          baseRef: selectedGitSource.baseRef,
+          headRef: selectedGitSource.headRef,
+          cacheKey: selectedGitSource.diffHash,
+        })
+      : undefined;
+  const currentReadCheckpointDiffFiles: DiffFileContentsReader | undefined =
+    !isGitSelection &&
+    !toolCallSelection &&
+    activeThread &&
+    activeThreadId &&
+    selectedCheckpointRange &&
+    canReadFiles
+      ? (fileDiff) => {
+          const path = resolveFileDiffPath(fileDiff);
+          const match = repositorySectionForPath(repositorySections, path);
+          const reader = createCheckpointDiffFileContentsReader(getTurnDiffFileContents, {
+            environmentId: activeThread.environmentId,
+            threadId: activeThreadId,
+            fromTurnCount: selectedCheckpointRange.fromTurnCount,
+            toTurnCount: selectedCheckpointRange.toTurnCount,
+            repositoryPath: match?.section.repositoryPath ?? undefined,
+            cacheKey: `${checkpointDiffScopeKey ?? reviewSectionId}:${match?.section.repositoryPath ?? "root"}`,
+          });
+          if (match === null) return reader(fileDiff);
+          const prevMatch = fileDiff.prevName
+            ? repositorySectionForPath(
+                repositorySections,
+                resolveFileDiffPath({ ...fileDiff, name: fileDiff.prevName }),
+              )
+            : null;
+          return reader({
+            ...fileDiff,
+            name: match.path,
+            ...(prevMatch !== null ? { prevName: prevMatch.path } : {}),
+          });
+        }
+      : undefined;
+  const currentReadDiffFiles = currentReadGitDiffFiles ?? currentReadCheckpointDiffFiles;
+  const readDiffFiles: DiffFileContentsReader = useStableCallback(async (fileDiff) => {
+    if (!currentReadDiffFiles) {
+      throw new Error(gt`Diff file contents are unavailable for this selection.`);
+    }
+    return currentReadDiffFiles(fileDiff);
+  });
   const loadDiffFiles: FileDiffContentsLoader = useStableCallback(async (fileDiff) => {
     if (!currentLoadDiffFiles) {
       throw new Error(gt`Diff file contents are unavailable for this selection.`);
@@ -1899,6 +1974,32 @@ export default function DiffPanel({
     </>
   );
 
+  const activeMarkdownPreviewOverrides =
+    markdownPreviewOverrides.scopeKey === codeViewMountKey
+      ? markdownPreviewOverrides.overrides
+      : undefined;
+  const canPreviewMarkdown = (fileDiff: FileDiffMetadata) =>
+    currentReadDiffFiles !== undefined &&
+    isMarkdownPreviewFile(resolveFileDiffPath(fileDiff)) &&
+    !fileDiff.cacheKey?.endsWith(":pending");
+  const isFileMarkdownPreview = (fileDiff: FileDiffMetadata, fileKey: string) =>
+    canPreviewMarkdown(fileDiff) &&
+    (activeMarkdownPreviewOverrides?.get(fileKey) ?? settings.diffPreviewMarkdown);
+  const setFileMarkdownPreview = (fileKey: string, previewing: boolean) => {
+    setMarkdownPreviewOverrides((previous) => {
+      const next = new Map(previous.scopeKey === codeViewMountKey ? previous.overrides : undefined);
+      next.set(fileKey, previewing);
+      return { scopeKey: codeViewMountKey, overrides: next };
+    });
+    if (previewing && collapsedDiffFileKeys.has(fileKey)) {
+      setDiffFileCollapsed(fileKey, false);
+    }
+  };
+  const hasActiveMarkdownPreview = codeViewFiles.some(({ fileDiff, fileKey }) =>
+    isFileMarkdownPreview(fileDiff, fileKey),
+  );
+  const useCustomHeaderStats = lazySource !== null || hasActiveMarkdownPreview;
+
   return (
     <DiffPanelShell mode={mode} header={headerRow}>
       {!activeThread ? (
@@ -2046,9 +2147,12 @@ export default function DiffPanel({
                     sectionId={reviewSectionId}
                     sectionTitle={reviewSectionTitle}
                     composerDraftTarget={composerDraftTarget}
-                    renderHeaderFilenameSuffix={(fileDiff) => {
+                    renderHeaderFilenameSuffix={(fileDiff, fileKey) => {
                       const path = resolveFileDiffPath(fileDiff);
                       const state = fileStates.get(path);
+                      const previewSupported = canPreviewMarkdown(fileDiff);
+                      const previewing =
+                        previewSupported && isFileMarkdownPreview(fileDiff, fileKey);
                       return (
                         <DiffFileHeaderSuffix
                           filePath={path}
@@ -2057,18 +2161,27 @@ export default function DiffPanel({
                           error={state?.error ?? false}
                           truncated={state?.truncated ?? false}
                           onRetry={retry}
+                          markdownPreview={previewing}
+                          onToggleMarkdownPreview={
+                            previewSupported
+                              ? () => setFileMarkdownPreview(fileKey, !previewing)
+                              : undefined
+                          }
                         />
                       );
                     }}
-                    {...(lazySource
+                    {...(useCustomHeaderStats
                       ? {
                           unsafeCSSExtra:
                             "[data-additions-count], [data-deletions-count] { display: none; }",
                           renderHeaderMetadata: (fileDiff: FileDiffMetadata) => {
                             const path = resolveFileDiffPath(fileDiff);
-                            const stat = repeatedStatPaths.has(path)
-                              ? undefined
-                              : fileStats.get(path);
+                            const stat =
+                              lazySource !== null
+                                ? repeatedStatPaths.has(path)
+                                  ? undefined
+                                  : fileStats.get(path)
+                                : getDiffLineStat([fileDiff]);
                             return stat ? (
                               <DiffStatLabel
                                 additions={stat.additions}
@@ -2082,6 +2195,29 @@ export default function DiffPanel({
                     revealedSelection={revealedCodeViewSelection}
                     imagePreviewPath={imagePreviewPath}
                     renderImagePreview={renderImagePreview}
+                    isMarkdownPreview={isFileMarkdownPreview}
+                    renderMarkdownPreview={(fileDiff, fileKey, commentCount) => {
+                      const path = resolveFileDiffPath(fileDiff);
+                      const repositoryFile = repositoryFileTarget(path);
+                      const previewCwd =
+                        isGitSelection && selectedCommitSha === null
+                          ? (gitRepository?.cwd ?? activeCwd)
+                          : (repositoryFile?.cwd ?? activeCwd);
+                      return (
+                        <MarkdownDiffPreview
+                          fileDiff={fileDiff}
+                          filePath={repositoryFile?.path ?? path}
+                          loadContents={readDiffFiles}
+                          diffLayout={diffLayout}
+                          cwd={previewCwd}
+                          threadRef={panelThreadRef ?? undefined}
+                          environmentId={activeThread?.environmentId}
+                          workspaceMutationId={`${workspaceMutationId ?? ""}:${previewDataUpdatedAt}`}
+                          commentCount={commentCount}
+                          onSwitchToSource={() => setFileMarkdownPreview(fileKey, false)}
+                        />
+                      );
+                    }}
                     renderHeaderPrefix={(fileDiff, fileKey, collapsed) => {
                       return (
                         <DiffFileCollapseToggle

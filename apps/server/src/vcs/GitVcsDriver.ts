@@ -2717,6 +2717,56 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       return result.stdout;
     }),
 
+    readCheckpointFileContents: Effect.fn("GitVcsDriver.checkpoints.readCheckpointFileContents")(
+      function* (input) {
+        const operation = "GitVcsDriver.checkpoints.readCheckpointFileContents";
+        const maxOutputBytes = input.maxOutputBytes ?? VcsDriver.CHECKPOINT_FILE_MAX_OUTPUT_BYTES;
+        const fromRevision = yield* resolveTurnStart(input);
+        const readBlob = Effect.fnUntraced(function* (revision: string, relativePath: string) {
+          const result = yield* execute({
+            operation,
+            cwd: input.cwd,
+            args: ["show", "--end-of-options", `${revision}:${relativePath}`],
+            allowNonZeroExit: true,
+            maxOutputBytes,
+          });
+          if (result.exitCode !== 0) {
+            return yield* new VcsProcessExitError({
+              operation,
+              command: "git show",
+              cwd: input.cwd,
+              exitCode: result.exitCode,
+              detail:
+                result.stderr.trim() || `File '${relativePath}' is unavailable in checkpoint.`,
+            });
+          }
+          if (result.stdout.includes("\0")) {
+            return yield* new VcsProcessExitError({
+              operation,
+              command: "git show",
+              cwd: input.cwd,
+              exitCode: 1,
+              detail: `Cannot read binary file '${relativePath}' from checkpoint.`,
+            });
+          }
+          return result.stdout;
+        });
+
+        const [oldContents, newContents] = yield* Effect.all(
+          [
+            input.changeType === "new"
+              ? Effect.succeed("")
+              : readBlob(`${fromRevision}^{commit}`, input.oldPath),
+            input.changeType === "deleted"
+              ? Effect.succeed("")
+              : readBlob(`${input.toCheckpointRef}^{commit}`, input.newPath),
+          ],
+          { concurrency: 2 },
+        );
+        return { oldContents, newContents };
+      },
+    ),
+
     listAuthoredPaths: Effect.fn("GitVcsDriver.checkpoints.listAuthoredPaths")(function* (input) {
       const operation = "GitVcsDriver.checkpoints.listAuthoredPaths";
       const { turnStart, to, capturedAt, startHead, endHead } =

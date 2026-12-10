@@ -187,6 +187,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       tag: ORCHESTRATION_V2_WS_METHODS.getTurnDiff,
       ...onCheckpointDiffAnswer,
     }),
+    turnDiffFileContents: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:turn-diff-file-contents",
+      tag: ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents,
+    }),
     workflowScript: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:workflow-script",
       tag: ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,

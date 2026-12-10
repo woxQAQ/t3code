@@ -232,7 +232,7 @@ import {
   renderHastWithIslands,
   withProperties,
 } from "./chat/markdownIslands";
-import type { Element as HastElement } from "hast";
+import type { Element as HastElement, Root as HastRoot } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
@@ -274,6 +274,8 @@ interface ChatMarkdownProps {
   /** Compact markdown transforms remove blocks before rendering inside a label. */
   inline?: boolean;
   text: string;
+  /** Pre-parsed, sanitized HAST tree to render with ChatMarkdown's component islands. */
+  hastTree?: HastRoot | undefined;
   cwd: string | undefined;
   /** Folders the agent worked in before writing `text`, the latest first; read when a link opens. */
   agentDirectories?: (() => ReadonlyArray<string>) | undefined;
@@ -2580,6 +2582,24 @@ function markdownRenderer(markdown: WordsHastOptions) {
   return renderer;
 }
 
+export function parseChatMarkdownHast(
+  text: string,
+  options: {
+    readonly math: boolean;
+    readonly breaks?: boolean;
+    readonly escapeHtml?: boolean;
+    readonly extensions?: MarkdownExtensions;
+  },
+): HastRoot {
+  const markdown = wordsOptions(options.extensions ?? NO_EXTENSIONS, {
+    math: options.math,
+    breaks: options.breaks ?? false,
+    escapeHtml: options.escapeHtml ?? false,
+    insights: false,
+  });
+  return markdownRenderer(markdown).parse(text).tree;
+}
+
 type ChatMarkdownComponentState = ReturnType<typeof useChatMarkdownState>["componentState"];
 
 function hastClassName(node: HastElement): string | undefined {
@@ -2716,6 +2736,7 @@ const MarkdownSource = memo(function MarkdownSource({
 
 function ChatMarkdown({
   text,
+  hastTree,
   className,
   inline = false,
   lineBreaks = false,
@@ -2768,16 +2789,22 @@ function ChatMarkdown({
       onCopy={handleCopy}
     >
       <ChatMarkdownRendererContext value={componentState}>
-        {blocks.map((source, index) => (
-          <MarkdownSource
-            // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
-            key={index}
-            text={source}
-            markdown={markdown}
-            // Every block before the last is finished, so its parse can be reused.
-            cache={!props.isStreaming || index < blocks.length - 1}
-          />
-        ))}
+        {hastTree ? (
+          <ChatMarkdownTextContext value={text}>
+            {renderHastWithIslands(hastTree, markdownIslandOptions(componentState))}
+          </ChatMarkdownTextContext>
+        ) : (
+          blocks.map((source, index) => (
+            <MarkdownSource
+              // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
+              key={index}
+              text={source}
+              markdown={markdown}
+              // Every block before the last is finished, so its parse can be reused.
+              cache={!props.isStreaming || index < blocks.length - 1}
+            />
+          ))
+        )}
       </ChatMarkdownRendererContext>
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />

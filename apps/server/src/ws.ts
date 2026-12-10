@@ -76,6 +76,7 @@ import {
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2ThreadProjection,
   OrchestrationGetTurnDiffError,
+  OrchestrationGetTurnDiffFileContentsError,
   ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
@@ -2736,6 +2737,16 @@ export const layerWsRpc = (
               (cause) =>
                 new OrchestrationGetTurnDiffError({
                   message: "Failed to load turn diff",
+                  cause,
+                }),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents]: (input) =>
+          checkpointDiffQuery.getTurnDiffFileContents(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationGetTurnDiffFileContentsError({
+                  message: "Failed to load turn diff file contents",
                   cause,
                 }),
             ),
