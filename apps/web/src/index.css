@@ -2442,14 +2442,6 @@ code {
   font-size: 0.875rem;
 }
 
-/* Size scrollable markdown tables to their content (capped per cell) so wide
-   multi-column and CJK tables scroll horizontally instead of crushing columns
-   into single-character strips. */
-.chat-markdown .chat-markdown-table-container table {
-  width: max-content;
-  min-width: 100%;
-}
-
 /* Top-aligned so wrapped rows share a first line, and the outer columns sit
    flush with the surrounding prose. */
 .chat-markdown th,
@@ -2472,17 +2464,29 @@ code {
   border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
   padding-block: 0.55rem;
   font-weight: 600;
-  word-break: keep-all;
+  text-wrap: balance;
 }
 
 .chat-markdown tbody td {
   border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
 }
 
-/* Caps a long path, URL, or prose cell at 20rem; text past the cap wraps. */
 .chat-markdown :is(th, td) {
-  max-width: 20rem;
   overflow-wrap: break-word;
+}
+
+/* Fallback cap for raw HTML tables without computed column widths. */
+.chat-markdown table:not([data-table-layout="sized"]) :is(th, td) {
+  max-width: 24rem;
+}
+
+/* Let long inline code tokens wrap inside sized columns instead of widening them. */
+.chat-markdown table[data-table-layout="sized"] :is(th, td) code:not(pre code) {
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown :is(th, td) .chat-markdown-file-link {
+  max-width: 100%;
 }
 
 .chat-markdown [data-markdown-math] {

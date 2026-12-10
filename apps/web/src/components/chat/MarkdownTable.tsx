@@ -1,3 +1,4 @@
+import type { Element as HastElement } from "hast";
 import { T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useRef, type ComponentProps } from "react";
@@ -13,6 +14,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { reportMarkdownActionFailure, type TableCopyFormat } from "./markdownActionFailure";
+import { computeMarkdownTableLayout } from "./MarkdownTable.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 type TableTextFormat = Exclude<TableCopyFormat, "png" | "chat">;
@@ -27,9 +29,16 @@ const TABLE_COPY_SERIALIZERS: Record<TableTextFormat, (table: Element) => string
 const renderTablePng = (table: HTMLTableElement) =>
   import("./tablePng").then((module) => module.renderTablePng(table));
 
-export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
+export function MarkdownTable({
+  children,
+  tableNode,
+  style,
+  ...props
+}: ComponentProps<"table"> & { tableNode?: HastElement | undefined }) {
   const gt = useGT();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const layout = computeMarkdownTableLayout(tableNode);
+  const tableStyle = layout ? { ...style, minWidth: `${layout.minWidthRem}rem` } : style;
   const {
     copyToClipboard,
     copyPngToClipboard,
@@ -79,7 +88,16 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
         viewportTabIndex={-1}
         className="w-full max-w-full"
       >
-        <table {...props}>{children}</table>
+        <table {...props} style={tableStyle} data-table-layout={layout ? "sized" : undefined}>
+          {layout ? (
+            <colgroup>
+              {layout.columns.map((column) => (
+                <col key={column.key} style={{ width: `${column.widthPercent}%` }} />
+              ))}
+            </colgroup>
+          ) : null}
+          {children}
+        </table>
       </ScrollArea>
       {/* Stays within the row's px-1: the chat lane clips sideways overflow. */}
       <div className="mt-0.5 -mx-1 flex items-center justify-end select-none">
