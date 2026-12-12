@@ -11,7 +11,10 @@ import type { MarkdownCommentingTarget } from "./MarkdownSelectionCommentLayer";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { countLineBreaks, useFullFileMarkdown, useFullFileText } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
-import SourceFilePreview, { type SourcePreviewCommentingTarget } from "./ReadOnlySourcePreview";
+import SourceFilePreview, {
+  type SourcePreviewCommentingTarget,
+  type ReadOnlySourceQuoteSelection,
+} from "./ReadOnlySourcePreview";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
 
@@ -47,6 +50,7 @@ export default function LargeFilePreview(props: {
     | undefined;
   readonly commenting?: MarkdownCommentingTarget | undefined;
   readonly wordWrap: boolean;
+  readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
 }) {
   const plain = props.delimiter !== null || props.sizeBytes > FULL_TEXT_MAX_BYTES;
   return plain ? <PlainViewer {...props} /> : <FullTextPreview {...props} />;
@@ -85,6 +89,7 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
           wordWrap={props.wordWrap}
           tokenizeMaxLength={highlight ? Number.POSITIVE_INFINITY : 0}
           commenting={sourceCommenting}
+          {...(props.onQuoteSelection ? { onQuoteSelection: props.onQuoteSelection } : {})}
         />
       )}
     </>

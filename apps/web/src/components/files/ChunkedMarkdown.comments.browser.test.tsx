@@ -6,15 +6,6 @@ import { render } from "../../../test/render";
 import appCss from "~/index.css?inline";
 import { useComposerDraftStore } from "~/composerDraftStore";
 
-vi.mock("~/state/review", () => ({
-  reviewEnvironment: {},
-  readLoadedDiffPreviewPaths: () => null,
-}));
-vi.mock("~/state/vcs", () => ({
-  vcsEnvironment: {},
-  readLoadedVcsStatus: () => null,
-}));
-
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 
 const environmentId = EnvironmentId.make("env-1");

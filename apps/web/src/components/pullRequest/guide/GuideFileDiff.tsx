@@ -17,6 +17,7 @@ import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
 import { MarkdownDiffPreview, MarkdownPreviewToggleButton } from "../../diffs/MarkdownDiffPreview";
 import { isMarkdownPreviewFile } from "../../files/filePreviewMode";
 import {
+  explainUnanchoredReviewSelection,
   getReviewPositionAnchor,
   PendingReviewCommentCard,
   toViewerSide,
@@ -96,9 +97,10 @@ export function GuideFileDiff({
     return [...groups.values()];
   })();
 
-  const beginComment = (range: SelectedLineRange | null) => {
+  const beginComment = (range: SelectedLineRange | null, explainInvalidSelection = false) => {
     const next = commentDraftFor(file, range, commenting);
     if (next !== null) setDraft(next);
+    else if (explainInvalidSelection && range !== null) explainUnanchoredReviewSelection();
   };
   const options = {
     diffStyle: "unified" as const,
@@ -111,8 +113,8 @@ export function GuideFileDiff({
     unsafeCSS: DIFF_VIEW_UNSAFE_CSS,
     enableGutterUtility: commenting !== null && draft === null,
     enableLineSelection: commenting !== null,
-    onGutterUtilityClick: beginComment,
-    onLineSelectionEnd: beginComment,
+    onGutterUtilityClick: (range: SelectedLineRange | null) => beginComment(range),
+    onLineSelectionEnd: (range: SelectedLineRange | null) => beginComment(range, true),
     loadDiffFiles,
   };
   return (

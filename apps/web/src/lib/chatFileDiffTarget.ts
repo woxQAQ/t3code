@@ -1,4 +1,5 @@
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+import { needsWorkspaceBasenameLookup } from "@t3tools/client-runtime/workspace-basename-lookup";
 import type { RunId } from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 
@@ -59,20 +60,20 @@ function matchTurnSummaryFile(
   summary: ThreadCheckpointSummary,
   threadRelativePath: string | null,
   absolutePath: string | null | undefined,
-): string | null {
-  if (
-    summary.status === "ready" &&
-    threadRelativePath !== null &&
-    summary.files.some((file) => normalizeDiffPath(file.path) === threadRelativePath)
-  ) {
-    return (
-      summary.files.find((file) => normalizeDiffPath(file.path) === threadRelativePath)?.path ??
-      threadRelativePath
-    );
+): string | null | undefined {
+  const basename =
+    threadRelativePath && needsWorkspaceBasenameLookup(threadRelativePath)
+      ? threadRelativePath
+      : null;
+  const matches = new Set<string>();
+  if (summary.status === "ready") {
+    for (const file of summary.files) {
+      const path = normalizeDiffPath(file.path);
+      if (path !== null && path === threadRelativePath) return file.path;
+      if (basename && path?.endsWith(`/${basename}`)) matches.add(path);
+    }
   }
-
-  if (summary.repositories === undefined) return null;
-  for (const repository of summary.repositories) {
+  for (const repository of summary.repositories ?? []) {
     if (repository.baselineMissing) continue;
     const repoPrefix = normalizeDiffPath(repository.relativePath);
     for (const file of repository.files) {
@@ -88,9 +89,24 @@ function matchTurnSummaryFile(
       ) {
         return prefixed;
       }
+      if (
+        basename &&
+        repository.relativePath !== undefined &&
+        !prefixed.startsWith("../") &&
+        prefixed.endsWith(`/${basename}`)
+      ) {
+        matches.add(prefixed);
+      }
     }
   }
-  return null;
+  // An ambiguous or partial turn cannot rule out a newer change to the requested file.
+  if (
+    matches.size > 1 ||
+    summary.filesTotal !== undefined ||
+    summary.repositories?.some((repo) => repo.filesTotal !== undefined)
+  )
+    return undefined;
+  return matches.values().next().value ?? null;
 }
 
 export function resolveChatFileDiffTarget(
@@ -137,6 +153,7 @@ export function resolveChatFileDiffTarget(
 
   if (messageTurn !== undefined) {
     const matched = matchTurnSummaryFile(messageTurn, threadRelativePath, input.absolutePath);
+    if (matched === undefined) return null;
     if (matched !== null) {
       return { kind: "turn", turnId: messageTurn.runId, filePath: matched };
     }
@@ -170,6 +187,7 @@ export function resolveChatFileDiffTarget(
 
   for (const summary of candidateTurns) {
     const matched = matchTurnSummaryFile(summary, threadRelativePath, input.absolutePath);
+    if (matched === undefined) return null;
     if (matched !== null) {
       return { kind: "turn", turnId: summary.runId, filePath: matched };
     }

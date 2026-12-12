@@ -26,6 +26,7 @@ export const CODE_BLOCK_LANGUAGES = [
   { id: "kotlin", label: "Kotlin" },
   { id: "lua", label: "Lua" },
   { id: "markdown", label: "Markdown" },
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- Nushell is the language's proper name.
   { id: "nushell", label: "Nushell" },
   { id: "php", label: "PHP" },
   { id: "powershell", label: "PowerShell" },

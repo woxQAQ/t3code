@@ -81,15 +81,14 @@ export const PierreEntryIcon = memo(function PierreEntryIcon(props: {
 
   if (icon.src) {
     return (
-      <img
-        src={icon.src}
-        alt=""
+      <svg
         aria-hidden="true"
-        draggable={false}
         data-pierre-icon={icon.name}
         data-icon-token={icon.token}
-        className={cn("size-4 shrink-0 select-none", props.className)}
-      />
+        className={cn("size-4 shrink-0", props.className)}
+      >
+        <image href={icon.src} width="100%" height="100%" />
+      </svg>
     );
   }
 

@@ -19,7 +19,6 @@ import { fnv1a32, useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 
-import { CodeSelectionCommentToolbar } from "./CodeSelectionCommentToolbar";
 import {
   type FileCommentAnnotationEntry,
   type FileCommentAnnotationGroup,
@@ -29,7 +28,21 @@ import {
   normalizeFileCommentRange,
 } from "./fileCommentAnnotations";
 import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent } from "./fileSurfaceChrome";
+import {
+  type FileSelectionPlacement,
+  type FileLineSelectionRange,
+  FileSelectionToolbar,
+  type ResolvedFileSelection,
+  resolveMountedLineSelectionPlacement,
+  resolveVisibleSelectionPlacement,
+} from "./FileSelectionToolbar";
 import { SourceSelection } from "./sourceSelection";
+
+export interface ReadOnlySourceQuoteSelection {
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly contents: string;
+}
 
 function isEditableElement(node: EventTarget) {
   return (
@@ -101,14 +114,16 @@ export default function ReadOnlySourcePreview(props: {
   /** Files with more lines than this render without highlighting; omitted keeps Pierre's limit. */
   readonly tokenizeMaxLength?: number;
   readonly commenting?: SourcePreviewCommentingTarget | undefined;
+  readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
 }) {
   const resolvedTheme = useRenderedAppearance();
   const messages = useMessages();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
-  const { text, onPostRender, commenting } = props;
+  const { text, onPostRender, onQuoteSelection, commenting } = props;
   const wrapper = useRef<HTMLDivElement>(null);
+  const [scrollContainer, setScrollContainer] = useState<HTMLElement | null>(null);
   const [selection] = useState(() => new SourceSelection());
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
@@ -154,13 +169,16 @@ export default function ReadOnlySourcePreview(props: {
       const shadowRoot = root();
       if (shadowRoot) selection.release(shadowRoot, text);
     };
-    document.addEventListener("selectionchange", sync);
-    window.addEventListener("pointerup", release, true);
-    window.addEventListener("pointercancel", release, true);
+    // The preview's own document: a thread pop-out is another one.
+    const doc = wrapper.current?.ownerDocument ?? document;
+    const view = doc.defaultView ?? window;
+    doc.addEventListener("selectionchange", sync);
+    view.addEventListener("pointerup", release, true);
+    view.addEventListener("pointercancel", release, true);
     return () => {
-      document.removeEventListener("selectionchange", sync);
-      window.removeEventListener("pointerup", release, true);
-      window.removeEventListener("pointercancel", release, true);
+      doc.removeEventListener("selectionchange", sync);
+      view.removeEventListener("pointerup", release, true);
+      view.removeEventListener("pointercancel", release, true);
     };
   }, [selection, text]);
   const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
@@ -192,11 +210,7 @@ export default function ReadOnlySourcePreview(props: {
   ) => {
     if (phase !== "unmount" && node.shadowRoot) selection.render(node.shadowRoot, text);
     if (onPostRender && "file" in instance) {
-      return onPostRender(
-        node,
-        instance as unknown as FileInstance<unknown, undefined>,
-        phase,
-      );
+      return onPostRender(node, instance as unknown as FileInstance<unknown, undefined>, phase);
     }
   };
 
@@ -293,10 +307,44 @@ export default function ReadOnlySourcePreview(props: {
       },
     },
   ];
+  const resolveQuoteSelection = (): ResolvedFileSelection | null => {
+    if (!scrollContainer) return null;
+    const shadowRoot = scrollContainer.querySelector("diffs-container")?.shadowRoot;
+    if (!shadowRoot) return null;
+    const range = selection.selectedLineRange(shadowRoot, text);
+    if (!range) return null;
+    const bounds = scrollContainer.getBoundingClientRect();
+    let placement: FileSelectionPlacement | null = null;
+    const browserSelection = scrollContainer.ownerDocument.defaultView?.getSelection();
+    let composedRange: StaticRange | undefined;
+    try {
+      composedRange = browserSelection?.getComposedRanges({ shadowRoots: [shadowRoot] })[0];
+    } catch {
+      composedRange = undefined;
+    }
+    if (
+      composedRange &&
+      shadowRoot.contains(composedRange.startContainer) &&
+      shadowRoot.contains(composedRange.endContainer)
+    ) {
+      const domRange = scrollContainer.ownerDocument.createRange();
+      try {
+        domRange.setStart(composedRange.startContainer, composedRange.startOffset);
+        domRange.setEnd(composedRange.endContainer, composedRange.endOffset);
+        placement = resolveVisibleSelectionPlacement(bounds, Array.from(domRange.getClientRects()));
+      } catch {
+        placement = null;
+      }
+    }
+    const resolvedPlacement =
+      placement ?? resolveMountedLineSelectionPlacement(shadowRoot, bounds, range);
+    return resolvedPlacement ? { range, placement: resolvedPlacement } : null;
+  };
   return (
     <div
       ref={wrapper}
       className={commenting ? "flex min-h-0 flex-1" : "contents"}
+      aria-keyshortcuts="Space Shift+Space"
       onCopy={copySelection}
       onKeyDown={selectAllSource}
       onPointerDown={(event) => {
@@ -316,6 +364,7 @@ export default function ReadOnlySourcePreview(props: {
       }}
     >
       <StyledDiffCodeView<FileCommentAnnotationGroup>
+        containerRef={setScrollContainer}
         // Not keyed on the text: a file that grows or finishes downloading keeps its scroll position.
         key={`${props.name}:${resolvedTheme}`}
         className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
@@ -365,7 +414,11 @@ export default function ReadOnlySourcePreview(props: {
                           entry.id,
                         ])}
                         kind={entry.kind}
-                        rangeLabel={formatFileCommentRange(entry.startLine, entry.endLine, messages)}
+                        rangeLabel={formatFileCommentRange(
+                          entry.startLine,
+                          entry.endLine,
+                          messages,
+                        )}
                         text={entry.kind === "draft" ? draftText : entry.text}
                         onTextChange={setDraftText}
                         onCancel={() => removeEntry(entry.id)}
@@ -392,14 +445,23 @@ export default function ReadOnlySourcePreview(props: {
             }
           : {})}
       />
-      {commenting ? (
-        <CodeSelectionCommentToolbar
-          surfaceRef={wrapper}
+      {onQuoteSelection ? (
+        <FileSelectionToolbar
+          container={scrollContainer}
+          resetKey={`${props.name}:${resolvedTheme}:${sourceRevision.version}`}
+          resolveSelection={resolveQuoteSelection}
           disabled={draft !== null}
-          getSelection={() => selection.getSelectedLineRange()}
-          onComment={({ startLine, endLine }) =>
-            beginComment({ start: startLine, end: endLine })
-          }
+          {...(commenting
+            ? {
+                onComment: ({ startLine, endLine }: FileLineSelectionRange) =>
+                  beginComment({ start: startLine, end: endLine }),
+              }
+            : {})}
+          onQuote={(range) => {
+            onQuoteSelection({ ...range, contents: text });
+            selection.clear();
+            scrollContainer?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
+          }}
         />
       ) : null}
     </div>

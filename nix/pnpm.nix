@@ -9,7 +9,7 @@ let
   # packageManagerDependencies and @pnpm/exe.* entries live in the first ~150 lines.
   lockHeader = builtins.substring 0 8192 (builtins.readFile ../pnpm-lock.yaml);
 
-  versionMatch = builtins.match ".*packageManagerDependencies:\n[[:space:]]+pnpm:\n[[:space:]]+specifier:[[:space:]]*([^\n]+).*" lockHeader;
+  versionMatch = builtins.match ".*\n[[:space:]]+pnpm:\n[[:space:]]+specifier:[[:space:]]*([0-9.]+)\n.*" lockHeader;
   version =
     if versionMatch != null then
       builtins.head versionMatch

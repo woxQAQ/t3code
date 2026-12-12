@@ -30,6 +30,7 @@ import { DiffCommentAnnotation } from "../../diffs/DiffCommentAnnotation";
 import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
 import { Button } from "../../ui/button";
 import {
+  explainUnanchoredReviewSelection,
   getReviewPositionAnchor,
   PendingReviewCommentCard,
   toViewerSide,
@@ -238,9 +239,10 @@ function ExcerptDiff({
     return [...groups.values()];
   })();
 
-  const beginComment = (range: SelectedLineRange | null) => {
+  const beginComment = (range: SelectedLineRange | null, explainInvalidSelection = false) => {
     const next = commentDraftFor(file, range, commenting);
     if (next !== null) setDraft(next);
+    else if (explainInvalidSelection && range !== null) explainUnanchoredReviewSelection();
   };
   const gt = useGT();
   const [hoveredRange, setHoveredRange] = useState<SelectedLineRange | null>(null);
@@ -255,8 +257,8 @@ function ExcerptDiff({
     unsafeCSS: EXCERPT_UNSAFE_CSS,
     enableGutterUtility: commenting !== null && draft === null,
     enableLineSelection: commenting !== null,
-    onGutterUtilityClick: beginComment,
-    onLineSelectionEnd: beginComment,
+    onGutterUtilityClick: (range: SelectedLineRange | null) => beginComment(range),
+    onLineSelectionEnd: (range: SelectedLineRange | null) => beginComment(range, true),
     ...(loadExcerptFiles === null
       ? { hunkSeparators: "simple" as const }
       : { loadDiffFiles: loadExcerptFiles }),
@@ -406,15 +408,9 @@ export function GuideCommentDraft({
         : formatPullRequestReviewRangeLabel({ position: draft.position });
   const rangeNote =
     commenting.canComment && draft.rangeFallback === "cross-hunk"
-      ? gt(
-          "Cross-hunk range: review comment anchors on L{line}; Ask agent keeps all selected lines.",
-          { line: String(getReviewPositionAnchor(draft.position).line) },
-        )
+      ? gt`Cross-hunk range: review comment anchors on L${{ line: String(getReviewPositionAnchor(draft.position).line) }}; Ask agent keeps all selected lines.`
       : commenting.canComment && draft.rangeFallback === "host-single-line"
-        ? gt(
-            "This host anchors review comments on L{line}; Ask agent keeps all selected lines.",
-            { line: String(getReviewPositionAnchor(draft.position).line) },
-          )
+        ? gt`This host anchors review comments on L${{ line: String(getReviewPositionAnchor(draft.position).line) }}; Ask agent keeps all selected lines.`
         : undefined;
   return (
     <DiffCommentAnnotation

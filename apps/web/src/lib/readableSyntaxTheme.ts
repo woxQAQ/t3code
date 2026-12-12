@@ -1,5 +1,9 @@
 import { getResolvedOrResolveTheme, registerCustomTheme, type DiffsTheme } from "@pierre/diffs";
-import type { ThemeSyntax, ThemeSyntaxColors, ThemeSyntaxRole } from "@t3tools/shared/themePalettes";
+import type {
+  ThemeSyntax,
+  ThemeSyntaxColors,
+  ThemeSyntaxRole,
+} from "@t3tools/shared/themePalettes";
 
 /** pierre-light with every syntax color darkened until it reads on every light code surface. */
 export const READABLE_LIGHT_THEME_NAME = "t3-light";
@@ -254,9 +258,11 @@ function readableSyntaxColor(color: string): string {
   );
 }
 
-function syntaxStyleColor(style: string | { readonly color?: string } | undefined): string | null {
+function syntaxStyleColor(style: unknown): string | null {
   if (typeof style === "string") return style;
-  return typeof style?.color === "string" ? style.color : null;
+  return style && typeof style === "object" && "color" in style && typeof style.color === "string"
+    ? style.color
+    : null;
 }
 
 function resolveScopeToken(scope: string): SyntaxCssToken {
