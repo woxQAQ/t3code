@@ -1,5 +1,5 @@
-import { T, Var, useGT } from "gt-react";
-import type { ToolCallDiffTarget } from "../../diffPanelStore";
+import { FileDiff } from "@pierre/diffs/react";
+import { T, Var, useGT, useMessages } from "gt-react";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -27,10 +27,15 @@ import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
-import { useDiffThemeName } from "../../lib/diffRendering";
-import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
+import {
+  DIFF_SURFACE_THEME_UNSAFE_CSS,
+  getRenderablePatch,
+  useDiffThemeName,
+} from "../../lib/diffRendering";
+import { toolCallDiff } from "../../lib/toolCallDiff";
+import { getSyntaxHighlighterPromise, PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
+import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { useTurnItemDetail } from "../../state/queries";
-import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -53,7 +58,7 @@ interface V2ItemInspectorProps {
   readonly environmentId: EnvironmentId;
   readonly cwd?: string | undefined;
   readonly workspaceRoot?: string | undefined;
-  readonly onOpenToolDiff?: ((target: ToolCallDiffTarget) => void) | undefined;
+  readonly showFileDiff: boolean;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
   readonly rowLabel?: string | undefined;
@@ -137,11 +142,10 @@ function useFetchedTurnItem(
   projectedItem: OrchestrationV2ProjectedTurnItem,
   environmentId: EnvironmentId,
   source: TurnItemSource | undefined,
-  skip = false,
+  fetches = turnItemNeedsDetailFetch(projectedItem.item),
 ) {
   const gt = useGT();
   const wireItem = projectedItem.item;
-  const fetches = !skip && turnItemNeedsDetailFetch(wireItem);
   const detail = useTurnItemDetail(
     fetches
       ? {
@@ -375,6 +379,64 @@ function ToolCallBody(
   );
 }
 
+function FileChangeDiff({
+  item,
+  workspaceRoot,
+}: {
+  item: Extract<OrchestrationV2TurnItem, { type: "file_change" }>;
+  workspaceRoot: string | undefined;
+}) {
+  const messages = useMessages();
+  const gt = useGT();
+  const appearance = useRenderedAppearance();
+  const theme = useDiffThemeName(appearance);
+  const preview = toolCallDiff(item, workspaceRoot, messages);
+  const patch = getRenderablePatch(preview.patch, `activity:${theme}`, {}, messages);
+  const recorded = item.changes?.length ?? 0;
+  const omitted = patch?.kind === "files" ? recorded - patch.files.length : 0;
+  return (
+    <div className="max-h-80 overflow-auto rounded-md border border-border/45 text-muted-foreground">
+      {preview.truncated && (
+        <p className="p-2">{gt`This preview exceeds the size limit. Changes shown are incomplete.`}</p>
+      )}
+      {omitted > 0 && (
+        <p className="p-2">{gt`This tool call changed ${{ recorded }} files. The recorded patch omits ${{ omitted }} of them.`}</p>
+      )}
+      {patch?.kind === "files" ? (
+        <RenderErrorBoundary fallback={<StructuredValue value={preview.patch} />}>
+          <DiffWorkerPoolProvider>
+            {patch.files.map((file) => (
+              <FileDiff
+                key={file.cacheKey}
+                fileDiff={file}
+                options={{
+                  diffStyle: "unified",
+                  disableFileHeader: patch.files.length === 1 && recorded <= 1,
+                  theme,
+                  themeType: appearance,
+                  preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                  unsafeCSS: DIFF_SURFACE_THEME_UNSAFE_CSS,
+                }}
+              />
+            ))}
+          </DiffWorkerPoolProvider>
+        </RenderErrorBoundary>
+      ) : patch ? (
+        <StructuredValue value={patch.text} />
+      ) : preview.content.length ? (
+        preview.content.map(({ label, text }) => (
+          <div key={label} className="p-2">
+            <p>{label}</p>
+            <StructuredValue value={text || gt`Empty content.`} />
+          </div>
+        ))
+      ) : (
+        <p className="p-2">{gt`No patch available for this selection.`}</p>
+      )}
+    </div>
+  );
+}
+
 export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspectorProps) {
   const gt = useGT();
   // Command rows stream their output, including the final output, from the server.
@@ -384,11 +446,14 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       ? environmentStreamsOutput
       : props.source.commandOutput !== undefined) &&
     props.projectedItem.item.type === "command_execution";
+  const wireItem = props.projectedItem.item;
+  const showDiff =
+    wireItem.type === "file_change" && wireItem.status === "completed" && props.showFileDiff;
   const fetched = useFetchedTurnItem(
     props.projectedItem,
     props.environmentId,
     props.source,
-    streamsOutput,
+    showDiff || (!streamsOutput && turnItemNeedsDetailFetch(wireItem)),
   );
   const item = fetched.item;
   const filePaths =
@@ -451,43 +516,30 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
             </ul>
           ) : null}
           {/* Skipped only when the row's label names the file and the panel shows something else. */}
-          {filePaths.filePath &&
-          !(rowNamesFile && (showFileChangeCounts || props.onOpenToolDiff)) ? (
+          {filePaths.filePath && !(rowNamesFile && (showFileChangeCounts || showDiff)) ? (
             <div className={cn("wrap-anywhere text-foreground", monoClassName)}>
               {filePaths.filePath}
             </div>
           ) : null}
-          {showFileChangeCounts || props.onOpenToolDiff ? (
-            <div className="flex items-center gap-2">
-              {showFileChangeCounts ? (
-                <span
-                  role="group"
-                  aria-label={gt`${{ additions: item.additions ?? 0 }} additions, ${{ deletions: item.deletions ?? 0 }} deletions`}
-                >
-                  <span aria-hidden="true" className="text-diff-addition">
-                    +{formatDiffCount(item.additions ?? 0)}
-                  </span>{" "}
-                  <span aria-hidden="true" className="text-diff-deletion">
-                    -{formatDiffCount(item.deletions ?? 0)}
-                  </span>
-                </span>
-              ) : null}
-              {props.onOpenToolDiff ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() =>
-                    props.onOpenToolDiff?.({
-                      threadId: props.projectedItem.sourceThreadId,
-                      itemId: props.projectedItem.sourceItemId,
-                      revision: turnItemDetailRevision(item),
-                    })
-                  }
-                >
-                  <T>Open diff</T>
-                </Button>
-              ) : null}
-            </div>
+          {showFileChangeCounts ? (
+            <span
+              role="group"
+              aria-label={gt`${{ additions: item.additions ?? 0 }} additions, ${{ deletions: item.deletions ?? 0 }} deletions`}
+            >
+              <span aria-hidden="true" className="text-diff-addition">
+                +{formatDiffCount(item.additions ?? 0)}
+              </span>{" "}
+              <span aria-hidden="true" className="text-diff-deletion">
+                -{formatDiffCount(item.deletions ?? 0)}
+              </span>
+            </span>
+          ) : null}
+          {showDiff ? (
+            outputState.pending || outputState.error ? (
+              <TurnItemDetailStatus pending={outputState.pending} error={outputState.error} />
+            ) : (
+              <FileChangeDiff item={item} workspaceRoot={props.workspaceRoot ?? props.cwd} />
+            )
           ) : null}
           {item.status === "failed" && item.diffStr?.trim() ? (
             <StructuredValue value={item.diffStr} />

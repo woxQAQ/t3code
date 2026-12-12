@@ -46,6 +46,7 @@ import { McpSignInCard } from "./McpSignInCard";
 import * as DateTime from "effect/DateTime";
 import {
   ChevronRightIcon,
+  ExpandIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
   XIcon,
@@ -448,7 +449,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         ? gt`Thinking`
         : gt`Thought`
       : questionHeading || (displayLabel ?? workEntryDisplayLabel(workEntry, workspaceRoot, m));
-  const item = workEntry.projectedItem?.item;
+  const projectedItem = workEntry.projectedItem;
+  const item = projectedItem?.item;
   const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
   // An opened edit row wraps a cut-off file name, since its panel no longer repeats the path.
   const opensFileName = expanded && item?.type === "file_change";
@@ -800,6 +802,26 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               timestampFormat={timestampFormat}
             />
           ) : null}
+          {opensFileName && projectedItem && ctx.onOpenToolDiff ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              onKeyDown={stopRowToggle}
+              onClick={(event) => {
+                event.stopPropagation();
+                ctx.onOpenToolDiff?.({
+                  threadId: projectedItem.sourceThreadId,
+                  itemId: projectedItem.sourceItemId,
+                  revision: turnItemDetailRevision(item),
+                });
+              }}
+            >
+              <ExpandIcon />
+              <span className="sr-only">
+                <T>Open diff</T>
+              </span>
+            </Button>
+          ) : null}
           {createdThread ? (
             <button
               type="button"
@@ -886,7 +908,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               environmentId={ctx.activeThreadEnvironmentId}
               cwd={ctx.markdownCwd}
               workspaceRoot={workspaceRoot}
-              onOpenToolDiff={ctx.onOpenToolDiff}
+              showFileDiff={ctx.onOpenToolDiff !== undefined}
               onImageExpand={expandImage}
               source={ctx.turnItemSource}
               rowLabel={previewText}
