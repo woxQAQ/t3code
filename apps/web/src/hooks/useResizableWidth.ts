@@ -16,6 +16,7 @@ export interface UseResizableWidthOptions {
   readonly minWidth: number;
   readonly maxWidth: number;
   readonly edge: "left" | "right";
+  readonly resizeMode?: "live" | "onRelease";
 }
 
 export interface ResizableWidthHandlers {
@@ -55,9 +56,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
   }
 
   const clampedWidth = clamp(widthState.width ?? defaultWidth);
-  const restoreWidth = useStableCallback((host: HTMLElement | null) => {
-    host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${clampedWidth}px`);
-  });
+  const currentWidth = useStableCallback(() => clampedWidth);
 
   const commitWidth = (nextStorageKey: string, nextWidth: number) => {
     // Resizing remains usable for this session when browser storage is unavailable.
@@ -70,7 +69,9 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
   };
 
   const drag = useResizeDrag<HTMLElement>((event) => {
-    const host = event.currentTarget.parentElement;
+    const handle = event.currentTarget;
+    const host = handle.parentElement;
+    const deferred = options.resizeMode === "onRelease";
     // Disable drag transitions through transition-property; the host renders transition-duration.
     host?.style.setProperty("transition-property", "none");
     // The drag commits to the key and width it started from, even if the panel
@@ -82,16 +83,24 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
       edge,
       bounds: { min: minWidth, max: maxWidth },
       resize(nextWidth) {
-        host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${nextWidth}px`);
+        if (deferred) {
+          const offset = (nextWidth - currentWidth()) * (edge === "left" ? -1 : 1);
+          handle.style.translate = `${offset}px`;
+        } else {
+          host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${nextWidth}px`);
+        }
         return nextWidth;
       },
       finish(finalWidth, moved) {
         if (moved) commitWidth(startStorageKey, finalWidth);
-        else restoreWidth(host);
+        else if (!deferred) {
+          host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${currentWidth()}px`);
+        }
       },
       cleanup(committed) {
+        if (deferred) handle.style.removeProperty("translate");
+        else if (!committed) host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${startWidth}px`);
         host?.style.removeProperty("transition-property");
-        if (!committed) host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${startWidth}px`);
       },
     };
   });

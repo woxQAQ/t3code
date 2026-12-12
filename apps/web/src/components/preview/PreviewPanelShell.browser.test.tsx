@@ -50,13 +50,13 @@ describe("PreviewPanelShell focus", () => {
 });
 
 describe("PreviewPanelShell resize", () => {
-  it("resizes the clipped content without changing the width property on its descendants", async () => {
+  it("moves only the separator during a drag and sizes the clipped content on release", async () => {
     const storageKey = "test:preview-panel-live-width";
     const styles = document.createElement("style");
     styles.textContent = stylesheet;
     document.head.append(styles);
     const panel = (open: boolean) => (
-      <div style={{ width: 1000 }}>
+      <div style={{ width: 1000, display: "flex", justifyContent: "flex-end" }}>
         <PreviewPanelShell
           mode="inline"
           defaultWidth={400}
@@ -75,6 +75,7 @@ describe("PreviewPanelShell resize", () => {
       const content = screen.getByRole("region", { name: "Panel content" }).element();
       const inheritedWidth = () => getComputedStyle(content).getPropertyValue("--resizable-width");
       const before = inheritedWidth();
+      const startX = handle.getBoundingClientRect().left;
       const pointer = { bubbles: true, pointerId: 1, button: 0 };
       // Synthetic events have no active browser pointer to capture.
       using _capture = vi.spyOn(handle, "setPointerCapture").mockImplementation(() => {});
@@ -83,17 +84,19 @@ describe("PreviewPanelShell resize", () => {
         handle.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientX: 460 }));
       });
 
-      await vi.waitFor(() => {
-        expect(host.getBoundingClientRect().width).toBe(440);
-        expect(content.getBoundingClientRect().width).toBe(439);
-      });
-      expect(inheritedWidth()).toBe(before);
+      await vi.waitFor(() => expect(handle.getBoundingClientRect().left).toBe(startX - 40));
+      expect(host.getBoundingClientRect().width).toBe(400);
+      expect(content.getBoundingClientRect().width).toBe(399);
 
       await act(() => {
-        handle.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: 460 }));
+        handle.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: 450 }));
       });
+      expect(handle.getBoundingClientRect().left).toBe(startX - 50);
+      expect(host.getBoundingClientRect().width).toBe(450);
+      expect(content.getBoundingClientRect().width).toBe(449);
+      expect(inheritedWidth()).toBe(before);
       await screen.rerender(panel(false));
-      expect(content.getBoundingClientRect().width).toBe(439);
+      expect(content.getBoundingClientRect().width).toBe(449);
     } finally {
       styles.remove();
       localStorage.removeItem(storageKey);

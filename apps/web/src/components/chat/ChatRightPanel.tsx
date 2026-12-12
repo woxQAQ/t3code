@@ -12,9 +12,7 @@ type ChatRightPanelProps = Omit<RightPanelTabsProps, "mode" | "inlineSize" | "ma
 };
 
 /**
- * The right panel, inline beside the chat column or as a sheet on narrow
- * layouts. Its width follows a resize drag every frame, so the width state
- * lives here rather than in ChatView.
+ * The right panel, inline beside the chat column or as a sheet on narrow layouts.
  */
 export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
