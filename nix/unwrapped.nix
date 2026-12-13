@@ -23,8 +23,8 @@
   versionCheckHook,
   vulkan-loader,
   cctools,
+  darwin,
   libicns,
-  writeDarwinBundle,
   xcbuild,
   t3code-material-icons,
   versionInfo ? import ./version.nix,
@@ -113,11 +113,23 @@ let
   ];
 
   appName = "T3 Code (Beta)";
+  bundleId = "com.t3tools.t3code";
   desktopIcon =
     if stdenv.hostPlatform.isDarwin then
       "assets/prod/black-macos-1024.png"
     else
       "assets/prod/black-universal-1024.png";
+
+  # Electron's packaged macOS bundle loads Contents/Resources/app/package.json as appRoot.
+  appRootPackageJson = builtins.toFile "t3code-app-package.json" (
+    builtins.toJSON {
+      name = "t3code";
+      productName = appName;
+      inherit version;
+      private = true;
+      main = "apps/desktop/dist-electron/boot.cjs";
+    }
+  );
 
   desktopItem = makeDesktopItem {
     name = "t3code";
@@ -185,8 +197,8 @@ stdenv.mkDerivation {
   ]
   ++ lib.optionals stdenv.hostPlatform.isDarwin [
     cctools.libtool
+    darwin.sigtool
     libicns
-    writeDarwinBundle
     xcbuild
   ];
 
@@ -259,8 +271,11 @@ stdenv.mkDerivation {
 
   # Dependencies include prebuilt artifacts for foreign systems and statically
   # linked executables, which must not be patched or audited as host binaries.
+  # On Darwin, stripping Applications/ would also invalidate ad-hoc code signatures
+  # on the copied Electron frameworks and renamed bundle executables.
   dontPatchELF = true;
   dontAutoPatchelf = true;
+  dontStrip = stdenv.hostPlatform.isDarwin;
   noAuditTmpdir = true;
 
   installPhase = ''
@@ -308,26 +323,62 @@ stdenv.mkDerivation {
       -prune -exec rm -r {} +
 
     mkdir -p "$desktop/bin"
-    makeWrapper ${lib.getExe electron_44} "$desktop/bin/t3code-desktop" \
-      --add-flags "$desktop/libexec/t3code/apps/desktop" \
-      --inherit-argv0
+    ${lib.optionalString stdenv.hostPlatform.isLinux ''
+      makeWrapper ${lib.getExe electron_44} "$desktop/bin/t3code-desktop" \
+        --add-flags "$desktop/libexec/t3code/apps/desktop" \
+        --inherit-argv0
 
-    mkdir -p "$desktop/share/icons/hicolor/scalable/apps"
-    install -Dm444 ${desktopIcon} "$desktop/share/icons/t3code.png"
-    install -Dm444 assets/prod/logo.svg "$desktop/share/icons/hicolor/scalable/apps/t3code.svg"
-    cp -r ${desktopItem}/share/applications "$desktop/share/"
+      mkdir -p "$desktop/share/icons/hicolor/scalable/apps"
+      install -Dm444 ${desktopIcon} "$desktop/share/icons/t3code.png"
+      install -Dm444 assets/prod/logo.svg "$desktop/share/icons/hicolor/scalable/apps/t3code.svg"
+      cp -r ${desktopItem}/share/applications "$desktop/share/"
+    ''}
 
     ${lib.optionalString stdenv.hostPlatform.isDarwin ''
       find "$out/libexec/t3code" "$desktop/libexec/t3code" \
         -path '*/node-pty/prebuilds/darwin-*/spawn-helper' \
         -exec chmod 755 {} +
 
-      mkdir -p "$desktop/Applications/${appName}.app/Contents/"{MacOS,Resources}
-      png2icns \
-        "$desktop/Applications/${appName}.app/Contents/Resources/t3code.icns" \
-        ${desktopIcon}
-      ${stdenv.shell} ${lib.getExe writeDarwinBundle} \
-        "$desktop" "${appName}" t3code-desktop t3code
+      install -Dm444 ${appRootPackageJson} "$desktop/libexec/t3code/package.json"
+
+      app="$desktop/Applications/${appName}.app"
+      mkdir -p "$desktop/Applications"
+      cp -a "${electron_44.dist}/Electron.app" "$app"
+      chmod -R u+w "$app"
+
+      png2icns "$TMPDIR/icon.icns" ${desktopIcon}
+      python3 ${./patch-darwin-bundle.py} \
+        --app-dir "$app" \
+        --app-name ${lib.escapeShellArg appName} \
+        --bundle-id ${lib.escapeShellArg bundleId} \
+        --version ${lib.escapeShellArg version} \
+        --icns "$TMPDIR/icon.icns" \
+        --app-resources "$desktop/libexec/t3code" \
+        --icon-png "$desktop/libexec/t3code/apps/desktop/prod-resources/icon.png" \
+        --resource-monitor "$desktop/libexec/t3code/apps/desktop/prod-resources/resource-monitor"
+
+      sign_binary() {
+        local tmpdir
+        tmpdir=$(mktemp -d)
+        cp "$1" "$tmpdir/"
+        CODESIGN_ALLOCATE="$(command -v codesign_allocate)" \
+          codesign --force --sign - "$tmpdir/$(basename "$1")"
+        mv "$tmpdir/$(basename "$1")" "$1"
+        rmdir "$tmpdir"
+      }
+      sign_binary "$app/Contents/MacOS/${appName}"
+      for helper in "$app/Contents/Frameworks/${appName} Helper"*.app/Contents/MacOS/*; do
+        sign_binary "$helper"
+      done
+      if [[ -d "$app/Contents/Library/LoginItems" ]]; then
+        for helper in "$app/Contents/Library/LoginItems/${appName}"*.app/Contents/MacOS/*; do
+          if [[ -f "$helper" ]]; then
+            sign_binary "$helper"
+          fi
+        done
+      fi
+
+      makeWrapper "$app/Contents/MacOS/${appName}" "$desktop/bin/t3code-desktop"
     ''}
 
     runHook postInstall
@@ -378,6 +429,58 @@ stdenv.mkDerivation {
       echo "error: bundled web client favicon.ico is not the production brand icon" >&2
       exit 1
     }
+    ${lib.optionalString stdenv.hostPlatform.isDarwin ''
+      python3 - \
+        "$desktop/Applications/${appName}.app" \
+        ${lib.escapeShellArg appName} \
+        ${lib.escapeShellArg bundleId} \
+        ${lib.escapeShellArg version} <<'PY'
+      import json
+      import plistlib
+      import sys
+      from pathlib import Path
+
+      app_dir = Path(sys.argv[1])
+      app_name, bundle_id, version = sys.argv[2], sys.argv[3], sys.argv[4]
+      contents = app_dir / "Contents"
+
+      with (contents / "Info.plist").open("rb") as f:
+          plist = plistlib.load(f)
+      assert plist["CFBundleName"] == app_name, plist
+      assert plist["CFBundleDisplayName"] == app_name, plist
+      assert plist["CFBundleExecutable"] == app_name, plist
+      assert plist["CFBundleIdentifier"] == bundle_id, plist
+      assert plist["CFBundleIconFile"] == "icon.icns", plist
+      assert plist["CFBundleShortVersionString"] == version, plist
+
+      assert (contents / "MacOS" / app_name).is_file()
+      assert not (contents / "MacOS" / "Electron").exists()
+      assert (contents / "Resources" / "icon.icns").is_file()
+      assert not (contents / "Resources" / "electron.icns").exists()
+      assert not (contents / "Resources" / "default_app.asar").exists()
+
+      app_pkg = json.loads((contents / "Resources" / "app" / "package.json").read_text())
+      assert app_pkg["main"] == "apps/desktop/dist-electron/boot.cjs", app_pkg
+      assert app_pkg["version"] == version, app_pkg
+      assert (contents / "Resources" / "app" / "apps/desktop/dist-electron/boot.cjs").is_file()
+      assert (contents / "Resources" / "app" / "apps/server/dist/bin.mjs").is_file()
+      assert (contents / "Resources" / "app" / "apps/server/dist/client/index.html").is_file()
+      assert (contents / "Resources" / "icon.png").is_file()
+      assert (contents / "Resources" / "resource-monitor" / "t3-resource-monitor").is_file()
+
+      frameworks = contents / "Frameworks"
+      assert not list(frameworks.glob("Electron Helper*.app"))
+      for suffix in (" Helper", " Helper (GPU)", " Helper (Plugin)", " Helper (Renderer)"):
+          helper_name = f"{app_name}{suffix}"
+          helper_app = frameworks / f"{helper_name}.app"
+          assert (helper_app / "Contents" / "MacOS" / helper_name).is_file(), helper_app
+          with (helper_app / "Contents" / "Info.plist").open("rb") as f:
+              hplist = plistlib.load(f)
+          assert hplist["CFBundleExecutable"] == helper_name, hplist
+          assert hplist["CFBundleName"] == helper_name, hplist
+          assert hplist["CFBundleIdentifier"].startswith(f"{bundle_id}.helper"), hplist
+      PY
+    ''}
   '';
   versionCheckProgramArg = [ "--version" ];
 

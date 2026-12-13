@@ -45,23 +45,46 @@ stdenvNoCC.mkDerivation {
       ${cloudflaredFlag}
     cp -rs --no-preserve=mode ${t3code-unwrapped}/share "$out/share"
 
-    makeWrapper ${t3code-unwrapped.desktop}/bin/t3code-desktop \
-      "$desktop/bin/t3code-desktop" \
-      ${pathPrefixFlag} \
-      ${telemetryFlag} \
-      ${cloudflaredFlag} \
-      ${launcherPathFlag} \
-      --inherit-argv0
-    cp -rs --no-preserve=mode ${t3code-unwrapped.desktop}/share "$desktop/share"
+    ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+      makeWrapper ${t3code-unwrapped.desktop}/bin/t3code-desktop \
+        "$desktop/bin/t3code-desktop" \
+        ${pathPrefixFlag} \
+        ${telemetryFlag} \
+        ${cloudflaredFlag} \
+        ${launcherPathFlag} \
+        --inherit-argv0
+      cp -rs --no-preserve=mode ${t3code-unwrapped.desktop}/share "$desktop/share"
+    ''}
 
     ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
       sourceApp=${lib.escapeShellArg "${t3code-unwrapped.desktop}/Applications/${t3code-unwrapped.appName}.app"}
       targetApp="$desktop/Applications/${t3code-unwrapped.appName}.app"
-      mkdir -p "$targetApp/Contents/MacOS"
-      ln -s "$sourceApp/Contents/Info.plist" "$targetApp/Contents/Info.plist"
-      ln -s "$sourceApp/Contents/Resources" "$targetApp/Contents/Resources"
-      ln -s ../../../../bin/t3code-desktop \
-        "$targetApp/Contents/MacOS/${t3code-unwrapped.appName}"
+      mkdir -p "$targetApp/Contents/"{MacOS,Resources}
+      cp --no-preserve=mode "$sourceApp/Contents/Info.plist" "$targetApp/Contents/Info.plist"
+      if [[ -f "$sourceApp/Contents/PkgInfo" ]]; then
+        cp --no-preserve=mode "$sourceApp/Contents/PkgInfo" "$targetApp/Contents/PkgInfo"
+      fi
+      ln -s "$sourceApp/Contents/Frameworks" "$targetApp/Contents/Frameworks"
+      shopt -s nullglob
+      for item in "$sourceApp/Contents/Resources"/*; do
+        name=$(basename "$item")
+        if [[ "$name" == "icon.icns" ]]; then
+          cp --no-preserve=mode "$item" "$targetApp/Contents/Resources/$name"
+        else
+          ln -s "$(realpath "$item")" "$targetApp/Contents/Resources/$name"
+        fi
+      done
+      shopt -u nullglob
+      install -Dm755 "$sourceApp/Contents/MacOS/${t3code-unwrapped.appName}" \
+        "$targetApp/Contents/MacOS/.${t3code-unwrapped.appName}-wrapped"
+      makeWrapper "$targetApp/Contents/MacOS/.${t3code-unwrapped.appName}-wrapped" \
+        "$targetApp/Contents/MacOS/${t3code-unwrapped.appName}" \
+        ${pathPrefixFlag} \
+        ${telemetryFlag} \
+        ${cloudflaredFlag} \
+        --inherit-argv0
+      makeWrapper "$targetApp/Contents/MacOS/${t3code-unwrapped.appName}" \
+        "$desktop/bin/t3code-desktop"
     ''}
 
     runHook postInstall
