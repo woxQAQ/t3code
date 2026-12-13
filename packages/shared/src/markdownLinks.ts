@@ -24,21 +24,23 @@ const ESCAPED_CURRENCY_PATTERN = /^~?\\\$\d/;
 // here was percent-encoded in the link. The final segment is optional so an explicit
 // folder link may end in `/` (`patches/`, `docs/My Folder/`). A bare name with no slash still fails.
 const RELATIVE_FILE_PATH_PATTERN =
-  /^(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*\/)+(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*(?::\d+(?::\d+|-\d+)?)?)?$/u;
+  /^(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*\/)+(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*)?$/u;
 
 // No `@` here: `me@example.com` is an address, not a file.
 const RELATIVE_FILE_NAME_PATTERN =
-  /^[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+)*\.[\p{L}\p{M}\p{N}_-]+(?::\d+(?::\d+|-\d+)?)?$/u;
+  /^[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+)*\.[\p{L}\p{M}\p{N}_-]+$/u;
 
 const EXTERNAL_SCHEME_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/;
 
-const POSITION_SUFFIX_PATTERN = /:\d+(?::\d+|-\d+)?$/;
+const POSITION = String.raw`\d+(?::\d+|-\d+|(?:,\d+)+)?`;
+const POSITION_ONLY_PATTERN = new RegExp(`^${POSITION}$`);
+const POSITION_SUFFIX_PATTERN = new RegExp(`:${POSITION}$`);
 
-const HASH_POSITION_PATTERN = /#L\d+(?:C\d+|-L?\d+)?$/i;
+const HASH_POSITION = String.raw`#[Ll]\d+(?:[Cc]\d+|-[Ll]?\d+|(?:,\d+)+)?`;
+const HASH_POSITION_PATTERN = new RegExp(`${HASH_POSITION}$`);
 
-const INLINE_CODE_POSITION_PATTERN = /(?::\d+(?::\d+|-\d+)?|#L\d+(?:C\d+|-L?\d+)?)$/i;
-
-const POSITION_ONLY_PATTERN = /^\d+(?::\d+|-\d+)?$/;
+const INLINE_FILE_POSITION_PATTERN = `(?::${POSITION}|${HASH_POSITION})`;
+const INLINE_CODE_POSITION_PATTERN = new RegExp(`${INLINE_FILE_POSITION_PATTERN}$`);
 
 const INLINE_CODE_WHITESPACE_PATTERN = /\s/;
 
@@ -135,8 +137,6 @@ const EXTENSIONLESS_FILE_NAMES: ReadonlySet<string> = new Set([
 const EXTENSIONLESS_FILE_NAME_PATTERN = [...EXTENSIONLESS_FILE_NAMES]
   .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   .join("|");
-
-const INLINE_FILE_POSITION_PATTERN = String.raw`(?::\d+(?::\d+|-\d+)?|#[Ll]\d+(?:[Cc]\d+|-[Ll]?\d+)?)`;
 
 /**
  * An inline code span that is a file path, matched whole. Native renderers link such spans;
@@ -414,8 +414,12 @@ export function shouldRenderMarkdownImageAsFileLink(
 }
 
 export function isMarkdownFileLinkLabel(label: string, href: string): boolean {
+  return matchMarkdownFileLinkLabel(label, href) !== null;
+}
+
+export function matchMarkdownFileLinkLabel(label: string, href: string): FilePathPosition | null {
   const destination = parseMarkdownFileLink(href);
-  if (!destination) return false;
+  if (!destination) return null;
   const normalize = (path: string) =>
     path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
   const trimmed = label.trim();
@@ -423,33 +427,48 @@ export function isMarkdownFileLinkLabel(label: string, href: string): boolean {
   const destinationPath = isWindowsDestination
     ? normalize(destination.path).toLowerCase()
     : normalize(destination.path);
-  const matchesLabelPosition = (labelPosition: FilePathPosition): boolean => {
-    if (
-      (labelPosition.line !== undefined && labelPosition.line !== destination.line) ||
-      (labelPosition.column !== undefined && labelPosition.column !== destination.column) ||
-      (labelPosition.endLine !== undefined && labelPosition.endLine !== destination.endLine)
-    ) {
-      return false;
-    }
+  const match = (labelPosition: FilePathPosition): FilePathPosition | null => {
+    const { line, column, endLine, additionalLines } = labelPosition;
+    if (destination.line !== undefined && line !== undefined && line !== destination.line)
+      return null;
     let labelPath = normalize(labelPosition.path);
-    if (labelPath.length === 0) return true;
     if (isWindowsDestination) {
       labelPath = labelPath.toLowerCase();
     }
-    return destinationPath === labelPath || destinationPath.endsWith(`/${labelPath}`);
+    if (labelPath && destinationPath !== labelPath && !destinationPath.endsWith(`/${labelPath}`))
+      return null;
+    // Agents often link a range or list to just its first line.
+    if (
+      (endLine || additionalLines) &&
+      !destination.column &&
+      !destination.endLine &&
+      !destination.additionalLines
+    ) {
+      if (!destination.line && href.includes("#")) return null;
+      return { ...labelPosition, path: destination.path };
+    }
+    if (
+      (line && !destination.line) ||
+      (column && column !== destination.column) ||
+      (endLine && endLine !== destination.endLine) ||
+      (additionalLines && additionalLines !== destination.additionalLines)
+    )
+      return null;
+    return destination;
   };
   const hashIndex = trimmed.lastIndexOf("#");
   if (hashIndex >= 0) {
     const path = trimmed.slice(0, hashIndex);
     const anchored = splitFilePathPosition(path, trimmed.slice(hashIndex));
     // A `:line` suffix before the hash wins in splitFilePathPosition; only a position from the anchor counts here.
-    if (anchored.line !== undefined && anchored.path === path && matchesLabelPosition(anchored)) {
-      return true;
+    if (anchored.line !== undefined && anchored.path === path) {
+      const result = match(anchored);
+      if (result) return result;
     }
   }
   return (
-    matchesLabelPosition(splitFilePathPosition(trimmed)) ||
-    (trimmed.length > 0 && matchesLabelPosition(splitFilePathPosition(label)))
+    match(splitFilePathPosition(trimmed)) ??
+    (trimmed !== label && trimmed.length > 0 ? match(splitFilePathPosition(label)) : null)
   );
 }
 
@@ -472,7 +491,7 @@ function looksLikeFilePath(path: string, authoredPath: string): boolean {
   if (isWindowsAbsolutePath(path) || RELATIVE_PATH_PREFIX_PATTERN.test(path)) return true;
   if (path.startsWith("/")) return looksLikePosixFilesystemPath(authoredPath);
   if (EXTENSIONLESS_FILE_NAMES.has(path)) return true;
-  return RELATIVE_FILE_PATH_PATTERN.test(authoredPath) || RELATIVE_FILE_NAME_PATTERN.test(path);
+  return RELATIVE_FILE_PATH_PATTERN.test(path) || RELATIVE_FILE_NAME_PATTERN.test(path);
 }
 
 function hasExternalScheme(path: string): boolean {
@@ -1176,6 +1195,7 @@ export function resolveMarkdownFileLink(
     targetPath,
     position: {
       ...splitFilePathPosition(targetPath),
+      ...(source.additionalLines !== undefined ? { additionalLines: source.additionalLines } : {}),
       ...(source.endLine !== undefined ? { endLine: source.endLine } : {}),
     },
     ...(fragment !== undefined ? { fragment } : {}),

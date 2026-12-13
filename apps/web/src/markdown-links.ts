@@ -22,6 +22,7 @@ export interface MarkdownFileLinkMeta {
   basename: string;
   line?: number;
   column?: number;
+  additionalLines?: string;
   endLine?: number;
   fragment?: string;
   view?: MarkdownFileLinkView;

@@ -3,9 +3,13 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
-import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import {
-  isMarkdownFileLinkLabel,
+  buildFileLinkParentSuffixByPath,
+  fileLinkLabel,
+  formatFilePathPosition,
+} from "@t3tools/shared/fileLinks";
+import {
+  matchMarkdownFileLinkLabel,
   isWindowsDrivePathHref,
   shouldRenderMarkdownImageAsFileLink,
   extractInlineCodeSpans,
@@ -1437,10 +1441,8 @@ function useChatMarkdownState(
         line={fileLinkMeta.line}
         label={fileLinkLabel(
           {
+            ...fileLinkMeta,
             path: fileLinkMeta.filePath,
-            ...(fileLinkMeta.line !== undefined ? { line: fileLinkMeta.line } : {}),
-            ...(fileLinkMeta.column !== undefined ? { column: fileLinkMeta.column } : {}),
-            ...(fileLinkMeta.endLine !== undefined ? { endLine: fileLinkMeta.endLine } : {}),
           },
           fileLinkParentSuffixByPath,
         )}
@@ -2201,14 +2203,22 @@ const CHAT_MARKDOWN_COMPONENTS = {
         return <SharedTooltipTrigger render={docLink} label={tooltipLabel} variant="code" />;
       }
     }
-    const labelledWithFile = isMarkdownFileLinkLabel(label, normalizedHref);
+    const position = matchMarkdownFileLinkLabel(label, normalizedHref);
+    const meta =
+      position && (position.endLine || position.additionalLines)
+        ? {
+            ...fileLinkMeta,
+            ...position,
+            targetPath: formatFilePathPosition({ ...position, path: fileLinkMeta.filePath }),
+          }
+        : fileLinkMeta;
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
     return fileLinkChip(
-      fileLinkMeta,
+      meta,
       copyMarkdown,
-      labelledWithFile,
+      position !== null,
       parseMarkdownSandboxFileLink(normalizedHref) ? undefined : normalizedHref,
-      labelledWithFile ? undefined : children,
+      position ? undefined : children,
     );
   },
   code: MarkdownCode,

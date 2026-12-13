@@ -8,9 +8,9 @@ import {
   stripSlashPrefixedWindowsDrive,
 } from "./path.ts";
 
-const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;
+const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+)|((?:,\d+)+))?$/;
 
-const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+)|-L?(\d+))?$/i;
+const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+)|-L?(\d+)|((?:,\d+)+))?$/i;
 
 /**
  * Keeps paths percent-encoded to avoid double decoding. `localhost` and `localHostname` (the
@@ -70,6 +70,8 @@ export interface FilePathPosition {
   readonly column?: number;
   /** The last line of a range such as `:42-64`. Editors open at `line`. */
   readonly endLine?: number;
+  /** Comma-separated lines following the first, distinct from a continuous range. */
+  readonly additionalLines?: string;
 }
 
 export function splitFilePathPosition(path: string, hash = ""): FilePathPosition {
@@ -84,6 +86,7 @@ export function splitFilePathPosition(path: string, hash = ""): FilePathPosition
     path: suffixMatch ? path.slice(0, -suffixMatch[0].length) : path,
     ...(line > 0 ? { line } : {}),
     ...(column !== undefined && column > 0 ? { column } : {}),
+    ...(line > 0 && match[4] ? { additionalLines: match[4].slice(1) } : {}),
     ...(line > 0 && endLine !== undefined && endLine > line ? { endLine } : {}),
   };
 }
@@ -253,7 +256,7 @@ export function fileLinkLabel(
       fileBasename(file.path),
       suffix,
       file.line
-        ? `L${file.line}${file.endLine ? `–${file.endLine}` : file.column ? `:C${file.column}` : ""}`
+        ? `L${file.line}${file.endLine ? `–${file.endLine}` : file.additionalLines ? `,${file.additionalLines}` : file.column ? `:C${file.column}` : ""}`
         : undefined,
     ]
       .filter(Boolean)
@@ -268,15 +271,14 @@ export function fileLinkLabel(
  * rest is the chip's own: the folder, the `L` before a line, and the column.
  */
 export function fileLinkLabelParts(label: string): Array<{ start: number; end: number }> {
-  const lines = / · L(\d+)(?:–(\d+)|:C\d+)?$/.exec(label);
+  const lines = / · L(\d+(?:–\d+|(?:,\d+)+)?)(?::C\d+)?$/.exec(label);
   const head = lines ? label.slice(0, lines.index) : label;
   const folder = head.indexOf(" · ");
   const parts = [{ start: 0, end: folder === -1 ? head.length : folder }];
   let at = (lines?.index ?? 0) + " · L".length;
-  for (const line of lines?.slice(1) ?? []) {
-    if (!line) continue;
+  for (const line of lines?.[1]?.split(/[–,]/) ?? []) {
     parts.push({ start: at, end: at + line.length });
-    at += line.length + "–".length;
+    at += line.length + 1;
   }
   return parts;
 }

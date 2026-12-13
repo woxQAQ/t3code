@@ -55,7 +55,7 @@ import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
 import {
-  isMarkdownFileLinkLabel,
+  matchMarkdownFileLinkLabel,
   shouldRenderMarkdownImageAsFileLink,
 } from "@t3tools/shared/markdownLinks";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
@@ -154,10 +154,8 @@ export function renderedMarkdownText(
   const chipLabel = (meta: MarkdownFileLinkMeta) =>
     fileLinkLabel(
       {
+        ...meta,
         path: meta.filePath,
-        ...(meta.line !== undefined ? { line: meta.line } : {}),
-        ...(meta.column !== undefined ? { column: meta.column } : {}),
-        ...(meta.endLine !== undefined ? { endLine: meta.endLine } : {}),
       },
       parentSuffixByPath,
     );
@@ -199,8 +197,12 @@ export function renderedMarkdownText(
       }
       const href = String(node.properties.href);
       // Path, blank, and image-only labels are a chip; any other label is the link itself.
-      if (isMarkdownFileLinkLabel(plainText(node), normalizeMarkdownLinkHrefKey(href))) {
-        text += chipLabel(meta);
+      const position = matchMarkdownFileLinkLabel(
+        plainText(node),
+        normalizeMarkdownLinkHrefKey(href),
+      );
+      if (position) {
+        text += chipLabel({ ...meta, ...position });
       } else {
         for (const child of node.children) visit(child, inPre, true);
       }

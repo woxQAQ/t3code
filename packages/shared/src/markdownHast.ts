@@ -6,6 +6,7 @@ import { CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES } from "./codexArtifactTemplate
 import {
   isWindowsDrivePathHref,
   normalizeMarkdownLinkDestination,
+  parseMarkdownFileLink,
   parseMarkdownSandboxFileLink,
 } from "./markdownLinks.ts";
 import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
@@ -182,6 +183,10 @@ function normalizeHrefScheme(href: string): string {
 }
 
 function normalizeLocalFileHref(href: string): string {
+  // A bare filename before a line number looks like a URL scheme to the sanitizer.
+  if (/^[a-z][a-z0-9+.-]*\.[a-z0-9-]+:\d/i.test(href) && parseMarkdownFileLink(href)?.line) {
+    return `./${href}`;
+  }
   if (/^sandbox:/i.test(href)) {
     return parseMarkdownSandboxFileLink(href) ? href.replace(/^sandbox:/i, "sandbox:") : "";
   }
