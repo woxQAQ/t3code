@@ -183,7 +183,7 @@ export function WorkLogDetails({
           : kind === "panel"
             ? "ms-7.5 mt-0.5 mb-1.5 pb-2"
             : kind === "compact-panel"
-              ? "ms-7.5 my-0.5"
+              ? "my-0.5"
               : "ms-7.5 mt-1",
       )}
       onClick={(event) => event.stopPropagation()}
