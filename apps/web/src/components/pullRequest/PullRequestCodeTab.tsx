@@ -930,6 +930,18 @@ function PullRequestCodeTab({
       slice.omittedFileStats.map((file) => [file.path, file] as const),
     ),
   );
+  const keepVisiblePath = internalReveal?.path ?? revealRequest?.path ?? linkPath;
+  const isHiddenTestFile = (path: string) =>
+    hideTestFiles &&
+    path !== revealRequest?.path &&
+    path !== internalReveal?.path &&
+    path !== linkPath &&
+    isTestChangedFile(path);
+  // A requested file stays visible so a jump to a hidden test or viewed file still lands.
+  const filesAfterTestFilter = hideTestFiles
+    ? loadedFiles.filter((file) => !isHiddenTestFile(resolveFileDiffPath(file)))
+    : loadedFiles;
+  const hiddenTestFileCount = loadedFiles.length - filesAfterTestFilter.length;
   const reportedTotalChangedFiles = Math.max(detail.changedFiles ?? 0, loadedFiles.length);
   const canShowIntentionGrouping = reportedTotalChangedFiles > 2;
   const effectiveGroupBy =
@@ -942,10 +954,12 @@ function PullRequestCodeTab({
     enabled: effectiveGroupBy === "intention",
     shownHeadSha: shownHeadSha ?? detail.headSha ?? null,
     hasUnseenCommits,
-    loadedFiles,
+    loadedFiles: filesAfterTestFilter,
+    totalLoadedFileCount: loadedFiles.length,
     sourceFileStats,
     omittedFileStats,
     isPartialList: nextCursor !== null,
+    isPathHidden: hideTestFiles ? isHiddenTestFile : undefined,
     isFileViewed,
     isFileViewedStale,
   });
@@ -960,20 +974,6 @@ function PullRequestCodeTab({
         intentions.reconciled.groups[0] ??
         null);
   const sidebarOpen = effectiveGroupBy === "intention" ? intentionTreeOpen : fileTreeOpen;
-  const keepVisiblePath = internalReveal?.path ?? revealRequest?.path ?? linkPath;
-  // A requested file stays visible so a jump to a hidden test or viewed file still lands.
-  const filesAfterTestFilter = hideTestFiles
-    ? loadedFiles.filter((file) => {
-        const path = resolveFileDiffPath(file);
-        return (
-          path === revealRequest?.path ||
-          path === internalReveal?.path ||
-          path === linkPath ||
-          !isTestChangedFile(path)
-        );
-      })
-    : loadedFiles;
-  const hiddenTestFileCount = loadedFiles.length - filesAfterTestFilter.length;
   const filesAfterViewedFilter =
     hideViewedFiles && filesViewedEnabled
       ? filesAfterTestFilter.filter((file) => {
@@ -2909,7 +2909,7 @@ function PullRequestCodeTab({
           </FileExplorerPane>
         ) : null}
         <div
-          className="relative min-h-0 min-w-0 flex-1"
+          className="relative min-h-0 min-w-0 flex-1 [&_[slot='header-filename-suffix']:has([data-intention-header-badge])]:inline-flex [&_[slot='header-filename-suffix']:has([data-intention-header-badge])]:min-w-0 [&_[slot='header-filename-suffix']:has([data-intention-header-badge])]:shrink-[999999] [&_[slot='header-filename-suffix']:has([data-intention-header-badge]):has([data-md-diff-toggle])]:min-w-6"
           aria-keyshortcuts="Space Shift+Space"
           onWheelCapture={codeViewReveal.cancel}
           onTouchStartCapture={codeViewReveal.cancel}

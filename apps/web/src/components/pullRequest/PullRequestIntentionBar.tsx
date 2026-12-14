@@ -27,7 +27,7 @@ import {
   SlidersHorizontalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -39,6 +39,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/menu";
+import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { PullRequestDiffStat } from "./pullRequestPresentation";
@@ -211,6 +212,36 @@ export function PullRequestIntentionBar({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const tabListRef = useRef<HTMLDivElement | null>(null);
+  const activeGroupId = activeGroup?.id ?? null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the newly selected intention group tab visible inside the scrollable tab strip
+  useEffect(() => {
+    if (activeGroupId === null) return;
+    const activeTab = tabListRef.current?.querySelector<HTMLElement>("[aria-selected='true']");
+    activeTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeGroupId]);
+
+  const attachTabStrip = (strip: HTMLDivElement | null) => {
+    const viewport = strip?.querySelector<HTMLDivElement>("[data-slot='scroll-area-viewport']");
+    if (!viewport) return;
+    // Translate vertical wheel over the horizontal strip while keeping native horizontal gestures intact.
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      let delta = event.deltaY;
+      if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) delta *= 16;
+      if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) delta *= viewport.clientWidth;
+      const previousScrollLeft = viewport.scrollLeft;
+      viewport.scrollLeft += delta;
+      if (viewport.scrollLeft === previousScrollLeft) return;
+      event.preventDefault();
+    };
+    viewport.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      viewport.removeEventListener("wheel", handleWheel);
+    };
+  };
+
   const runningRun = running && run?._tag === "Running" ? run : null;
   const elapsedSeconds = useIntentionElapsedSeconds(runningRun?.startedAt ?? null);
   const runningModelLabel = formatIntentionModelLabel(runningRun?.modelSelection);
@@ -338,121 +369,132 @@ export function PullRequestIntentionBar({
       data-slot="pr-intention-bar"
       className="@container flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-3 py-1.5 text-xs text-muted-foreground"
     >
-      <div
-        role="tablist"
-        aria-label={gt`Pull request intention groups`}
-        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {reconciled.groups.map((group) => {
-          const isSelected = activeGroup?.id === group.id;
-          const hasStats = group.additions > 0 || group.deletions > 0;
-          return (
-            <SharedTooltipTrigger
-              key={group.id}
-              render={
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => onSelectGroup(group)}
-                  className={cn(
-                    "flex shrink-0 cursor-pointer flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                    isSelected
-                      ? "border-foreground/20 bg-accent/75 text-foreground shadow-xs/5"
-                      : "border-transparent bg-muted/25 text-muted-foreground hover:bg-accent/35 hover:text-foreground",
-                  )}
-                >
-                  <span className="flex items-center gap-1.5 text-xs">
-                    <IntentionGroupIcon
-                      group={group}
+      <div ref={attachTabStrip} className="min-w-0 flex-1">
+        <ScrollArea
+          radius="none"
+          hideScrollbars
+          scrollFade
+          focusRing={false}
+          className="min-w-0 flex-1"
+        >
+          <div
+            ref={tabListRef}
+            role="tablist"
+            aria-label={gt`Pull request intention groups`}
+            className="flex w-max min-w-full items-center gap-1.5"
+          >
+            {reconciled.groups.map((group) => {
+              const isSelected = activeGroup?.id === group.id;
+              const hasStats = group.additions > 0 || group.deletions > 0;
+              return (
+                <SharedTooltipTrigger
+                  key={group.id}
+                  render={
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => onSelectGroup(group)}
                       className={cn(
-                        "size-3.5 shrink-0",
-                        isSelected ? "text-foreground" : "text-muted-foreground",
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        "max-w-44 truncate",
-                        isSelected ? "font-semibold" : "font-medium",
-                        group.allViewed && !isSelected && "opacity-75",
+                        "flex shrink-0 cursor-pointer flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        isSelected
+                          ? "border-foreground/20 bg-accent/75 text-foreground shadow-xs/5"
+                          : "border-transparent bg-muted/25 text-muted-foreground hover:bg-accent/35 hover:text-foreground",
                       )}
                     >
-                      {group.title}
-                    </span>
-                    {filesViewedEnabled && group.allViewed ? (
-                      <CheckIcon
-                        aria-label={gt({ context: "file marked as viewed" })`Viewed`}
-                        className="size-3 shrink-0 text-success-foreground"
-                      />
-                    ) : group.attention !== null ? (
-                      <EyeIcon
-                        aria-label={gt`Look closely`}
-                        className="size-3 shrink-0 text-warning-foreground"
-                      />
-                    ) : group.syntheticKind === "new-since-plan" ? (
-                      <span
-                        aria-label={gt({ context: "files added after last grouping" })`New`}
-                        className="size-1.5 shrink-0 rounded-full bg-warning"
-                      />
-                    ) : null}
-                  </span>
-                  <span className="flex items-center gap-1 text-3xs text-muted-foreground tabular-nums">
-                    {hasStats ? (
-                      <>
-                        <PullRequestDiffStat
-                          additions={group.additions}
-                          deletions={group.deletions}
-                          className="font-mono text-3xs"
+                      <span className="flex items-center gap-1.5 text-xs">
+                        <IntentionGroupIcon
+                          group={group}
+                          className={cn(
+                            "size-3.5 shrink-0",
+                            isSelected ? "text-foreground" : "text-muted-foreground",
+                          )}
                         />
-                        <span aria-hidden className="opacity-50">
-                          ·
+                        <span
+                          className={cn(
+                            "max-w-44 truncate",
+                            isSelected ? "font-semibold" : "font-medium",
+                            group.allViewed && !isSelected && "opacity-75",
+                          )}
+                        >
+                          {group.title}
                         </span>
-                      </>
-                    ) : null}
-                    <span>
-                      {gt`${plural(
-                        { count: group.totalFiles },
-                        {
-                          one: part`${{ count: group.totalFiles }} file`,
-                          other: part`${{ count: group.totalFiles }} files`,
-                        },
-                      )}`}
-                    </span>
-                    {group.changedCount > 0 ? (
-                      <span className="text-warning-foreground">
-                        ·{" "}
-                        {gt`${plural(
-                          { count: group.changedCount },
-                          {
-                            one: part`${{ count: group.changedCount }} changed`,
-                            other: part`${{ count: group.changedCount }} changed`,
-                          },
-                        )}`}
+                        {filesViewedEnabled && group.allViewed ? (
+                          <CheckIcon
+                            aria-label={gt({ context: "file marked as viewed" })`Viewed`}
+                            className="size-3 shrink-0 text-success-foreground"
+                          />
+                        ) : group.attention !== null ? (
+                          <EyeIcon
+                            aria-label={gt`Look closely`}
+                            className="size-3 shrink-0 text-warning-foreground"
+                          />
+                        ) : group.syntheticKind === "new-since-plan" ? (
+                          <span
+                            aria-label={gt({ context: "files added after last grouping" })`New`}
+                            className="size-1.5 shrink-0 rounded-full bg-warning"
+                          />
+                        ) : null}
                       </span>
-                    ) : null}
-                  </span>
-                </button>
-              }
-              label={
-                <span className="block max-w-xs whitespace-normal">
-                  <strong className="font-medium">{group.title}</strong>
-                  {group.summary.trim() !== "" ? (
-                    <span className="mt-1 block text-muted-foreground">{group.summary}</span>
-                  ) : null}
-                  {group.attention !== null ? (
-                    <span className="mt-1 block text-warning-foreground">
-                      <strong className="font-medium">
-                        {resolve(ATTENTION_LABELS[group.attention.kind])}:
-                      </strong>{" "}
-                      {group.attention.note}
+                      <span className="flex items-center gap-1 text-3xs text-muted-foreground tabular-nums">
+                        {hasStats ? (
+                          <>
+                            <PullRequestDiffStat
+                              additions={group.additions}
+                              deletions={group.deletions}
+                              className="font-mono text-3xs"
+                            />
+                            <span aria-hidden className="opacity-50">
+                              ·
+                            </span>
+                          </>
+                        ) : null}
+                        <span>
+                          {gt`${plural(
+                            { count: group.totalFiles },
+                            {
+                              one: part`${{ count: group.totalFiles }} file`,
+                              other: part`${{ count: group.totalFiles }} files`,
+                            },
+                          )}`}
+                        </span>
+                        {group.changedCount > 0 ? (
+                          <span className="text-warning-foreground">
+                            ·{" "}
+                            {gt`${plural(
+                              { count: group.changedCount },
+                              {
+                                one: part`${{ count: group.changedCount }} changed`,
+                                other: part`${{ count: group.changedCount }} changed`,
+                              },
+                            )}`}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  }
+                  label={
+                    <span className="block max-w-xs whitespace-normal">
+                      <strong className="font-medium">{group.title}</strong>
+                      {group.summary.trim() !== "" ? (
+                        <span className="mt-1 block text-muted-foreground">{group.summary}</span>
+                      ) : null}
+                      {group.attention !== null ? (
+                        <span className="mt-1 block text-warning-foreground">
+                          <strong className="font-medium">
+                            {resolve(ATTENTION_LABELS[group.attention.kind])}:
+                          </strong>{" "}
+                          {group.attention.note}
+                        </span>
+                      ) : null}
                     </span>
-                  ) : null}
-                </span>
-              }
-              side="bottom"
-            />
-          );
-        })}
+                  }
+                  side="bottom"
+                />
+              );
+            })}
+          </div>
+        </ScrollArea>
       </div>
 
       <div className="flex shrink-0 items-center gap-2 border-l border-border/50 pl-2.5">
@@ -664,7 +706,7 @@ export function IntentionHeaderBadge({
       render={
         <span
           data-intention-header-badge=""
-          className="ml-2 inline-flex max-w-56 shrink items-center truncate rounded-sm bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground"
+          className="hidden max-w-56 min-w-0 shrink items-center truncate rounded-sm bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground @lg:inline-flex"
         >
           <span className="truncate">{fileNote}</span>
         </span>

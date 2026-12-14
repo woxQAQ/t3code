@@ -50,9 +50,11 @@ export function usePullRequestIntentions(options: {
   readonly shownHeadSha: string | null;
   readonly hasUnseenCommits: boolean;
   readonly loadedFiles: ReadonlyArray<FileDiffMetadata>;
+  readonly totalLoadedFileCount?: number | undefined;
   readonly sourceFileStats: ReadonlyMap<string, ReturnType<typeof getDiffLineStat>>;
   readonly omittedFileStats: ReadonlyMap<string, PullRequestOmittedFileStat>;
   readonly isPartialList: boolean;
+  readonly isPathHidden?: ((path: string) => boolean) | undefined;
   readonly isFileViewed: (path: string) => boolean;
   readonly isFileViewedStale: (path: string) => boolean;
 }): PullRequestIntentionsView {
@@ -63,9 +65,11 @@ export function usePullRequestIntentions(options: {
     shownHeadSha,
     hasUnseenCommits,
     loadedFiles,
+    totalLoadedFileCount,
     sourceFileStats,
     omittedFileStats,
     isPartialList,
+    isPathHidden,
     isFileViewed,
     isFileViewedStale,
   } = options;
@@ -147,7 +151,7 @@ export function usePullRequestIntentions(options: {
     plan === null &&
     run === null &&
     !starting &&
-    loadedFiles.length > 2;
+    (totalLoadedFileCount ?? loadedFiles.length) > 2;
 
   const triggerAuto = useEffectEvent((key: string) => {
     if (autoTriggeredKeyRef.current === key) return;
@@ -216,6 +220,7 @@ export function usePullRequestIntentions(options: {
     currentFiles: currentDescriptors,
     currentHeadSha: effectiveHeadSha,
     isPartialList,
+    isPathHidden,
     isPathViewed: isFileViewed,
     isPathStale: isFileViewedStale,
     omittedStatsByPath: omittedFileStats,

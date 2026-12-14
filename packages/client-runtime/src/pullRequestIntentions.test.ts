@@ -386,4 +386,53 @@ describe("pullRequestIntentions", () => {
     const focused = orderFilesByIntention(diffFiles, reconciled, (file) => file.path, "server");
     expect(focused.map((file) => file.path)).toEqual(["apps/server/src/ws.ts"]);
   });
+
+  it("omits hidden paths from reconciled groups, stats, touches, and partial-list placeholders", () => {
+    const plan: PullRequestIntentionPlan = {
+      ...sampleFastPlan("sha-a"),
+      groups: [
+        {
+          id: "freezer",
+          title: "Require freezer capability in snapshot manifests",
+          summary: "Gates snapshots on freezer capability.",
+          kind: "core",
+          attention: null,
+          files: [
+            { path: "internal/store/snapshot/manifest.go" },
+            { path: "internal/store/snapshot/snapshot_test.go" },
+          ],
+          alsoTouches: [{ path: "internal/sandbox/vm_test.go", note: "Test helper" }],
+        },
+        {
+          id: "tests-only",
+          title: "Unit tests",
+          summary: "Only tests.",
+          kind: "supporting",
+          attention: null,
+          files: [{ path: "internal/sandbox/vm_test.go" }],
+          alsoTouches: [],
+        },
+      ],
+    };
+
+    const reconciled = reconcileIntentionGroups({
+      plan,
+      currentHeadSha: "sha-a",
+      isPartialList: true,
+      isPathHidden: (path) => path.endsWith("_test.go"),
+      currentFiles: [
+        { path: "internal/store/snapshot/manifest.go", additions: 11, deletions: 0 },
+        { path: "internal/store/snapshot/snapshot_test.go", additions: 4, deletions: 3 },
+      ],
+    });
+
+    expect(reconciled.groups.map((group) => group.id)).toEqual(["freezer"]);
+    expect(reconciled.groups[0]!.totalFiles).toBe(1);
+    expect(reconciled.groups[0]!.additions).toBe(11);
+    expect(reconciled.groups[0]!.deletions).toBe(0);
+    expect(reconciled.groups[0]!.files.map((file) => file.path)).toEqual([
+      "internal/store/snapshot/manifest.go",
+    ]);
+    expect(reconciled.groups[0]!.alsoTouches).toEqual([]);
+  });
 });

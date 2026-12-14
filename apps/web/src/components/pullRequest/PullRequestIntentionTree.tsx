@@ -202,7 +202,7 @@ export function PullRequestIntentionTree({
         );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
       {running ? (
         <IntentionProgressBanner
           run={run?._tag === "Running" ? run : null}
@@ -239,12 +239,15 @@ export function PullRequestIntentionTree({
       {activeGroup !== null ? (
         <div
           data-slot="pr-intention-group-header"
-          className="shrink-0 space-y-2 border-b border-border/60 px-3 py-3"
+          className="max-h-[calc(100%-9rem)] shrink-0 space-y-2 overflow-y-auto border-b border-border/60 px-3 py-2.5"
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <IntentionGroupIcon group={activeGroup} className="size-4 shrink-0 text-foreground" />
-              <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-start gap-1.5">
+              <IntentionGroupIcon
+                group={activeGroup}
+                className="mt-0.5 size-4 shrink-0 text-foreground"
+              />
+              <h2 className="min-w-0 break-words text-sm leading-snug font-semibold text-foreground">
                 {activeGroup.title}
               </h2>
             </div>
@@ -327,13 +330,15 @@ export function PullRequestIntentionTree({
           </div>
 
           {activeGroup.summary.trim() !== "" ? (
-            <p className="text-xs leading-relaxed text-muted-foreground">{activeGroup.summary}</p>
+            <p className="break-words text-xs leading-relaxed text-muted-foreground">
+              {activeGroup.summary}
+            </p>
           ) : null}
 
           {activeGroup.attention !== null ? (
-            <div className="flex items-start gap-1.5 rounded-md border border-warning/30 bg-warning/8 px-2 py-1.5 text-2xs text-warning-foreground">
+            <div className="flex min-w-0 items-start gap-1.5 rounded-md border border-warning/30 bg-warning/8 px-2 py-1.5 text-2xs text-warning-foreground">
               <EyeIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-              <span className="min-w-0 leading-snug">
+              <span className="min-w-0 break-words leading-snug">
                 <strong className="font-medium">
                   {resolve(ATTENTION_LABELS[activeGroup.attention.kind])}:
                 </strong>{" "}

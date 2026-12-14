@@ -212,6 +212,7 @@ export function reconcileIntentionGroups(input: {
   readonly currentFiles: ReadonlyArray<ReconcileFileDescriptor>;
   readonly currentHeadSha?: string | null | undefined;
   readonly isPartialList?: boolean | undefined;
+  readonly isPathHidden?: ((path: string) => boolean) | undefined;
   readonly isPathViewed?: ((path: string) => boolean) | undefined;
   readonly isPathStale?: ((path: string) => boolean) | undefined;
   readonly omittedStatsByPath?:
@@ -225,6 +226,7 @@ export function reconcileIntentionGroups(input: {
     currentFiles,
     currentHeadSha = null,
     isPartialList = false,
+    isPathHidden,
     isPathViewed,
     isPathStale,
     omittedStatsByPath,
@@ -272,7 +274,7 @@ export function reconcileIntentionGroups(input: {
     for (const plannedFile of group.files) {
       const exact = currentByPath.get(plannedFile.path);
       if (exact !== undefined) {
-        if (assigned.has(exact.path)) continue;
+        if (isPathHidden?.(exact.path) === true || assigned.has(exact.path)) continue;
         assigned.add(exact.path);
         const omitted = omittedStatsByPath?.get(exact.path);
         resolvedFiles.push({
@@ -291,7 +293,7 @@ export function reconcileIntentionGroups(input: {
       const renamed = currentByPreviousPath.get(plannedFile.path);
       if (renamed !== undefined) {
         renamedTargets.set(plannedFile.path, renamed.path);
-        if (assigned.has(renamed.path)) continue;
+        if (isPathHidden?.(renamed.path) === true || assigned.has(renamed.path)) continue;
         assigned.add(renamed.path);
         const omitted = omittedStatsByPath?.get(renamed.path);
         resolvedFiles.push({
@@ -309,7 +311,11 @@ export function reconcileIntentionGroups(input: {
       }
 
       // While paged diff slices are still loading, keep server-planned files visible in the tree.
-      if (isPartialList && !assigned.has(plannedFile.path)) {
+      if (
+        isPartialList &&
+        !assigned.has(plannedFile.path) &&
+        isPathHidden?.(plannedFile.path) !== true
+      ) {
         assigned.add(plannedFile.path);
         const omitted = omittedStatsByPath?.get(plannedFile.path);
         resolvedFiles.push({
@@ -336,7 +342,12 @@ export function reconcileIntentionGroups(input: {
         : (renamedTargets.get(touch.path) ??
           currentByPreviousPath.get(touch.path)?.path ??
           (isPartialList ? touch.path : null));
-      if (targetPath === null || ownedInGroup.has(targetPath) || seenTouchPaths.has(targetPath)) {
+      if (
+        targetPath === null ||
+        isPathHidden?.(targetPath) === true ||
+        ownedInGroup.has(targetPath) ||
+        seenTouchPaths.has(targetPath)
+      ) {
         continue;
       }
       seenTouchPaths.add(targetPath);
@@ -359,7 +370,9 @@ export function reconcileIntentionGroups(input: {
     });
   }
 
-  const unassigned = currentFiles.filter((file) => !assigned.has(file.path));
+  const unassigned = currentFiles.filter(
+    (file) => !assigned.has(file.path) && isPathHidden?.(file.path) !== true,
+  );
   let addedSincePlanCount = 0;
 
   if (unassigned.length > 0) {

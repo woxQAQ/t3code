@@ -98,6 +98,7 @@ const diffAtoms = await vi.hoisted(async () => {
       AsyncResult.success({
         patch:
           filePatch("early-0.ts") +
+          filePatch("internal/sandbox/reconcile_warm_pool.go") +
           filePatch("early-1.test.ts", "testOnly()") +
           filePatch("early-2.generated.ts"),
         truncated: false,
@@ -645,11 +646,22 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
       groups: [
         {
           id: "core-logic",
-          title: "Core logic and tests",
-          summary: "Implements early-0 and its unit test.",
+          title: "Require freezer capability in snapshot manifests across warm pools",
+          summary:
+            "Adds guest_features to snapshot manifests and enforces workload_freezer at manifest validation, boot-cache admission, warm pool reconciliation, and clone admission.",
           kind: "core",
-          attention: null,
-          files: [{ path: "early-0.ts", note: "Core handler" }, { path: "early-1.test.ts" }],
+          attention: {
+            kind: "contract",
+            note: "Compatibility is now feature-gated in the snapshot manifest; existing snapshots without guest_features are intentionally invalidated.",
+          },
+          files: [
+            { path: "early-0.ts", note: "Core handler" },
+            {
+              path: "internal/sandbox/reconcile_warm_pool.go",
+              note: "Skip warm pool entries that omit workload_freezer capability",
+            },
+            { path: "early-1.test.ts" },
+          ],
           alsoTouches: [],
         },
         {
@@ -667,7 +679,7 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
     currentHeadSha: "head-sha-1",
   };
   const container = document.createElement("div");
-  container.className = "flex h-[720px] w-[1200px] bg-background text-foreground";
+  container.className = "flex h-[720px] w-[820px] bg-background text-foreground";
   await using screen = await render(<SharedTooltipProvider>{tab(0)}</SharedTooltipProvider>, {
     container,
   });
@@ -676,9 +688,64 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
   const tablist = screen.getByRole("tablist", { name: "Pull request intention groups" });
   await expect.element(tablist).toBeVisible();
   await expect
-    .element(screen.getByRole("tab", { name: /Core logic and tests/ }))
+    .element(
+      screen.getByRole("tab", {
+        name: /Require freezer capability in snapshot manifests across warm pools/,
+      }),
+    )
     .toHaveAttribute("aria-selected", "true");
-  await expect.element(screen.getByText("Implements early-0 and its unit test.")).toBeVisible();
+  await expect.element(screen.getByText(/Adds guest_features to snapshot manifests/)).toBeVisible();
+
+  // Left sidebar content must stay contained within the resizable aside and never overlap the diff pane.
+  await vi.waitFor(() => {
+    const aside = container.querySelector("aside");
+    const header = container.querySelector<HTMLElement>("[data-slot='pr-intention-group-header']");
+    const diffSurface = container.querySelector<HTMLElement>(".diff-render-surface");
+    expect(aside).not.toBeNull();
+    expect(header).not.toBeNull();
+    expect(diffSurface).not.toBeNull();
+    expect(header!.getBoundingClientRect().right).toBeLessThanOrEqual(
+      aside!.getBoundingClientRect().right + 1,
+    );
+    expect(aside!.getBoundingClientRect().right).toBeLessThanOrEqual(
+      diffSurface!.getBoundingClientRect().left + 1,
+    );
+  });
+
+  // A long filename keeps its full width while the file note pill shrinks first.
+  await vi.waitFor(() => {
+    const containers = Array.from(container.querySelectorAll("diffs-container"));
+    const target = containers.find((el) =>
+      el.shadowRoot?.querySelector("[data-title]")?.textContent?.includes("reconcile_warm_pool.go"),
+    );
+    const titleEl = target?.shadowRoot?.querySelector<HTMLElement>("[data-title]");
+    const bdi = titleEl?.querySelector<HTMLElement>("bdi");
+    expect(titleEl).toBeDefined();
+    expect(bdi).not.toBeNull();
+    expect(bdi!.getBoundingClientRect().width).toBeLessThanOrEqual(
+      titleEl!.getBoundingClientRect().width,
+    );
+    expect(titleEl!.scrollWidth).toBeLessThanOrEqual(titleEl!.clientWidth);
+  });
+
+  // Hiding test files updates intention tab counts, sidebar tree, and diff view consistently.
+  await userEvent.click(screen.getByRole("button", { name: "Hide test files" }));
+  await expect
+    .element(
+      screen.getByRole("tab", {
+        name: /Require freezer capability.*2 files/,
+      }),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByText("0 / 3 viewed")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Hide test files" }));
+  await expect
+    .element(
+      screen.getByRole("tab", {
+        name: /Require freezer capability.*3 files/,
+      }),
+    )
+    .toBeVisible();
 
   // Keyboard stepping moves to the next group tab and back.
   await userEvent.keyboard("]");
@@ -688,13 +755,18 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
   await expect.element(screen.getByText("Generated file.")).toBeVisible();
   await userEvent.keyboard("[[");
   await expect
-    .element(screen.getByRole("tab", { name: /Core logic and tests/ }))
+    .element(
+      screen.getByRole("tab", {
+        name: /Require freezer capability in snapshot manifests across warm pools/,
+      }),
+    )
     .toHaveAttribute("aria-selected", "true");
 
   // Mark the active group viewed via the left group sidebar action.
   await userEvent.click(screen.getByRole("button", { name: "Mark group viewed" }).first());
   await vi.waitFor(() => {
     expect(mocks.viewedPaths?.has("early-0.ts")).toBe(true);
+    expect(mocks.viewedPaths?.has("internal/sandbox/reconcile_warm_pool.go")).toBe(true);
     expect(mocks.viewedPaths?.has("early-1.test.ts")).toBe(true);
     expect(mocks.viewedPaths?.has("early-2.generated.ts")).toBe(false);
   });
