@@ -718,7 +718,11 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
     );
   });
 
-  // A long filename keeps its full width while the file note pill shrinks first.
+  // File notes render inside the expanded diff sub-header rather than next to the filename.
+  await userEvent.click(screen.getByRole("button", { name: "Expand all files" }));
+  await expect
+    .element(screen.getByText("Skip warm pool entries that omit workload_freezer capability"))
+    .toBeVisible();
   await vi.waitFor(() => {
     const containers = Array.from(container.querySelectorAll("diffs-container"));
     const target = containers.find((el) =>
@@ -732,7 +736,16 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
       titleEl!.getBoundingClientRect().width,
     );
     expect(titleEl!.scrollWidth).toBeLessThanOrEqual(titleEl!.clientWidth);
+    expect(container.querySelector("[data-intention-header-badge]")).toBeNull();
+    const noteHeader = target?.querySelector<HTMLElement>("[data-file-intention-header]");
+    expect(noteHeader?.textContent).toContain(
+      "Skip warm pool entries that omit workload_freezer capability",
+    );
   });
+  await userEvent.click(screen.getByRole("button", { name: "Collapse all files" }));
+  await expect
+    .element(screen.getByText("Skip warm pool entries that omit workload_freezer capability"))
+    .not.toBeVisible();
 
   // Hiding test files updates intention tab counts, sidebar tree, and diff view consistently.
   await userEvent.click(screen.getByRole("button", { name: "Hide test files" }));

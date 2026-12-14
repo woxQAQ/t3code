@@ -692,32 +692,3 @@ export function PullRequestIntentionBar({
     </div>
   );
 }
-
-export function IntentionHeaderBadge({
-  group,
-  fileNote,
-}: {
-  readonly group: ReconciledIntentionGroup;
-  readonly fileNote: string | undefined;
-}) {
-  if (!fileNote) return null;
-  return (
-    <SharedTooltipTrigger
-      render={
-        <span
-          data-intention-header-badge=""
-          className="hidden max-w-56 min-w-0 shrink items-center truncate rounded-sm bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground @lg:inline-flex"
-        >
-          <span className="truncate">{fileNote}</span>
-        </span>
-      }
-      label={
-        <span className="block max-w-xs whitespace-normal">
-          <strong className="font-medium">{group.title}</strong>
-          <span className="mt-1 block text-muted-foreground">{fileNote}</span>
-        </span>
-      }
-      side="bottom"
-    />
-  );
-}

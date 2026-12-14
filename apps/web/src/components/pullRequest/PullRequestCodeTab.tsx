@@ -170,7 +170,7 @@ import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
 import { getFileViewedRange, isLineInFileDiff } from "./pullRequestDiff.logic";
 import { PullRequestDiffStat, PullRequestMetaLine } from "./pullRequestPresentation";
 import { PullRequestDiffUnavailableState } from "./PullRequestDiffUnavailableState";
-import { IntentionHeaderBadge, PullRequestIntentionBar } from "./PullRequestIntentionBar";
+import { PullRequestIntentionBar } from "./PullRequestIntentionBar";
 import { PullRequestIntentionTree } from "./PullRequestIntentionTree";
 import {
   setActivePullRequestCodeState,
@@ -196,6 +196,7 @@ interface ReviewAnnotationGroup {
   readonly threads: ReadonlyArray<PullRequestReviewThread>;
   readonly pending: ReadonlyArray<PendingReviewComment>;
   readonly draft: boolean;
+  readonly intentionNote?: string;
   readonly image?: { readonly url: string; readonly path: string };
   readonly withheld?: { readonly path: string; readonly status: WithheldFileStatus };
   readonly markdownPreview?: {
@@ -249,6 +250,29 @@ const REPLACE_FILE_COUNTS_CSS = `
 [data-diffs-header] [data-additions-count],
 [data-diffs-header] [data-deletions-count] {
   display: none !important;
+}`;
+
+// Style the top file-level annotation row as a full-bleed sub-header strip when diff hunks follow.
+const FILE_INTENTION_HEADER_CSS = `
+[data-code]:has(> [data-content] > [data-line-annotation="-1,-1"]:not(:only-child))
+  > [data-gutter]
+  > [data-gutter-buffer="annotation"]:first-child,
+[data-content] > [data-line-annotation="-1,-1"]:not(:only-child) {
+  --diffs-annotation-bg: color-mix(in srgb, var(--code-background) 96%, var(--code-foreground));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--code-foreground) 8%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--code-foreground) 8%, transparent);
+}
+[data-code]:has(> [data-content] > [data-line-annotation="-1,-1"]:not(:only-child))
+  > [data-gutter]
+  > [data-gutter-buffer="annotation"]:first-child {
+  border-right-width: 0 !important;
+}
+[data-code]:has(> [data-content] > [data-line-annotation="-1,-1"]:not(:only-child))
+  > [data-gutter]
+  > [data-gutter-buffer="annotation"]:first-child[data-hovered],
+[data-content] > [data-line-annotation="-1,-1"]:not(:only-child)[data-hovered] {
+  --diffs-computed-hovered-line-bg: var(--diffs-annotation-bg);
 }`;
 
 const NO_SLICES: ReadonlyArray<DiffSlice> = [];
@@ -1122,6 +1146,10 @@ function PullRequestCodeTab({
     const totalFileComments =
       (threadsByPath.get(path)?.length ?? 0) +
       (commit === null ? pendingComments.filter((comment) => comment.path === path).length : 0);
+    const intentionNote =
+      effectiveGroupBy === "intention" && activeIntentionGroup !== null
+        ? intentions.reconciled.fileNoteByPath.get(path)
+        : undefined;
     const annotations: ReviewAnnotation[] = markdownPreview
       ? [
           {
@@ -1131,6 +1159,7 @@ function PullRequestCodeTab({
               threads: [],
               pending: [],
               draft: false,
+              ...(intentionNote === undefined ? {} : { intentionNote }),
               markdownPreview: {
                 originalFileDiff: fileDiff,
                 fileKey,
@@ -1150,7 +1179,13 @@ function PullRequestCodeTab({
       annotations.push({
         side: "additions",
         lineNumber: 0,
-        metadata: { threads: [], pending: [], draft: false, image: { url: imageUrl, path } },
+        metadata: {
+          threads: [],
+          pending: [],
+          draft: false,
+          ...(intentionNote === undefined ? {} : { intentionNote }),
+          image: { url: imageUrl, path },
+        },
       });
     } else if (!markdownPreview && fileDiff.hunks.length === 0 && omittedFileStats.has(path)) {
       annotations.push({
@@ -1160,7 +1195,19 @@ function PullRequestCodeTab({
           threads: [],
           pending: [],
           draft: false,
+          ...(intentionNote === undefined ? {} : { intentionNote }),
           withheld: { path, status: withheldStatuses.get(path) ?? "idle" },
+        },
+      });
+    } else if (!markdownPreview && intentionNote !== undefined) {
+      annotations.unshift({
+        side: fileDiff.type === "new" ? ("additions" as const) : ("deletions" as const),
+        lineNumber: 0,
+        metadata: {
+          threads: [],
+          pending: [],
+          draft: false,
+          intentionNote,
         },
       });
     }
@@ -1186,7 +1233,7 @@ function PullRequestCodeTab({
         `${markdownPreview ? `md:${totalFileComments}` : ""}|${annotations
           .map(
             ({ side, lineNumber, metadata }) =>
-              `${side}:${lineNumber}:${metadata.image?.url ?? ""}:${metadata.withheld?.status ?? ""}:${metadata.draft ? "d" : ""}:${metadata.pending
+              `${side}:${lineNumber}:${metadata.intentionNote ?? ""}:${metadata.image?.url ?? ""}:${metadata.withheld?.status ?? ""}:${metadata.draft ? "d" : ""}:${metadata.pending
                 .map((comment) => `${comment.id}:${comment.body}`)
                 .join(",")}:${metadata.threads
                 .map(
@@ -1586,25 +1633,12 @@ function PullRequestCodeTab({
   const renderHeaderFilenameSuffix = (item: CodeViewItem<ReviewAnnotationGroup>) => {
     if (item.type !== "diff") return null;
     const entry = annotatedFilesByKey.get(item.id);
-    if (!entry) return null;
-    const intentionGroup = effectiveGroupBy === "intention" ? activeIntentionGroup : null;
-    const markdownButton = canPreviewMarkdownFile(entry.fileDiff, entry.path) ? (
+    if (!entry || !canPreviewMarkdownFile(entry.fileDiff, entry.path)) return null;
+    return (
       <MarkdownPreviewToggleButton
         previewing={entry.markdownPreview}
         onToggle={() => setFileMarkdownPreview(entry.fileKey, !entry.markdownPreview)}
       />
-    ) : null;
-    const fileNote =
-      intentionGroup !== null ? intentions.reconciled.fileNoteByPath.get(entry.path) : undefined;
-    if (intentionGroup === null || !fileNote) return markdownButton;
-    const badge = <IntentionHeaderBadge group={intentionGroup} fileNote={fileNote} />;
-    return markdownButton === null ? (
-      badge
-    ) : (
-      <span className="inline-flex min-w-0 items-center gap-1">
-        {badge}
-        {markdownButton}
-      </span>
     );
   };
 
@@ -1777,140 +1811,165 @@ function PullRequestCodeTab({
 
   const renderAnnotation = (
     ...[annotation, _fileDiff, item]: CodeViewAnnotationArgs<ReviewAnnotationGroup>
-  ) => (
-    // Folded resolved conversations alone add no row, so the code reads straight through.
-    <div className="relative font-sans text-foreground has-[>:not([data-resolved-threads])]:py-1">
-      {annotation.metadata.markdownPreview ? (
-        <MarkdownDiffPreview
-          fileDiff={annotation.metadata.markdownPreview.originalFileDiff}
-          filePath={annotation.metadata.markdownPreview.path}
-          loadContents={readDiffFiles}
-          diffLayout={diffLayout}
-          cwd={detail.workspaceRoot}
-          environmentId={environmentId}
-          commentCount={annotation.metadata.markdownPreview.commentCount}
-          onSwitchToSource={() =>
-            setFileMarkdownPreview(annotation.metadata.markdownPreview!.fileKey, false)
-          }
-          pullRequestMedia={{
-            repository: detail.repository,
-            repositoryUrl,
-            rawFileUrl,
-            baseSha: detail.baseBranch,
-            headSha: imageRevision,
-          }}
-        />
-      ) : null}
-      {annotation.metadata.image ? (
-        <div className="flex justify-center p-3">
-          <ChatMarkdownAssetImage
+  ) => {
+    const hasBodyContent =
+      annotation.metadata.markdownPreview !== undefined ||
+      annotation.metadata.image !== undefined ||
+      annotation.metadata.withheld !== undefined ||
+      annotation.metadata.threads.length > 0 ||
+      annotation.metadata.pending.length > 0 ||
+      annotation.metadata.draft;
+    return (
+      // Folded resolved conversations and standalone file-note headers add no extra outer padding.
+      <div className="relative font-sans text-foreground has-[>:not([data-resolved-threads],[data-file-intention-header])]:py-1">
+        {annotation.metadata.intentionNote !== undefined ? (
+          <div
+            data-file-intention-header=""
+            className={cn(
+              "px-2.5 py-1.5 text-xs leading-5 text-foreground/75",
+              hasBodyContent && "border-y border-border/50 bg-muted/25",
+            )}
+          >
+            <p className="min-w-0 whitespace-normal break-words">
+              {annotation.metadata.intentionNote}
+            </p>
+          </div>
+        ) : null}
+        {annotation.metadata.markdownPreview ? (
+          <MarkdownDiffPreview
+            fileDiff={annotation.metadata.markdownPreview.originalFileDiff}
+            filePath={annotation.metadata.markdownPreview.path}
+            loadContents={readDiffFiles}
+            diffLayout={diffLayout}
+            cwd={detail.workspaceRoot}
             environmentId={environmentId}
-            resource={{
-              _tag: SOURCE_CONTROL_MEDIA_ASSET,
-              cwd: detail.workspaceRoot,
-              url: annotation.metadata.image.url,
-              repository: detail.repository,
-            }}
-            alt={annotation.metadata.image.path}
-          />
-        </div>
-      ) : null}
-      {annotation.metadata.withheld ? (
-        <WithheldFileNotice
-          {...annotation.metadata.withheld}
-          onLoad={withheldFilesReadable ? loadWithheldFile : undefined}
-        />
-      ) : null}
-      <InlineReviewThreads
-        threads={annotation.metadata.threads}
-        renderThread={(thread, hidden) => renderThreadCard(thread, hidden, item.id)}
-      />
-      {annotation.metadata.pending.map((comment) => (
-        <PendingReviewCommentCard
-          key={comment.id}
-          comment={comment}
-          onRemove={() => removeComment(reviewKey, comment.id)}
-          onHighlightRange={
-            draft === null
-              ? (range) => setSelectedLines(range ? { id: item.id, range } : null)
-              : undefined
-          }
-        />
-      ))}
-      {annotation.metadata.draft && draft && canSelectLines ? (
-        <PullRequestDraftCommentAnnotation
-          draft={draft}
-          environmentId={environmentId}
-          projectId={reference.projectId}
-          ownerKey={JSON.stringify([environmentId, reviewKey, draft])}
-          kind="draft"
-          rangeLabel={
-            draft.startPosition !== undefined
-              ? formatPullRequestReviewRangeLabel({
-                  startPosition: draft.startPosition,
-                  position: draft.position,
-                })
-              : draftFile !== undefined && draft.rangeFallback !== undefined
-                ? (buildDiffReviewComment({
-                    id: "preview",
-                    sectionId: `pull-request:${detail.number}`,
-                    // oxlint-disable-next-line t3code/no-untranslated-copy -- preview range calculation only
-                    sectionTitle: `PR #${detail.number} review`,
-                    filePath: draft.path,
-                    fileDiff: draftFile,
-                    range: draft.range,
-                    text: "",
-                  })?.rangeLabel ?? formatPullRequestReviewRangeLabel({ position: draft.position }))
-                : formatPullRequestReviewRangeLabel({ position: draft.position })
-          }
-          rangeNote={
-            canCommentOnLines && draft.rangeFallback === "cross-hunk"
-              ? gt`Cross-hunk range: review comment anchors on L${{ line: String(getReviewPositionAnchor(draft.position).line) }}; Add to agent keeps all selected lines.`
-              : canCommentOnLines && draft.rangeFallback === "host-single-line"
-                ? gt`This host anchors review comments on L${{ line: String(getReviewPositionAnchor(draft.position).line) }}; Add to agent keeps all selected lines.`
-                : undefined
-          }
-          completionScope={canCommentOnLines ? completionScope : null}
-          submitLabel={canCommentOnLines ? gt`Add to review` : gt`Add to agent`}
-          {...(canCommentOnLines && onAddToAgentSelection
-            ? {
-                secondaryAction: {
-                  label: gt`Add to agent`,
-                  onAction: (text: string) =>
-                    finishSelection(draft, text, (comment) =>
-                      onAddToAgentSelection({ comment, request: text }),
-                    ),
-                },
-              }
-            : {})}
-          onCancel={() => {
-            setDraft(null);
-            setSelectedLines(null);
-          }}
-          onComment={(body) => {
-            if (!canCommentOnLines) {
-              if (onAddToAgentSelection) {
-                finishSelection(draft, body, (comment) =>
-                  onAddToAgentSelection({ comment, request: body }),
-                );
-              }
-              return;
+            commentCount={annotation.metadata.markdownPreview.commentCount}
+            onSwitchToSource={() =>
+              setFileMarkdownPreview(annotation.metadata.markdownPreview!.fileKey, false)
             }
-            addComment(reviewKey, {
-              id: nextPendingReviewCommentId(),
-              path: draft.path,
-              ...(draft.oldPath === null ? {} : { oldPath: draft.oldPath }),
-              ...(draft.startPosition === undefined ? {} : { startPosition: draft.startPosition }),
-              position: draft.position,
-              body,
-            });
-            setDraft(null);
-            setSelectedLines(null);
-          }}
+            pullRequestMedia={{
+              repository: detail.repository,
+              repositoryUrl,
+              rawFileUrl,
+              baseSha: detail.baseBranch,
+              headSha: imageRevision,
+            }}
+          />
+        ) : null}
+        {annotation.metadata.image ? (
+          <div className="flex justify-center p-3">
+            <ChatMarkdownAssetImage
+              environmentId={environmentId}
+              resource={{
+                _tag: SOURCE_CONTROL_MEDIA_ASSET,
+                cwd: detail.workspaceRoot,
+                url: annotation.metadata.image.url,
+                repository: detail.repository,
+              }}
+              alt={annotation.metadata.image.path}
+            />
+          </div>
+        ) : null}
+        {annotation.metadata.withheld ? (
+          <WithheldFileNotice
+            {...annotation.metadata.withheld}
+            onLoad={withheldFilesReadable ? loadWithheldFile : undefined}
+          />
+        ) : null}
+        <InlineReviewThreads
+          threads={annotation.metadata.threads}
+          renderThread={(thread, hidden) => renderThreadCard(thread, hidden, item.id)}
         />
-      ) : null}
-    </div>
-  );
+        {annotation.metadata.pending.map((comment) => (
+          <PendingReviewCommentCard
+            key={comment.id}
+            comment={comment}
+            onRemove={() => removeComment(reviewKey, comment.id)}
+            onHighlightRange={
+              draft === null
+                ? (range) => setSelectedLines(range ? { id: item.id, range } : null)
+                : undefined
+            }
+          />
+        ))}
+        {annotation.metadata.draft && draft && canSelectLines ? (
+          <PullRequestDraftCommentAnnotation
+            draft={draft}
+            environmentId={environmentId}
+            projectId={reference.projectId}
+            ownerKey={JSON.stringify([environmentId, reviewKey, draft])}
+            kind="draft"
+            rangeLabel={
+              draft.startPosition !== undefined
+                ? formatPullRequestReviewRangeLabel({
+                    startPosition: draft.startPosition,
+                    position: draft.position,
+                  })
+                : draftFile !== undefined && draft.rangeFallback !== undefined
+                  ? (buildDiffReviewComment({
+                      id: "preview",
+                      sectionId: `pull-request:${detail.number}`,
+                      // oxlint-disable-next-line t3code/no-untranslated-copy -- preview range calculation only
+                      sectionTitle: `PR #${detail.number} review`,
+                      filePath: draft.path,
+                      fileDiff: draftFile,
+                      range: draft.range,
+                      text: "",
+                    })?.rangeLabel ??
+                    formatPullRequestReviewRangeLabel({ position: draft.position }))
+                  : formatPullRequestReviewRangeLabel({ position: draft.position })
+            }
+            rangeNote={
+              canCommentOnLines && draft.rangeFallback === "cross-hunk"
+                ? gt`Cross-hunk range: review comment anchors on L${{ line: String(getReviewPositionAnchor(draft.position).line) }}; Add to agent keeps all selected lines.`
+                : canCommentOnLines && draft.rangeFallback === "host-single-line"
+                  ? gt`This host anchors review comments on L${{ line: String(getReviewPositionAnchor(draft.position).line) }}; Add to agent keeps all selected lines.`
+                  : undefined
+            }
+            completionScope={canCommentOnLines ? completionScope : null}
+            submitLabel={canCommentOnLines ? gt`Add to review` : gt`Add to agent`}
+            {...(canCommentOnLines && onAddToAgentSelection
+              ? {
+                  secondaryAction: {
+                    label: gt`Add to agent`,
+                    onAction: (text: string) =>
+                      finishSelection(draft, text, (comment) =>
+                        onAddToAgentSelection({ comment, request: text }),
+                      ),
+                  },
+                }
+              : {})}
+            onCancel={() => {
+              setDraft(null);
+              setSelectedLines(null);
+            }}
+            onComment={(body) => {
+              if (!canCommentOnLines) {
+                if (onAddToAgentSelection) {
+                  finishSelection(draft, body, (comment) =>
+                    onAddToAgentSelection({ comment, request: body }),
+                  );
+                }
+                return;
+              }
+              addComment(reviewKey, {
+                id: nextPendingReviewCommentId(),
+                path: draft.path,
+                ...(draft.oldPath === null ? {} : { oldPath: draft.oldPath }),
+                ...(draft.startPosition === undefined
+                  ? {}
+                  : { startPosition: draft.startPosition }),
+                position: draft.position,
+                body,
+              });
+              setDraft(null);
+              setSelectedLines(null);
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  };
 
   const scopeLabel = selectedCommit ? selectedCommit.messageHeadline : gt`All commits`;
   const reportedFileCount = selectedCommit ? selectedCommit.changedFiles : detail.changedFiles;
@@ -2909,7 +2968,7 @@ function PullRequestCodeTab({
           </FileExplorerPane>
         ) : null}
         <div
-          className="relative min-h-0 min-w-0 flex-1 [&_[slot='header-filename-suffix']:has([data-intention-header-badge])]:inline-flex [&_[slot='header-filename-suffix']:has([data-intention-header-badge])]:min-w-0 [&_[slot='header-filename-suffix']:has([data-intention-header-badge])]:shrink-[999999] [&_[slot='header-filename-suffix']:has([data-intention-header-badge]):has([data-md-diff-toggle])]:min-w-6"
+          className="relative min-h-0 min-w-0 flex-1"
           aria-keyshortcuts="Space Shift+Space"
           onWheelCapture={codeViewReveal.cancel}
           onTouchStartCapture={codeViewReveal.cancel}
@@ -2981,7 +3040,7 @@ function PullRequestCodeTab({
                 renderHeaderFilenameSuffix={renderHeaderFilenameSuffix}
                 renderHeaderMetadata={renderHeaderMetadata}
                 renderAnnotation={renderAnnotation}
-                unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${CUT_LINES_CSS}`}
+                unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${FILE_INTENTION_HEADER_CSS}\n${CUT_LINES_CSS}`}
               />
             </FileViewedToggleContext>
           )}
