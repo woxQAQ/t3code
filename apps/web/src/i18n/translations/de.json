@@ -14350,8 +14350,8 @@
   "01ab7000b556f3e5": "Nach Absicht gruppieren (wechselt zu Alle Commits)",
   "c4e6610982dd7794": "Gesehene Dateien ausblenden",
   "a66e08aae1c0df14": "Gesehene Dateien anzeigen",
-  "4a43c2c193a0c8d5": "Absichtsgruppen ausblenden",
-  "1dbcd0b887fb9f24": "Absichtsgruppen anzeigen",
+  "d87bf77ba3b436a9": "Gruppenseitenleiste ausblenden",
+  "51b10b6cd579adb2": "Gruppenseitenleiste anzeigen",
   "e6aa7d6cb8c10fb1": [
     [
       "term",
@@ -14363,7 +14363,6 @@
       }
     ]
   ],
-  "d45917737aee7892": "Alle Gruppen anzeigen",
   "7c7b5c33688f7dbc": [
     [
       "term",
@@ -14376,6 +14375,7 @@
     ]
   ],
   "3d254f51c3c13c52": "Dieser Commit hat keine Dateiänderungen.",
+  "376c1a919cb09310": "Weitere Dateien laden",
   "dfe5565a158d0542": "Unterhaltungen, die nicht im aktuellen Diff liegen",
   "4133604b272aa20f": "Unterhaltungen, die nicht im bisher geladenen Diff liegen",
   "bd862e2901e43c32": [
@@ -14388,8 +14388,9 @@
       }
     ]
   ],
+  "91f05d219b6a4dad": "Breite der Absichtsgruppen-Seitenleiste ändern",
+  "2ceb59cd0bc382a4": [["group"], " öffnen"],
   "050b22cc7940fd2c": "Größe der PR-Code-Dateien ändern",
-  "376c1a919cb09310": "Weitere Dateien laden",
   "c55f7505a683844c": [
     [
       "term",
@@ -14430,7 +14431,6 @@
   "0c8d232759c5f3af": "Nach Absicht gruppieren",
   "cc988b75573bfe24": "Untereinander",
   "1ca9279177fc7377": "Nebeneinander",
-  "cf4a82d7bd371cd2": "Keine sichtbaren Dateien in dieser Absichtsgruppe.",
   "17767b6a57f72117": [
     "Zeile ",
     {
@@ -14438,6 +14438,7 @@
       "v": "v"
     }
   ],
+  "cf4a82d7bd371cd2": "Keine sichtbaren Dateien in dieser Absichtsgruppe.",
   "4f6e53e33e923a3f": "Vollständigen Kommentar anzeigen",
   "909ecbe2bc11a886": "Der Kommentar konnte nicht veröffentlicht werden",
   "236c1bc899ab6267": [
@@ -15088,7 +15089,9 @@
     "."
   ],
   "e406684fceb8e2bd": ["Gruppiert bei früherem Commit ", ["sha"], "."],
+  "346845cf4d72087c": "Absichtsgruppen des Pull Requests",
   "22f417411b43a1d1": "Genauer ansehen",
+  "178c9109b836a84c": "Neu",
   "fbbe7bcdb2d3a858": [
     [
       "count",
@@ -15099,16 +15102,10 @@
       }
     ]
   ],
-  "ce0746f4c3a9a5ab": "Alle Absichtsgruppen anzeigen",
-  "2a64676c4d9cbd11": "Nur diese Gruppe fokussieren",
   "0a62492924e31791": "Gruppe abwählen",
   "e18ddee14264d781": "Gruppe als gesehen markieren",
   "79552978683bcf8a": "Alle Dateien in dieser Gruppe als ungesehen markieren",
   "2847d7e4fd3fe822": "Alle Dateien in dieser Gruppe als gesehen markieren",
-  "581c02d8814bb426": "Vorherige Absichtsgruppe",
-  "a311bd74d0260953": "Vorherige Gruppe ([)",
-  "28f3ef58460fb204": "Nächste Absichtsgruppe",
-  "03917a6ff809f072": "Nächste Gruppe (])",
   "2b404b3672908bc1": "Weitere Gruppierungsoptionen",
   "7b13dde68a88aef9": [
     "Regelbasierte Gruppierung aktiv. Letzter KI-Versuch fehlgeschlagen: ",
@@ -15118,21 +15115,6 @@
   "eb50c542f43dd3b3": "Aus dem Review-Leitfaden dieses Pull Requests abgeleitet.",
   "a196cacf040feb62": "Aktionen für Absichtsgruppen",
   "2f8aa8e8a22f9bcc": "Gruppen neu erstellen",
-  "681220e98409ade7": "Neu",
-  "ef5958cec18d1a4f": "Mechanisch",
-  "516ffa09c2f64283": "Fokussiert",
-  "6a56c4658eba7a08": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " gesehen"
-  ],
   "9df32a599ab1d299": "Gruppe abwählen",
   "1e0cd6ea25b37280": "Gruppe als gesehen markieren",
   "e50af3096aae4161": "Zeigt regelbasierte Gruppen, während KI diese Änderung analysiert.",
@@ -15143,17 +15125,17 @@
   "22ebf0bb21e3d552": "KI-Gruppierung erneut versuchen",
   "0343714a3612061b": "KI-Gruppierung",
   "25997b52abe2b7b6": "Leitfaden",
-  "7f316876dc6253f4": [
-    "Gruppe ",
+  "99efbda81748f9a4": [
     {
       "i": 1,
       "v": "v"
     },
-    ": ",
+    " / ",
     {
       "i": 2,
       "v": "v"
-    }
+    },
+    " angesehen"
   ],
   "63719016a8c942fd": "PR-Diff wird gelesen...",
   "cafe16e364c4cf22": [
@@ -15172,32 +15154,12 @@
   "ea554474cc70fee7": ["Denkt nach (", ["size"], ")"],
   "22ba416cc0703a37": ["Schreibt Gruppen (", ["size"], ")"],
   "e1a9aced12e88551": "AI",
-  "5dfd863132be98bb": "Alle Gruppen einklappen",
-  "ddfd4f17133ccb0b": "Alle Gruppen ausklappen",
-  "346845cf4d72087c": "Absichtsgruppen des Pull Requests",
-  "51132ea7f7d6b719": "Gruppe einklappen",
-  "2be364bec60ff861": "Gruppe ausklappen",
-  "1a3ca3bd0b241515": "Gruppe als ungesehen markieren",
+  "c1b8ec9fb8cfbbda": ["Dateien in ", ["title"]],
+  "88ce1f748e8e78ad": "Dateien der Pull-Request-Absichtsgruppe",
   "2508fa43c815852f": "Zeigt regelbasierte Gruppen während der KI-Analyse.",
-  "6c905d693e898e88": "Absichten",
   "778305c92ec6ba9f": "KI-Gruppierung fehlgeschlagen",
-  "d2a1d1671981c15c": "Nach Dateiregeln gruppiert",
-  "b078390870ee8fb9": [
-    "Gruppe ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " wird angezeigt"
-  ],
-  "6bc7d41e095831d3": "Alle anzeigen",
-  "00326f5c7cd888bf": [
-    "Umbenannt von ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "681220e98409ade7": "Neu",
+  "ef5958cec18d1a4f": "Mechanisch",
   "59726cc53009fb06": "Berührt auch",
   "7adad5c4beaec7e8": [["names"], " konnte nicht hinzugefügt werden"],
   "105c3b2b04dec440": [["names"], " konnte nicht entfernt werden"],
@@ -23416,6 +23378,7 @@
   "1513a15edb785f58": "Zurück zum Lauf",
   "a9daa49a2cea608e": "Zurück zur Frage",
   "b46c8cabe10d10dc": "Was der Lauf getan hat",
+  "6bc7d41e095831d3": "Alle anzeigen",
   "fab2b840662befd1": "zurück zur Entscheidung",
   "10adc9b6e0f77f91": "zurück zum Lauf",
   "63b70a451c08e1aa": "zurück zur Liste",

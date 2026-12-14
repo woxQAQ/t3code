@@ -629,6 +629,7 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
   const { tab } = setup({ paged: false });
   localStorage.removeItem("t3code.pullRequestCodeGroupBy");
   localStorage.removeItem("t3code.pullRequestFileTreeOpen");
+  localStorage.removeItem("t3code.pullRequestIntentionTreeOpen");
   mocks.withIntentionFiles = true;
   mocks.viewedPaths = new Set();
   mocks.intentionsVersion += 1;
@@ -648,7 +649,7 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
           summary: "Implements early-0 and its unit test.",
           kind: "core",
           attention: null,
-          files: [{ path: "early-0.ts" }, { path: "early-1.test.ts" }],
+          files: [{ path: "early-0.ts", note: "Core handler" }, { path: "early-1.test.ts" }],
           alsoTouches: [],
         },
         {
@@ -666,41 +667,46 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
     currentHeadSha: "head-sha-1",
   };
   const container = document.createElement("div");
-  container.className = "flex h-[700px] w-[1100px] bg-background text-foreground";
+  container.className = "flex h-[720px] w-[1200px] bg-background text-foreground";
   await using screen = await render(<SharedTooltipProvider>{tab(0)}</SharedTooltipProvider>, {
     container,
   });
 
   await userEvent.click(screen.getByRole("button", { name: "Group by intention" }));
-  await expect.element(screen.getByText("Core logic and tests")).toBeVisible();
-  await expect.element(screen.getByText("1 / 2")).toBeVisible();
-
-  // Keyboard stepping moves to the next group and back.
-  await userEvent.keyboard("]");
-  await expect.element(screen.getByText("2 / 2")).toBeVisible();
-  await expect.element(screen.getByText("Generated output")).toBeVisible();
-  await userEvent.keyboard("[[");
-  await expect.element(screen.getByText("1 / 2")).toBeVisible();
-
-  // Right-side navigator lists intention groups with Material file icons and supports focusing a single group.
-  await userEvent.click(screen.getByRole("button", { name: "Show intention groups" }));
-  await expect.element(screen.getByText("Intentions", { exact: true })).toBeVisible();
-  expect(container.querySelectorAll("[data-pierre-icon]").length).toBeGreaterThanOrEqual(3);
-  await userEvent.click(screen.getByRole("button", { name: "Focus only this group" }).first());
+  const tablist = screen.getByRole("tablist", { name: "Pull request intention groups" });
+  await expect.element(tablist).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: "Show all intention groups" }))
-    .toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Show all intention groups" }));
+    .element(screen.getByRole("tab", { name: /Core logic and tests/ }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByText("Implements early-0 and its unit test.")).toBeVisible();
 
+  // Keyboard stepping moves to the next group tab and back.
+  await userEvent.keyboard("]");
+  await expect
+    .element(screen.getByRole("tab", { name: /Generated output/ }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByText("Generated file.")).toBeVisible();
+  await userEvent.keyboard("[[");
+  await expect
+    .element(screen.getByRole("tab", { name: /Core logic and tests/ }))
+    .toHaveAttribute("aria-selected", "true");
+
+  // Mark the active group viewed via the left group sidebar action.
   await userEvent.click(screen.getByRole("button", { name: "Mark group viewed" }).first());
   await vi.waitFor(() => {
     expect(mocks.viewedPaths?.has("early-0.ts")).toBe(true);
     expect(mocks.viewedPaths?.has("early-1.test.ts")).toBe(true);
     expect(mocks.viewedPaths?.has("early-2.generated.ts")).toBe(false);
   });
-  await expect.element(screen.getByRole("button", { name: "Unmark group" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Unmark group" }).first()).toBeVisible();
 
+  // Hiding viewed files keeps the group tabs visible and lets the reviewer jump to the next unviewed group.
   await userEvent.click(screen.getByRole("button", { name: "Hide viewed files" }));
+  await expect.element(screen.getByText("No visible files in this intention group.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Open Generated output" }));
+  await expect
+    .element(screen.getByRole("tab", { name: /Generated output/ }))
+    .toHaveAttribute("aria-selected", "true");
   await expect
     .element(screen.getByText("early-2.generated.ts", { exact: true }).first())
     .toBeVisible();
@@ -710,6 +716,7 @@ it("shows live AI grouping progress in both the bar and the intention tree while
   const { tab } = setup({ paged: false });
   localStorage.removeItem("t3code.pullRequestCodeGroupBy");
   localStorage.removeItem("t3code.pullRequestFileTreeOpen");
+  localStorage.removeItem("t3code.pullRequestIntentionTreeOpen");
   mocks.withIntentionFiles = true;
   mocks.viewedPaths = new Set();
   mocks.intentionsVersion += 1;
@@ -732,17 +739,14 @@ it("shows live AI grouping progress in both the bar and the intention tree while
     currentHeadSha: "head-sha-1",
   };
   const container = document.createElement("div");
-  container.className = "flex h-[700px] w-[1100px] bg-background text-foreground";
+  container.className = "flex h-[720px] w-[1200px] bg-background text-foreground";
   await using screen = await render(<SharedTooltipProvider>{tab(0)}</SharedTooltipProvider>, {
     container,
   });
 
   await userEvent.click(screen.getByRole("button", { name: "Group by intention" }));
   await expect.element(screen.getByText("Thinking...")).toBeVisible();
-
-  await userEvent.click(screen.getByRole("button", { name: "Show intention groups" }));
   await expect.element(screen.getByText("Grouping 3 files...")).toBeVisible();
   await expect.element(screen.getByText("Thinking (1.2 KB)")).toBeVisible();
   await expect.element(screen.getByText("anthropic/claude-sonnet-4-5")).toBeVisible();
-  expect(container.querySelectorAll("[data-pierre-icon]").length).toBeGreaterThanOrEqual(3);
 });

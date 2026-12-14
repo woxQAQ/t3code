@@ -78,6 +78,7 @@ interface DiffFileTreeProps {
   readonly selectedPath?: string | null;
   readonly revealRequestId?: number;
   readonly ariaLabel: string;
+  readonly hideHeader?: boolean;
   readonly headerAccessory?: ReactNode;
   readonly footer?: ReactNode;
   readonly className?: string;
@@ -90,6 +91,7 @@ export function DiffFileTree({
   selectedPath = null,
   revealRequestId = 0,
   ariaLabel,
+  hideHeader = false,
   headerAccessory,
   footer,
   className,
@@ -308,40 +310,42 @@ export function DiffFileTree({
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col bg-background", className)}>
-      <div
-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
-        data-surface-subheader
-      >
-        <span className="px-1 font-medium text-foreground">
-          <T>Files</T>
-        </span>
-        <span className="ml-auto tabular-nums">{entries.length}</span>
-        {headerAccessory}
-        {directoryPaths.length > 0 ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={
-                  allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`
-                }
-                onClick={() =>
-                  setAllDirectoriesExpanded(model, directoryPaths, !allDirectoriesExpanded)
-                }
-              />
-            }
-            label={allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`}
-          >
-            {allDirectoriesExpanded ? (
-              <ChevronsDownUpIcon className="size-3.5" />
-            ) : (
-              <ChevronsUpDownIcon className="size-3.5" />
-            )}
-          </SharedTooltipTrigger>
-        ) : null}
-      </div>
+      {hideHeader ? null : (
+        <div
+          className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
+          data-surface-subheader
+        >
+          <span className="px-1 font-medium text-foreground">
+            <T>Files</T>
+          </span>
+          <span className="ml-auto tabular-nums">{entries.length}</span>
+          {headerAccessory}
+          {directoryPaths.length > 0 ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={
+                    allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`
+                  }
+                  onClick={() =>
+                    setAllDirectoriesExpanded(model, directoryPaths, !allDirectoriesExpanded)
+                  }
+                />
+              }
+              label={allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`}
+            >
+              {allDirectoriesExpanded ? (
+                <ChevronsDownUpIcon className="size-3.5" />
+              ) : (
+                <ChevronsUpDownIcon className="size-3.5" />
+              )}
+            </SharedTooltipTrigger>
+          ) : null}
+        </div>
+      )}
       <FileTree
         model={model}
         aria-label={ariaLabel}

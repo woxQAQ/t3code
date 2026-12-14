@@ -15371,8 +15371,8 @@
   "01ab7000b556f3e5": "Grupuj według intencji (przełącza na Wszystkie commity)",
   "c4e6610982dd7794": "Ukryj przejrzane pliki",
   "a66e08aae1c0df14": "Pokaż przejrzane pliki",
-  "4a43c2c193a0c8d5": "Ukryj grupy intencji",
-  "1dbcd0b887fb9f24": "Pokaż grupy intencji",
+  "d87bf77ba3b436a9": "Ukryj pasek boczny grup",
+  "51b10b6cd579adb2": "Pokaż pasek boczny grup",
   "e6aa7d6cb8c10fb1": [
     "Wczytywanie różnic ",
     [
@@ -15386,7 +15386,6 @@
     ],
     "..."
   ],
-  "d45917737aee7892": "Pokaż wszystkie grupy",
   "7c7b5c33688f7dbc": [
     "Ten ",
     [
@@ -15401,6 +15400,7 @@
     " nie ma zmian w plikach."
   ],
   "3d254f51c3c13c52": "Ten commit nie ma zmian w plikach.",
+  "376c1a919cb09310": "Wczytaj więcej plików",
   "dfe5565a158d0542": "Rozmowy spoza bieżących różnic",
   "4133604b272aa20f": "Rozmowy spoza dotychczas wczytanych różnic",
   "bd862e2901e43c32": [
@@ -15415,8 +15415,9 @@
       }
     ]
   ],
+  "91f05d219b6a4dad": "Zmień rozmiar paska bocznego grup intencji",
+  "2ceb59cd0bc382a4": ["Otwórz ", ["group"]],
   "050b22cc7940fd2c": "Zmień rozmiar plików PR Code",
-  "376c1a919cb09310": "Wczytaj więcej plików",
   "c55f7505a683844c": [
     "Pliki ",
     [
@@ -15460,7 +15461,6 @@
   "0c8d232759c5f3af": "Grupuj według intencji",
   "cc988b75573bfe24": "Jeden pod drugim",
   "1ca9279177fc7377": "Obok siebie",
-  "cf4a82d7bd371cd2": "Brak widocznych plików w tej grupie intencji.",
   "17767b6a57f72117": [
     "Wiersz ",
     {
@@ -15468,6 +15468,7 @@
       "v": "v"
     }
   ],
+  "cf4a82d7bd371cd2": "Brak widocznych plików w tej grupie intencji.",
   "4f6e53e33e923a3f": "Pokaż pełny komentarz",
   "909ecbe2bc11a886": "Nie udało się opublikować komentarza",
   "236c1bc899ab6267": [
@@ -16199,7 +16200,9 @@
     "."
   ],
   "e406684fceb8e2bd": ["Pogrupowano na wcześniejszym commicie ", ["sha"], "."],
+  "346845cf4d72087c": "Grupy intencji pull requesta",
   "22f417411b43a1d1": "Przyjrzyj się uważnie",
+  "178c9109b836a84c": "Nowe",
   "fbbe7bcdb2d3a858": [
     [
       "count",
@@ -16211,16 +16214,10 @@
       }
     ]
   ],
-  "ce0746f4c3a9a5ab": "Pokaż wszystkie grupy intencji",
-  "2a64676c4d9cbd11": "Skup się tylko na tej grupie",
   "0a62492924e31791": "Odznacz grupę",
   "e18ddee14264d781": "Oznacz grupę jako przejrzaną",
   "79552978683bcf8a": "Oznacz wszystkie pliki w tej grupie jako nieprzejrzane",
   "2847d7e4fd3fe822": "Oznacz wszystkie pliki w tej grupie jako przejrzane",
-  "581c02d8814bb426": "Poprzednia grupa intencji",
-  "a311bd74d0260953": "Poprzednia grupa ([)",
-  "28f3ef58460fb204": "Następna grupa intencji",
-  "03917a6ff809f072": "Następna grupa (])",
   "2b404b3672908bc1": "Więcej opcji grupowania",
   "7b13dde68a88aef9": [
     "Używane jest grupowanie oparte na regułach. Ostatnia próba AI nie powiodła się: ",
@@ -16230,21 +16227,6 @@
   "eb50c542f43dd3b3": "Odwzorowano z przewodnika recenzji tego pull requesta.",
   "a196cacf040feb62": "Akcje grupowania według intencji",
   "2f8aa8e8a22f9bcc": "Wygeneruj grupy ponownie",
-  "681220e98409ade7": "Nowe",
-  "ef5958cec18d1a4f": "Mechaniczne",
-  "516ffa09c2f64283": "Skupiono",
-  "6a56c4658eba7a08": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " przejrzanych"
-  ],
   "9df32a599ab1d299": "Odznacz grupę",
   "1e0cd6ea25b37280": "Oznacz grupę jako przejrzaną",
   "e50af3096aae4161": "Wyświetlanie grup opartych na regułach podczas gdy AI analizuje tę zmianę.",
@@ -16255,17 +16237,17 @@
   "22ebf0bb21e3d552": "Ponów grupowanie AI",
   "0343714a3612061b": "Grupuj z AI",
   "25997b52abe2b7b6": "Przewodnik",
-  "7f316876dc6253f4": [
-    "Grupa ",
+  "99efbda81748f9a4": [
     {
       "i": 1,
       "v": "v"
     },
-    ": ",
+    " / ",
     {
       "i": 2,
       "v": "v"
-    }
+    },
+    " przejrzanych"
   ],
   "63719016a8c942fd": "Odczytywanie diffu PR...",
   "cafe16e364c4cf22": [
@@ -16284,31 +16266,12 @@
   "ea554474cc70fee7": ["Myślenie (", ["size"], ")"],
   "22ba416cc0703a37": ["Zapisywanie grup (", ["size"], ")"],
   "e1a9aced12e88551": "AI",
-  "5dfd863132be98bb": "Zwiń wszystkie grupy",
-  "ddfd4f17133ccb0b": "Rozwiń wszystkie grupy",
-  "346845cf4d72087c": "Grupy intencji pull requesta",
-  "51132ea7f7d6b719": "Zwiń grupę",
-  "2be364bec60ff861": "Rozwiń grupę",
-  "1a3ca3bd0b241515": "Oznacz grupę jako nieprzejrzaną",
+  "c1b8ec9fb8cfbbda": ["Pliki w ", ["title"]],
+  "88ce1f748e8e78ad": "Pliki grupy intencji pull requesta",
   "2508fa43c815852f": "Wyświetlanie grup według reguł podczas analizy AI.",
-  "6c905d693e898e88": "Intencje",
   "778305c92ec6ba9f": "Grupowanie AI nie powiodło się",
-  "d2a1d1671981c15c": "Pogrupowano według reguł plików",
-  "b078390870ee8fb9": [
-    "Wyświetlanie grupy ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6bc7d41e095831d3": "Pokaż wszystkie",
-  "00326f5c7cd888bf": [
-    "Zmieniono nazwę z ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "681220e98409ade7": "Nowe",
+  "ef5958cec18d1a4f": "Mechaniczne",
   "59726cc53009fb06": "Dotyka także",
   "7adad5c4beaec7e8": ["Nie udało się nałożyć ", ["names"]],
   "105c3b2b04dec440": ["Nie udało się zdjąć ", ["names"]],
@@ -24981,6 +24944,7 @@
   "1513a15edb785f58": "Wróć do uruchomienia",
   "a9daa49a2cea608e": "Wróć do pytania",
   "b46c8cabe10d10dc": "Co zrobiło uruchomienie",
+  "6bc7d41e095831d3": "Pokaż wszystkie",
   "fab2b840662befd1": "wróć do decyzji",
   "10adc9b6e0f77f91": "wróć do uruchomienia",
   "63b70a451c08e1aa": "wróć do listy",

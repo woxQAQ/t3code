@@ -9,18 +9,27 @@ import type {
 } from "@t3tools/contracts";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
+  BlocksIcon,
+  BookOpenIcon,
   CheckCheckIcon,
+  CheckIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
+  Code2Icon,
+  CogIcon,
   EyeIcon,
-  FilterIcon,
+  FileBoxIcon,
+  FilePlus2Icon,
+  FlaskConicalIcon,
+  LanguagesIcon,
   LayersIcon,
+  PackageIcon,
   RefreshCwIcon,
+  SlidersHorizontalIcon,
   TriangleAlertIcon,
-  XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+
+import { cn } from "~/lib/utils";
 
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -32,14 +41,102 @@ import {
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
+import { PullRequestDiffStat } from "./pullRequestPresentation";
 
-const ATTENTION_LABELS = {
+export const ATTENTION_LABELS = {
   tradeoff: msg("Tradeoff to weigh"),
   contract: msg("Contract to check"),
   product: msg("Product call"),
   risk: msg("Risk to judge"),
   accessibility: msg("Accessibility call"),
 } as const satisfies Record<PullRequestReviewGuideAttention["kind"], string>;
+
+export function IntentionGroupIcon({
+  group,
+  className,
+}: {
+  readonly group: ReconciledIntentionGroup;
+  readonly className?: string;
+}) {
+  const baseClass = cn("size-3.5 shrink-0", className);
+  if (group.syntheticKind === "new-since-plan") {
+    return <FilePlus2Icon aria-hidden className={cn(baseClass, "text-warning-foreground")} />;
+  }
+  const normalizedId = group.id.replace(/^rule-/, "");
+  switch (normalizedId) {
+    case "code":
+      return <Code2Icon aria-hidden className={baseClass} />;
+    case "tests":
+      return <FlaskConicalIcon aria-hidden className={baseClass} />;
+    case "config":
+      return <SlidersHorizontalIcon aria-hidden className={baseClass} />;
+    case "dependencies":
+      return <PackageIcon aria-hidden className={baseClass} />;
+    case "docs":
+      return <BookOpenIcon aria-hidden className={baseClass} />;
+    case "translations":
+      return <LanguagesIcon aria-hidden className={baseClass} />;
+    case "generated":
+      return <CogIcon aria-hidden className={baseClass} />;
+    case "other":
+      return <FileBoxIcon aria-hidden className={baseClass} />;
+    default:
+      break;
+  }
+  if (group.kind === "mechanical") {
+    return <CogIcon aria-hidden className={baseClass} />;
+  }
+  if (group.kind === "supporting") {
+    return <BlocksIcon aria-hidden className={baseClass} />;
+  }
+  return <LayersIcon aria-hidden className={baseClass} />;
+}
+
+export function ViewedProgressRing({
+  viewed,
+  total,
+  className,
+}: {
+  readonly viewed: number;
+  readonly total: number;
+  readonly className?: string;
+}) {
+  const ratio = total <= 0 ? 0 : Math.min(1, Math.max(0, viewed / total));
+  const radius = 5;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - ratio);
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 14 14"
+      className={cn("size-3.5 shrink-0 -rotate-90", className)}
+    >
+      <circle
+        cx="7"
+        cy="7"
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        className="opacity-25"
+      />
+      {ratio > 0 ? (
+        <circle
+          cx="7"
+          cy="7"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+          className={ratio >= 1 ? "text-success-foreground" : "text-foreground"}
+        />
+      ) : null}
+    </svg>
+  );
+}
 
 function computeElapsedSeconds(startedAt: string): number {
   const parsed = Date.parse(startedAt);
@@ -88,28 +185,26 @@ export function formatIntentionModelLabel(selection: ModelSelection | undefined)
 export function PullRequestIntentionBar({
   reconciled,
   activeGroup,
-  focusedGroupId,
   filesViewedEnabled,
+  sidebarOpen,
   run,
   running,
   failure,
   canGenerate,
-  onStepGroup,
-  onToggleFocusGroup,
+  onSelectGroup,
   onToggleGroupViewed,
   onUpdateIntentions,
   onRegenerateIntentions,
 }: {
   readonly reconciled: ReconciledIntentionPlan;
   readonly activeGroup: ReconciledIntentionGroup | null;
-  readonly focusedGroupId: string | null;
   readonly filesViewedEnabled: boolean;
+  readonly sidebarOpen: boolean;
   readonly run: PullRequestIntentionRun | null;
   readonly running: boolean;
   readonly failure: string | null;
   readonly canGenerate: boolean;
-  readonly onStepGroup: (delta: -1 | 1) => void;
-  readonly onToggleFocusGroup: (groupId: string | null) => void;
+  readonly onSelectGroup: (group: ReconciledIntentionGroup) => void;
   readonly onToggleGroupViewed: (group: ReconciledIntentionGroup) => void;
   readonly onUpdateIntentions: () => void;
   readonly onRegenerateIntentions: () => void;
@@ -164,12 +259,12 @@ export function PullRequestIntentionBar({
   })();
 
   const groupCount = reconciled.groups.length;
-  if (activeGroup === null || groupCount === 0) {
+  if (groupCount === 0) {
     if (!running) return null;
     return (
       <div
         data-slot="pr-intention-bar"
-        className="@container flex h-9 min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-4 text-xs text-muted-foreground"
+        className="@container flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-3 py-1.5 text-xs text-muted-foreground"
       >
         <span className="flex min-w-0 items-center gap-2">
           <Spinner className="size-3 shrink-0" />
@@ -189,7 +284,6 @@ export function PullRequestIntentionBar({
     );
   }
 
-  const isFocused = focusedGroupId === activeGroup.id;
   const staleSha = reconciled.planHeadSha?.slice(0, 7) ?? null;
   const addedCount = reconciled.addedSincePlanCount;
   const changedCount = reconciled.changedSincePlanCount;
@@ -228,170 +322,169 @@ export function PullRequestIntentionBar({
               )}.`
             : gt`Grouped at earlier commit ${{ sha: staleSha }}.`;
 
+  let totalAdditions = 0;
+  let totalDeletions = 0;
+  let totalViewed = 0;
+  let totalFiles = 0;
+  for (const group of reconciled.groups) {
+    totalAdditions += group.additions;
+    totalDeletions += group.deletions;
+    totalViewed += group.viewedCount;
+    totalFiles += group.totalFiles;
+  }
+
   return (
     <div
       data-slot="pr-intention-bar"
-      className="@container flex h-9 min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-4 text-xs text-muted-foreground"
+      className="@container flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-3 py-1.5 text-xs text-muted-foreground"
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
-          {activeGroup.index + 1} / {groupCount}
-        </span>
-        {activeGroup.syntheticKind === "new-since-plan" ? (
-          <Badge size="sm" variant="warning">
-            <T context="files added after last grouping">New</T>
-          </Badge>
-        ) : activeGroup.kind === "mechanical" ? (
-          <Badge size="sm" variant="secondary">
-            <T context="mechanical intention group">Mechanical</T>
-          </Badge>
-        ) : null}
-        <SharedTooltipTrigger
-          render={
-            <span className="min-w-0 truncate font-medium text-foreground">
-              {activeGroup.title}
-            </span>
-          }
-          label={
-            activeGroup.summary.trim() !== "" ? (
-              <span className="block max-w-xs whitespace-normal">{activeGroup.summary}</span>
-            ) : (
-              activeGroup.title
-            )
-          }
-          side="bottom"
-        />
-        {activeGroup.attention !== null ? (
-          <SharedTooltipTrigger
-            render={<span className="flex shrink-0 items-center text-warning-foreground" />}
-            label={
-              <span className="block max-w-xs whitespace-normal">
-                <strong className="font-medium">
-                  {resolve(ATTENTION_LABELS[activeGroup.attention.kind])}:
-                </strong>{" "}
-                {activeGroup.attention.note}
-              </span>
-            }
-            side="bottom"
-          >
-            <EyeIcon aria-label={gt`Look closely`} className="size-3.5" />
-          </SharedTooltipTrigger>
-        ) : null}
-        {activeGroup.changedCount > 0 ? (
-          <Badge size="sm" variant="warning">
-            {gt`${plural(
-              { count: activeGroup.changedCount },
-              {
-                one: part`${{ count: activeGroup.changedCount }} changed`,
-                other: part`${{ count: activeGroup.changedCount }} changed`,
-              },
-            )}`}
-          </Badge>
-        ) : null}
-        {isFocused ? (
-          <Button
-            type="button"
-            size="micro"
-            variant="secondary"
-            onClick={() => onToggleFocusGroup(null)}
-            aria-label={gt`Show all intention groups`}
-          >
-            <T>Focused</T>
-            <XIcon className="size-3" />
-          </Button>
-        ) : groupCount > 1 ? (
+      <div
+        role="tablist"
+        aria-label={gt`Pull request intention groups`}
+        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {reconciled.groups.map((group) => {
+          const isSelected = activeGroup?.id === group.id;
+          const hasStats = group.additions > 0 || group.deletions > 0;
+          return (
+            <SharedTooltipTrigger
+              key={group.id}
+              render={
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => onSelectGroup(group)}
+                  className={cn(
+                    "flex shrink-0 cursor-pointer flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    isSelected
+                      ? "border-foreground/20 bg-accent/75 text-foreground shadow-xs/5"
+                      : "border-transparent bg-muted/25 text-muted-foreground hover:bg-accent/35 hover:text-foreground",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5 text-xs">
+                    <IntentionGroupIcon
+                      group={group}
+                      className={cn(
+                        "size-3.5 shrink-0",
+                        isSelected ? "text-foreground" : "text-muted-foreground",
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        "max-w-44 truncate",
+                        isSelected ? "font-semibold" : "font-medium",
+                        group.allViewed && !isSelected && "opacity-75",
+                      )}
+                    >
+                      {group.title}
+                    </span>
+                    {filesViewedEnabled && group.allViewed ? (
+                      <CheckIcon
+                        aria-label={gt({ context: "file marked as viewed" })`Viewed`}
+                        className="size-3 shrink-0 text-success-foreground"
+                      />
+                    ) : group.attention !== null ? (
+                      <EyeIcon
+                        aria-label={gt`Look closely`}
+                        className="size-3 shrink-0 text-warning-foreground"
+                      />
+                    ) : group.syntheticKind === "new-since-plan" ? (
+                      <span
+                        aria-label={gt({ context: "files added after last grouping" })`New`}
+                        className="size-1.5 shrink-0 rounded-full bg-warning"
+                      />
+                    ) : null}
+                  </span>
+                  <span className="flex items-center gap-1 text-3xs text-muted-foreground tabular-nums">
+                    {hasStats ? (
+                      <>
+                        <PullRequestDiffStat
+                          additions={group.additions}
+                          deletions={group.deletions}
+                          className="font-mono text-3xs"
+                        />
+                        <span aria-hidden className="opacity-50">
+                          ·
+                        </span>
+                      </>
+                    ) : null}
+                    <span>
+                      {gt`${plural(
+                        { count: group.totalFiles },
+                        {
+                          one: part`${{ count: group.totalFiles }} file`,
+                          other: part`${{ count: group.totalFiles }} files`,
+                        },
+                      )}`}
+                    </span>
+                    {group.changedCount > 0 ? (
+                      <span className="text-warning-foreground">
+                        ·{" "}
+                        {gt`${plural(
+                          { count: group.changedCount },
+                          {
+                            one: part`${{ count: group.changedCount }} changed`,
+                            other: part`${{ count: group.changedCount }} changed`,
+                          },
+                        )}`}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              }
+              label={
+                <span className="block max-w-xs whitespace-normal">
+                  <strong className="font-medium">{group.title}</strong>
+                  {group.summary.trim() !== "" ? (
+                    <span className="mt-1 block text-muted-foreground">{group.summary}</span>
+                  ) : null}
+                  {group.attention !== null ? (
+                    <span className="mt-1 block text-warning-foreground">
+                      <strong className="font-medium">
+                        {resolve(ATTENTION_LABELS[group.attention.kind])}:
+                      </strong>{" "}
+                      {group.attention.note}
+                    </span>
+                  ) : null}
+                </span>
+              }
+              side="bottom"
+            />
+          );
+        })}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2 border-l border-border/50 pl-2.5">
+        {!sidebarOpen && filesViewedEnabled && activeGroup !== null ? (
           <SharedTooltipTrigger
             render={
               <Button
                 type="button"
-                size="icon-micro"
-                variant="ghost-muted"
-                aria-label={gt`Focus only this group`}
-                onClick={() => onToggleFocusGroup(activeGroup.id)}
+                size="micro"
+                variant={activeGroup.allViewed ? "secondary" : "outline"}
+                aria-label={activeGroup.allViewed ? gt`Unmark group` : gt`Mark group viewed`}
+                onClick={() => onToggleGroupViewed(activeGroup)}
               />
             }
-            label={gt`Focus only this group`}
+            label={
+              activeGroup.allViewed
+                ? gt`Mark all files in this group unviewed`
+                : gt`Mark all files in this group viewed`
+            }
             side="bottom"
           >
-            <FilterIcon className="size-3" />
-          </SharedTooltipTrigger>
-        ) : null}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        {filesViewedEnabled ? (
-          <>
-            <span className="hidden tabular-nums @lg:inline">
-              <T context="files marked as viewed">
-                <Var>{activeGroup.viewedCount}</Var>/<Var>{activeGroup.totalFiles}</Var> viewed
-              </T>
+            <CheckCheckIcon className="size-3" />
+            <span className="hidden @lg:inline">
+              {activeGroup.allViewed ? <T>Unmark group</T> : <T>Mark group viewed</T>}
             </span>
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="micro"
-                  variant={activeGroup.allViewed ? "secondary" : "outline"}
-                  aria-label={activeGroup.allViewed ? gt`Unmark group` : gt`Mark group viewed`}
-                  onClick={() => onToggleGroupViewed(activeGroup)}
-                />
-              }
-              label={
-                activeGroup.allViewed
-                  ? gt`Mark all files in this group unviewed`
-                  : gt`Mark all files in this group viewed`
-              }
-              side="bottom"
-            >
-              <CheckCheckIcon className="size-3" />
-              <span className="hidden @md:inline">
-                {activeGroup.allViewed ? <T>Unmark group</T> : <T>Mark group viewed</T>}
-              </span>
-            </SharedTooltipTrigger>
-          </>
-        ) : null}
-
-        {groupCount > 1 ? (
-          <div className="flex items-center gap-0.5">
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-micro"
-                  variant="ghost"
-                  disabled={activeGroup.index === 0}
-                  aria-label={gt`Previous intention group`}
-                  onClick={() => onStepGroup(-1)}
-                />
-              }
-              label={gt`Previous group ([)`}
-              side="bottom"
-            >
-              <ChevronLeftIcon className="size-3.5" />
-            </SharedTooltipTrigger>
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-micro"
-                  variant="ghost"
-                  disabled={activeGroup.index >= groupCount - 1}
-                  aria-label={gt`Next intention group`}
-                  onClick={() => onStepGroup(1)}
-                />
-              }
-              label={gt`Next group (])`}
-              side="bottom"
-            >
-              <ChevronRightIcon className="size-3.5" />
-            </SharedTooltipTrigger>
-          </div>
+          </SharedTooltipTrigger>
         ) : null}
 
         {running ? (
           <SharedTooltipTrigger
             render={
-              <span className="flex items-center gap-1.5 rounded-sm bg-muted/60 px-1.5 py-0.5 text-2xs text-foreground">
+              <span className="flex items-center gap-1.5 rounded-sm bg-muted/60 px-2 py-1 text-2xs text-foreground">
                 <Spinner className="size-3 shrink-0" />
                 <span className="max-w-36 truncate">{runningSummaryLabel}</span>
                 {elapsedSeconds > 0 ? (
@@ -453,7 +546,7 @@ export function PullRequestIntentionBar({
             </DropdownMenu>
           </div>
         ) : reconciled.source === "heuristic" ? (
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <SharedTooltipTrigger
               render={
                 <Badge size="sm" variant="secondary">
@@ -533,6 +626,26 @@ export function PullRequestIntentionBar({
             ) : null}
           </div>
         )}
+
+        {filesViewedEnabled && totalFiles > 0 ? (
+          <div className="hidden items-center gap-2 @2xl:flex">
+            {totalAdditions > 0 || totalDeletions > 0 ? (
+              <PullRequestDiffStat
+                additions={totalAdditions}
+                deletions={totalDeletions}
+                className="font-mono text-2xs"
+              />
+            ) : null}
+            <span className="inline-flex items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
+              <ViewedProgressRing viewed={totalViewed} total={totalFiles} />
+              <span>
+                <T context="files marked as viewed">
+                  <Var>{totalViewed}</Var> / <Var>{totalFiles}</Var> viewed
+                </T>
+              </span>
+            </span>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -545,25 +658,21 @@ export function IntentionHeaderBadge({
   readonly group: ReconciledIntentionGroup;
   readonly fileNote: string | undefined;
 }) {
-  const label = `${group.index + 1} · ${group.title}`;
+  if (!fileNote) return null;
   return (
     <SharedTooltipTrigger
       render={
         <span
           data-intention-header-badge=""
-          className="ml-2 inline-flex max-w-44 shrink items-center gap-1 truncate rounded-sm bg-muted/70 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground"
+          className="ml-2 inline-flex max-w-56 shrink items-center truncate rounded-sm bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground"
         >
-          <span className="truncate">{label}</span>
+          <span className="truncate">{fileNote}</span>
         </span>
       }
       label={
         <span className="block max-w-xs whitespace-normal">
-          <strong className="font-medium">
-            <T>
-              Group <Var>{group.index + 1}</Var>: <Var>{group.title}</Var>
-            </T>
-          </strong>
-          {fileNote ? <span className="mt-1 block text-muted-foreground">{fileNote}</span> : null}
+          <strong className="font-medium">{group.title}</strong>
+          <span className="mt-1 block text-muted-foreground">{fileNote}</span>
         </span>
       }
       side="bottom"

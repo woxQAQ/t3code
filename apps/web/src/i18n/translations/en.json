@@ -14024,8 +14024,8 @@
   "01ab7000b556f3e5": "Group by intention (switches to All commits)",
   "c4e6610982dd7794": "Hide viewed files",
   "a66e08aae1c0df14": "Show viewed files",
-  "4a43c2c193a0c8d5": "Hide intention groups",
-  "1dbcd0b887fb9f24": "Show intention groups",
+  "d87bf77ba3b436a9": "Hide group sidebar",
+  "51b10b6cd579adb2": "Show group sidebar",
   "e6aa7d6cb8c10fb1": [
     "Loading ",
     [
@@ -14039,7 +14039,6 @@
     ],
     " diff..."
   ],
-  "d45917737aee7892": "Show all groups",
   "7c7b5c33688f7dbc": [
     "This ",
     [
@@ -14054,6 +14053,7 @@
     " has no file changes."
   ],
   "3d254f51c3c13c52": "This commit has no file changes.",
+  "376c1a919cb09310": "Load more files",
   "dfe5565a158d0542": "Conversations not on the current diff",
   "4133604b272aa20f": "Conversations not on the diff loaded so far",
   "bd862e2901e43c32": [
@@ -14066,8 +14066,9 @@
       }
     ]
   ],
+  "91f05d219b6a4dad": "Resize intention group sidebar",
+  "2ceb59cd0bc382a4": ["Open ", ["group"]],
   "050b22cc7940fd2c": "Resize PR Code files",
-  "376c1a919cb09310": "Load more files",
   "c55f7505a683844c": [
     [
       "term",
@@ -14111,7 +14112,6 @@
   "0c8d232759c5f3af": "Group by intention",
   "cc988b75573bfe24": "Stacked",
   "1ca9279177fc7377": "Split",
-  "cf4a82d7bd371cd2": "No visible files in this intention group.",
   "17767b6a57f72117": [
     "Line ",
     {
@@ -14119,6 +14119,7 @@
       "v": "v"
     }
   ],
+  "cf4a82d7bd371cd2": "No visible files in this intention group.",
   "4f6e53e33e923a3f": "Show full comment",
   "909ecbe2bc11a886": "Could not post the comment",
   "236c1bc899ab6267": [
@@ -14817,7 +14818,9 @@
     "."
   ],
   "e406684fceb8e2bd": ["Grouped at earlier commit ", ["sha"], "."],
+  "346845cf4d72087c": "Pull request intention groups",
   "22f417411b43a1d1": "Look closely",
+  "178c9109b836a84c": "New",
   "fbbe7bcdb2d3a858": [
     [
       "count",
@@ -14828,37 +14831,16 @@
       }
     ]
   ],
-  "ce0746f4c3a9a5ab": "Show all intention groups",
-  "2a64676c4d9cbd11": "Focus only this group",
   "0a62492924e31791": "Unmark group",
   "e18ddee14264d781": "Mark group viewed",
   "79552978683bcf8a": "Mark all files in this group unviewed",
   "2847d7e4fd3fe822": "Mark all files in this group viewed",
-  "581c02d8814bb426": "Previous intention group",
-  "a311bd74d0260953": "Previous group ([)",
-  "28f3ef58460fb204": "Next intention group",
-  "03917a6ff809f072": "Next group (])",
   "2b404b3672908bc1": "More grouping options",
   "7b13dde68a88aef9": ["Using rule-based grouping. Last AI attempt failed: ", ["detail"]],
   "b1d42d413c7d68bc": "Grouped locally by file rules.",
   "eb50c542f43dd3b3": "Projected from this pull request's Review Guide.",
   "a196cacf040feb62": "Intention grouping actions",
   "2f8aa8e8a22f9bcc": "Regenerate groups",
-  "681220e98409ade7": "New",
-  "ef5958cec18d1a4f": "Mechanical",
-  "516ffa09c2f64283": "Focused",
-  "6a56c4658eba7a08": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " viewed"
-  ],
   "9df32a599ab1d299": "Unmark group",
   "1e0cd6ea25b37280": "Mark group viewed",
   "e50af3096aae4161": "Showing rule-based groups while AI analyzes this change.",
@@ -14869,17 +14851,17 @@
   "22ebf0bb21e3d552": "Retry AI grouping",
   "0343714a3612061b": "AI group",
   "25997b52abe2b7b6": "Guide",
-  "7f316876dc6253f4": [
-    "Group ",
+  "99efbda81748f9a4": [
     {
       "i": 1,
       "v": "v"
     },
-    ": ",
+    " / ",
     {
       "i": 2,
       "v": "v"
-    }
+    },
+    " viewed"
   ],
   "63719016a8c942fd": "Reading PR diff...",
   "cafe16e364c4cf22": [
@@ -14898,31 +14880,12 @@
   "ea554474cc70fee7": ["Thinking (", ["size"], ")"],
   "22ba416cc0703a37": ["Writing groups (", ["size"], ")"],
   "e1a9aced12e88551": "AI",
-  "5dfd863132be98bb": "Collapse all groups",
-  "ddfd4f17133ccb0b": "Expand all groups",
-  "346845cf4d72087c": "Pull request intention groups",
-  "51132ea7f7d6b719": "Collapse group",
-  "2be364bec60ff861": "Expand group",
-  "1a3ca3bd0b241515": "Mark group unviewed",
+  "c1b8ec9fb8cfbbda": [["title"], " files"],
+  "88ce1f748e8e78ad": "Pull request intention group files",
   "2508fa43c815852f": "Showing rule-based groups while AI analyzes.",
-  "6c905d693e898e88": "Intentions",
   "778305c92ec6ba9f": "AI grouping failed",
-  "d2a1d1671981c15c": "Grouped by file rules",
-  "b078390870ee8fb9": [
-    "Showing group ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6bc7d41e095831d3": "Show all",
-  "00326f5c7cd888bf": [
-    "Renamed from ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "681220e98409ade7": "New",
+  "ef5958cec18d1a4f": "Mechanical",
   "59726cc53009fb06": "Also touches",
   "7adad5c4beaec7e8": ["Could not put ", ["names"], " on"],
   "105c3b2b04dec440": ["Could not take ", ["names"], " off"],
@@ -23044,6 +23007,7 @@
   "1513a15edb785f58": "Back to run",
   "a9daa49a2cea608e": "Back to question",
   "b46c8cabe10d10dc": "What the run did",
+  "6bc7d41e095831d3": "Show all",
   "fab2b840662befd1": "back to the decision",
   "10adc9b6e0f77f91": "back to the run",
   "63b70a451c08e1aa": "back to the list",

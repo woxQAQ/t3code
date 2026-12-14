@@ -14223,8 +14223,8 @@
   "01ab7000b556f3e5": "Agrupar por intención (cambia a Todos los commits)",
   "c4e6610982dd7794": "Ocultar archivos vistos",
   "a66e08aae1c0df14": "Mostrar archivos vistos",
-  "4a43c2c193a0c8d5": "Ocultar grupos de intención",
-  "1dbcd0b887fb9f24": "Mostrar grupos de intención",
+  "d87bf77ba3b436a9": "Ocultar barra lateral de grupos",
+  "51b10b6cd579adb2": "Mostrar barra lateral de grupos",
   "e6aa7d6cb8c10fb1": [
     "Cargando el diff de la ",
     [
@@ -14238,7 +14238,6 @@
     ],
     "..."
   ],
-  "d45917737aee7892": "Mostrar todos los grupos",
   "7c7b5c33688f7dbc": [
     "Esta ",
     [
@@ -14253,6 +14252,7 @@
     " no tiene cambios en archivos."
   ],
   "3d254f51c3c13c52": "Este commit no tiene cambios en archivos.",
+  "376c1a919cb09310": "Cargar más archivos",
   "dfe5565a158d0542": "Conversaciones que no están en el diff actual",
   "4133604b272aa20f": "Conversaciones que no están en el diff cargado hasta ahora",
   "bd862e2901e43c32": [
@@ -14265,8 +14265,9 @@
       }
     ]
   ],
+  "91f05d219b6a4dad": "Redimensionar barra lateral de grupos por intención",
+  "2ceb59cd0bc382a4": ["Abrir ", ["group"]],
   "050b22cc7940fd2c": "Cambiar el tamaño de los archivos de código de la PR",
-  "376c1a919cb09310": "Cargar más archivos",
   "c55f7505a683844c": [
     "Archivos de la ",
     [
@@ -14310,7 +14311,6 @@
   "0c8d232759c5f3af": "Agrupar por intención",
   "cc988b75573bfe24": "Apilado",
   "1ca9279177fc7377": "Dividido",
-  "cf4a82d7bd371cd2": "No hay archivos visibles en este grupo de intención.",
   "17767b6a57f72117": [
     "Línea ",
     {
@@ -14318,6 +14318,7 @@
       "v": "v"
     }
   ],
+  "cf4a82d7bd371cd2": "No hay archivos visibles en este grupo de intención.",
   "4f6e53e33e923a3f": "Mostrar el comentario completo",
   "909ecbe2bc11a886": "No se pudo publicar el comentario",
   "236c1bc899ab6267": [
@@ -15011,7 +15012,9 @@
     "."
   ],
   "e406684fceb8e2bd": ["Agrupado en el commit anterior ", ["sha"], "."],
+  "346845cf4d72087c": "Grupos de intención del pull request",
   "22f417411b43a1d1": "Revisar de cerca",
+  "178c9109b836a84c": "Nuevo",
   "fbbe7bcdb2d3a858": [
     [
       "count",
@@ -15022,16 +15025,10 @@
       }
     ]
   ],
-  "ce0746f4c3a9a5ab": "Mostrar todos los grupos de intención",
-  "2a64676c4d9cbd11": "Enfocar solo este grupo",
   "0a62492924e31791": "Desmarcar grupo",
   "e18ddee14264d781": "Marcar grupo como visto",
   "79552978683bcf8a": "Marcar todos los archivos de este grupo como no vistos",
   "2847d7e4fd3fe822": "Marcar todos los archivos de este grupo como vistos",
-  "581c02d8814bb426": "Grupo de intención anterior",
-  "a311bd74d0260953": "Grupo anterior ([)",
-  "28f3ef58460fb204": "Siguiente grupo de intención",
-  "03917a6ff809f072": "Siguiente grupo (])",
   "2b404b3672908bc1": "Más opciones de agrupación",
   "7b13dde68a88aef9": [
     "Usando agrupación basada en reglas. Falló el último intento con IA: ",
@@ -15041,21 +15038,6 @@
   "eb50c542f43dd3b3": "Proyectado desde la guía de revisión de este pull request.",
   "a196cacf040feb62": "Acciones de agrupación por intención",
   "2f8aa8e8a22f9bcc": "Regenerar grupos",
-  "681220e98409ade7": "Nuevo",
-  "ef5958cec18d1a4f": "Mecánico",
-  "516ffa09c2f64283": "Enfocado",
-  "6a56c4658eba7a08": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " vistos"
-  ],
   "9df32a599ab1d299": "Desmarcar grupo",
   "1e0cd6ea25b37280": "Marcar grupo como visto",
   "e50af3096aae4161": "Mostrando grupos por reglas mientras la IA analiza este cambio.",
@@ -15066,17 +15048,17 @@
   "22ebf0bb21e3d552": "Reintentar agrupación con IA",
   "0343714a3612061b": "Agrupar con IA",
   "25997b52abe2b7b6": "Guía",
-  "7f316876dc6253f4": [
-    "Grupo ",
+  "99efbda81748f9a4": [
     {
       "i": 1,
       "v": "v"
     },
-    ": ",
+    " / ",
     {
       "i": 2,
       "v": "v"
-    }
+    },
+    " vistos"
   ],
   "63719016a8c942fd": "Leyendo diff del PR...",
   "cafe16e364c4cf22": [
@@ -15095,31 +15077,12 @@
   "ea554474cc70fee7": ["Pensando (", ["size"], ")"],
   "22ba416cc0703a37": ["Escribiendo grupos (", ["size"], ")"],
   "e1a9aced12e88551": "AI",
-  "5dfd863132be98bb": "Contraer todos los grupos",
-  "ddfd4f17133ccb0b": "Expandir todos los grupos",
-  "346845cf4d72087c": "Grupos de intención del pull request",
-  "51132ea7f7d6b719": "Contraer grupo",
-  "2be364bec60ff861": "Expandir grupo",
-  "1a3ca3bd0b241515": "Marcar grupo como no visto",
+  "c1b8ec9fb8cfbbda": ["Archivos de ", ["title"]],
+  "88ce1f748e8e78ad": "Archivos del grupo por intención del pull request",
   "2508fa43c815852f": "Mostrando grupos por reglas mientras la IA analiza.",
-  "6c905d693e898e88": "Intenciones",
   "778305c92ec6ba9f": "Error en la agrupación con IA",
-  "d2a1d1671981c15c": "Agrupado por reglas de archivo",
-  "b078390870ee8fb9": [
-    "Mostrando grupo ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6bc7d41e095831d3": "Mostrar todo",
-  "00326f5c7cd888bf": [
-    "Renombrado desde ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "681220e98409ade7": "Nuevo",
+  "ef5958cec18d1a4f": "Mecánico",
   "59726cc53009fb06": "También toca",
   "7adad5c4beaec7e8": ["No se pudo añadir ", ["names"]],
   "105c3b2b04dec440": ["No se pudo quitar ", ["names"]],
@@ -23336,6 +23299,7 @@
   "1513a15edb785f58": "Volver a la ejecución",
   "a9daa49a2cea608e": "Volver a la pregunta",
   "b46c8cabe10d10dc": "Lo que hizo la ejecución",
+  "6bc7d41e095831d3": "Mostrar todo",
   "fab2b840662befd1": "volver a la decisión",
   "10adc9b6e0f77f91": "volver a la ejecución",
   "63b70a451c08e1aa": "volver a la lista",

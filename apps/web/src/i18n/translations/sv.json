@@ -14155,8 +14155,8 @@
   "01ab7000b556f3e5": "Gruppera efter syfte (byter till Alla commits)",
   "c4e6610982dd7794": "Dölj visade filer",
   "a66e08aae1c0df14": "Visa visade filer",
-  "4a43c2c193a0c8d5": "Dölj syftesgrupper",
-  "1dbcd0b887fb9f24": "Visa syftesgrupper",
+  "d87bf77ba3b436a9": "Dölj gruppsidopanel",
+  "51b10b6cd579adb2": "Visa gruppsidopanel",
   "e6aa7d6cb8c10fb1": [
     "Läser in diff för ",
     [
@@ -14170,7 +14170,6 @@
     ],
     "..."
   ],
-  "d45917737aee7892": "Visa alla grupper",
   "7c7b5c33688f7dbc": [
     "Den här ",
     [
@@ -14185,6 +14184,7 @@
     " har inga filändringar."
   ],
   "3d254f51c3c13c52": "Den här commiten har inga filändringar.",
+  "376c1a919cb09310": "Läs in fler filer",
   "dfe5565a158d0542": "Konversationer som inte finns i den aktuella diffen",
   "4133604b272aa20f": "Konversationer som inte finns i den diff som lästs in hittills",
   "bd862e2901e43c32": [
@@ -14197,8 +14197,9 @@
       }
     ]
   ],
+  "91f05d219b6a4dad": "Ändra storlek på sidopanelen för avsiktsgrupper",
+  "2ceb59cd0bc382a4": ["Öppna ", ["group"]],
   "050b22cc7940fd2c": "Ändra storlek på PR-kodfiler",
-  "376c1a919cb09310": "Läs in fler filer",
   "c55f7505a683844c": [
     "Filer i ",
     [
@@ -14242,7 +14243,6 @@
   "0c8d232759c5f3af": "Gruppera efter syfte",
   "cc988b75573bfe24": "Staplad",
   "1ca9279177fc7377": "Delad",
-  "cf4a82d7bd371cd2": "Inga synliga filer i denna syftesgrupp.",
   "17767b6a57f72117": [
     "Rad ",
     {
@@ -14250,6 +14250,7 @@
       "v": "v"
     }
   ],
+  "cf4a82d7bd371cd2": "Inga synliga filer i denna syftesgrupp.",
   "4f6e53e33e923a3f": "Visa hela kommentaren",
   "909ecbe2bc11a886": "Kunde inte publicera kommentaren",
   "236c1bc899ab6267": [
@@ -14940,7 +14941,9 @@
     "."
   ],
   "e406684fceb8e2bd": ["Grupperad vid tidigare commit ", ["sha"], "."],
+  "346845cf4d72087c": "Pull request-syftesgrupper",
   "22f417411b43a1d1": "Titta närmare",
+  "178c9109b836a84c": "Ny",
   "fbbe7bcdb2d3a858": [
     [
       "count",
@@ -14951,16 +14954,10 @@
       }
     ]
   ],
-  "ce0746f4c3a9a5ab": "Visa alla syftesgrupper",
-  "2a64676c4d9cbd11": "Fokusera endast på denna grupp",
   "0a62492924e31791": "Avmarkera grupp",
   "e18ddee14264d781": "Markera grupp som visad",
   "79552978683bcf8a": "Markera alla filer i denna grupp som olästa",
   "2847d7e4fd3fe822": "Markera alla filer i denna grupp som visade",
-  "581c02d8814bb426": "Föregående syftesgrupp",
-  "a311bd74d0260953": "Föregående grupp ([)",
-  "28f3ef58460fb204": "Nästa syftesgrupp",
-  "03917a6ff809f072": "Nästa grupp (])",
   "2b404b3672908bc1": "Fler grupperingsalternativ",
   "7b13dde68a88aef9": [
     "Använder regelbaserad gruppering. Senaste AI-försöket misslyckades: ",
@@ -14970,21 +14967,6 @@
   "eb50c542f43dd3b3": "Projicerad från denna pull requests granskningsguide.",
   "a196cacf040feb62": "Åtgärder för syftesgruppering",
   "2f8aa8e8a22f9bcc": "Återskapa grupper",
-  "681220e98409ade7": "Ny",
-  "ef5958cec18d1a4f": "Mekanisk",
-  "516ffa09c2f64283": "Fokuserad",
-  "6a56c4658eba7a08": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " visade"
-  ],
   "9df32a599ab1d299": "Avmarkera grupp",
   "1e0cd6ea25b37280": "Markera grupp som visad",
   "e50af3096aae4161": "Visar regelbaserade grupper medan AI analyserar denna ändring.",
@@ -14995,17 +14977,17 @@
   "22ebf0bb21e3d552": "Försök AI-gruppering igen",
   "0343714a3612061b": "AI-gruppera",
   "25997b52abe2b7b6": "Guide",
-  "7f316876dc6253f4": [
-    "Grupp ",
+  "99efbda81748f9a4": [
     {
       "i": 1,
       "v": "v"
     },
-    ": ",
+    " / ",
     {
       "i": 2,
       "v": "v"
-    }
+    },
+    " granskade"
   ],
   "63719016a8c942fd": "Läser PR-diff...",
   "cafe16e364c4cf22": [
@@ -15024,31 +15006,12 @@
   "ea554474cc70fee7": ["Tänker (", ["size"], ")"],
   "22ba416cc0703a37": ["Skriver grupper (", ["size"], ")"],
   "e1a9aced12e88551": "AI",
-  "5dfd863132be98bb": "Fäll ihop alla grupper",
-  "ddfd4f17133ccb0b": "Expandera alla grupper",
-  "346845cf4d72087c": "Pull request-syftesgrupper",
-  "51132ea7f7d6b719": "Fäll ihop grupp",
-  "2be364bec60ff861": "Expandera grupp",
-  "1a3ca3bd0b241515": "Markera grupp som oläst",
+  "c1b8ec9fb8cfbbda": ["Filer i ", ["title"]],
+  "88ce1f748e8e78ad": "Filer i pull request-avsiktsgruppen",
   "2508fa43c815852f": "Visar regelbaserade grupper under AI-analysen.",
-  "6c905d693e898e88": "Syften",
   "778305c92ec6ba9f": "AI-gruppering misslyckades",
-  "d2a1d1671981c15c": "Grupperat efter filregler",
-  "b078390870ee8fb9": [
-    "Visar grupp ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6bc7d41e095831d3": "Visa alla",
-  "00326f5c7cd888bf": [
-    "Omdöpt från ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "681220e98409ade7": "Ny",
+  "ef5958cec18d1a4f": "Mekanisk",
   "59726cc53009fb06": "Berör även",
   "7adad5c4beaec7e8": ["Kunde inte lägga till ", ["names"]],
   "105c3b2b04dec440": ["Kunde inte ta bort ", ["names"]],
@@ -23184,6 +23147,7 @@
   "1513a15edb785f58": "Tillbaka till körningen",
   "a9daa49a2cea608e": "Tillbaka till frågan",
   "b46c8cabe10d10dc": "Vad körningen gjorde",
+  "6bc7d41e095831d3": "Visa alla",
   "fab2b840662befd1": "tillbaka till beslutet",
   "10adc9b6e0f77f91": "tillbaka till körningen",
   "63b70a451c08e1aa": "tillbaka till listan",

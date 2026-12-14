@@ -231,6 +231,7 @@ type ReviewAnnotation = DiffLineAnnotation<ReviewAnnotationGroup>;
 const COMMIT_PAGE_SIZE = 10;
 
 const PULL_REQUEST_FILE_TREE_STORAGE_KEY = "t3code.pullRequestFileTreeOpen";
+const PULL_REQUEST_INTENTION_TREE_STORAGE_KEY = "t3code.pullRequestIntentionTreeOpen";
 const PULL_REQUEST_GROUP_BY_STORAGE_KEY = "t3code.pullRequestCodeGroupBy";
 const PullRequestCodeGroupBy = Schema.Literals(["directory", "intention"]);
 
@@ -581,16 +582,17 @@ function PullRequestCodeTab({
     false,
     Schema.Boolean,
   );
+  const [intentionTreeOpen, setIntentionTreeOpen] = useLocalStorage(
+    PULL_REQUEST_INTENTION_TREE_STORAGE_KEY,
+    true,
+    Schema.Boolean,
+  );
   const [groupBy, setGroupBy] = useLocalStorage(
     PULL_REQUEST_GROUP_BY_STORAGE_KEY,
     "directory",
     PullRequestCodeGroupBy,
   );
   const [hideViewedFiles, setHideViewedFiles] = useState(false);
-  const [focusedGroupState, setFocusedGroupState] = useState<{
-    readonly scope: string;
-    readonly groupId: string | null;
-  }>({ scope: "", groupId: null });
   const [activeGroupState, setActiveGroupState] = useState<{
     readonly scope: string;
     readonly groupId: string | null;
@@ -652,7 +654,6 @@ function PullRequestCodeTab({
     setVisibleCommitCount(COMMIT_PAGE_SIZE);
     setOrphansOpen(false);
     setHideViewedFiles(false);
-    setFocusedGroupState({ scope: scopeKey, groupId: null });
     setActiveGroupState({ scope: scopeKey, groupId: null });
     setInternalReveal(null);
     setSliceState({ key: scopeKey, cursor: null, slices: NO_SLICES });
@@ -948,28 +949,17 @@ function PullRequestCodeTab({
     isFileViewed,
     isFileViewedStale,
   });
-  const requestedFocusedGroupId =
-    focusedGroupState.scope === scopeKey ? focusedGroupState.groupId : null;
-  const focusedGroupId =
-    effectiveGroupBy === "intention" &&
-    requestedFocusedGroupId !== null &&
-    intentions.reconciled.groups.some((group) => group.id === requestedFocusedGroupId)
-      ? requestedFocusedGroupId
-      : null;
   const requestedActiveGroupId =
     activeGroupState.scope === scopeKey ? activeGroupState.groupId : null;
   const activeIntentionGroup =
     effectiveGroupBy !== "intention"
       ? null
-      : focusedGroupId !== null
-        ? (intentions.reconciled.groups.find((group) => group.id === focusedGroupId) ?? null)
-        : ((requestedActiveGroupId !== null
-            ? intentions.reconciled.groups.find((group) => group.id === requestedActiveGroupId)
-            : undefined) ??
-          intentions.reconciled.groups[0] ??
-          null);
-  const setFocusedGroupId = (next: string | null) =>
-    setFocusedGroupState({ scope: scopeKey, groupId: next });
+      : ((requestedActiveGroupId !== null
+          ? intentions.reconciled.groups.find((group) => group.id === requestedActiveGroupId)
+          : undefined) ??
+        intentions.reconciled.groups[0] ??
+        null);
+  const sidebarOpen = effectiveGroupBy === "intention" ? intentionTreeOpen : fileTreeOpen;
   const keepVisiblePath = internalReveal?.path ?? revealRequest?.path ?? linkPath;
   // A requested file stays visible so a jump to a hidden test or viewed file still lands.
   const filesAfterTestFilter = hideTestFiles
@@ -998,7 +988,7 @@ function PullRequestCodeTab({
           filesAfterViewedFilter,
           intentions.reconciled,
           resolveFileDiffPath,
-          focusedGroupId,
+          activeIntentionGroup?.id ?? null,
         )
       : filesAfterViewedFilter;
   const draftFile =
@@ -1016,17 +1006,17 @@ function PullRequestCodeTab({
       setSelectedLines(null);
     }
   }
-  const filePaths = files.map((file) => resolveFileDiffPath(file));
-  const fileTreeEntries = diffFileTreeEntries(files, (file, path) => {
+  const resolveFileStatForTree = (file: FileDiffMetadata, path: string) => {
     const stat = sourceFileStats.get(buildFileDiffRenderKey(file)) ?? getDiffLineStat([file]);
     if (stat.additions === 0 && stat.deletions === 0) {
       const withheld = omittedFileStats.get(path);
       if (withheld) return withheld;
     }
     return stat;
-  });
-  const fileStatusByPath = new Map(
-    diffFileTreeEntries(loadedFiles).map((entry) => [entry.path, entry.status]),
+  };
+  const fileTreeEntries = diffFileTreeEntries(files, resolveFileStatForTree);
+  const allFileTreeEntriesByPath = new Map(
+    diffFileTreeEntries(loadedFiles, resolveFileStatForTree).map((entry) => [entry.path, entry]),
   );
   const threadsByPath = reviewThreadsByPath(detail.reviewThreads);
   // File membership does not guarantee a rendered hunk for the thread.
@@ -1268,14 +1258,14 @@ function PullRequestCodeTab({
       const viewedMark = filesViewedEnabled
         ? `e${isFileViewed(path) ? "v" : ""}${isFileViewedStale(path) ? "s" : ""}`
         : "";
-      const intentionGroup =
-        effectiveGroupBy === "intention" && focusedGroupId === null
-          ? intentions.reconciled.groupByPath.get(path)
-          : undefined;
+      const intentionFileNote =
+        effectiveGroupBy === "intention"
+          ? (intentions.reconciled.fileNoteByPath.get(path) ?? "")
+          : "";
       const intentionMark =
-        intentionGroup === undefined
+        effectiveGroupBy !== "intention" || activeIntentionGroup === null
           ? ""
-          : `g${intentionGroup.index}:${intentionGroup.id}:${intentions.reconciled.fileNoteByPath.get(path) ?? ""}`;
+          : `g${activeIntentionGroup.index}:${activeIntentionGroup.id}:${intentionFileNote}`;
       return {
         id: fileKey,
         type: "diff" as const,
@@ -1319,30 +1309,6 @@ function PullRequestCodeTab({
   );
   const handleCodeViewScroll = useStableCallback((scrollTop: number, source: object) => {
     codeViewScroll.onScroll(scrollTop, source);
-    if (effectiveGroupBy !== "intention" || focusedGroupId !== null) return;
-    const instance = viewerHandleRef.current?.getInstance();
-    if (!instance) return;
-    const container = instance.getContainerElement();
-    if (!container) return;
-    const topEdge = container.getBoundingClientRect().top + 36;
-    let topItemId: string | null = null;
-    for (const entry of instance.getRenderedItems()) {
-      const bounds = entry.element?.getBoundingClientRect();
-      if (!bounds) continue;
-      if (bounds.bottom > topEdge) {
-        topItemId = entry.id;
-        break;
-      }
-    }
-    if (topItemId === null) return;
-    const path = annotatedFilesByKey.get(topItemId)?.path;
-    const nextGroup = path === undefined ? undefined : intentions.reconciled.groupByPath.get(path);
-    if (nextGroup === undefined) return;
-    setActiveGroupState((current) =>
-      current.scope === scopeKey && current.groupId === nextGroup.id
-        ? current
-        : { scope: scopeKey, groupId: nextGroup.id },
-    );
   });
   const sentinelRef = (node: HTMLDivElement | null) => {
     if (node === null || !canLoadNextSlice) return;
@@ -1401,21 +1367,19 @@ function PullRequestCodeTab({
     codeViewReveal.request(item.id, range);
   };
 
-  const revealIntentionPath = (
-    path: string,
-    options?: { readonly line?: number; readonly exitFocusIfNeeded?: boolean },
-  ) => {
-    if (options?.exitFocusIfNeeded === true && focusedGroupId !== null) {
-      const focused = intentions.reconciled.groups.find((group) => group.id === focusedGroupId);
-      if (focused === undefined || !focused.files.some((file) => file.path === path)) {
-        setFocusedGroupId(null);
-      }
+  const revealIntentionPath = (path: string, options?: { readonly line?: number }) => {
+    const ownerGroup = intentions.reconciled.groupByPath.get(path);
+    if (ownerGroup !== undefined && ownerGroup.id !== activeIntentionGroup?.id) {
+      setActiveGroupState({ scope: scopeKey, groupId: ownerGroup.id });
     }
     const range: SelectedLineRange | undefined =
       options?.line !== undefined
         ? { start: options.line, end: options.line, side: "additions" }
         : undefined;
-    if (items.some((candidate) => resolveFileDiffPath(candidate.fileDiff) === path)) {
+    if (
+      (ownerGroup === undefined || ownerGroup.id === activeIntentionGroup?.id) &&
+      items.some((candidate) => resolveFileDiffPath(candidate.fileDiff) === path)
+    ) {
       revealFile(path, range);
       return;
     }
@@ -1428,14 +1392,9 @@ function PullRequestCodeTab({
 
   const selectIntentionGroup = (group: ReconciledIntentionGroup) => {
     setActiveGroupState({ scope: scopeKey, groupId: group.id });
-    if (focusedGroupId !== null && focusedGroupId !== group.id) {
-      setFocusedGroupId(group.id);
-      return;
-    }
-    const targetFile = group.files.find((file) => file.loaded) ?? group.files[0];
-    if (targetFile !== undefined) {
-      revealIntentionPath(targetFile.path);
-    }
+    codeViewScroll.discard();
+    const container = viewerHandleRef.current?.getInstance()?.getContainerElement();
+    if (container) container.scrollTop = 0;
   };
 
   const stepIntentionGroup = (delta: -1 | 1) => {
@@ -1468,9 +1427,6 @@ function PullRequestCodeTab({
       onSelectedCommitChange(null);
     }
     setGroupBy(next);
-    if (next === "directory") {
-      setFocusedGroupId(null);
-    }
   };
 
   const toggleAllFiles = () => {
@@ -1631,23 +1587,17 @@ function PullRequestCodeTab({
     if (item.type !== "diff") return null;
     const entry = annotatedFilesByKey.get(item.id);
     if (!entry) return null;
-    const intentionGroup =
-      effectiveGroupBy === "intention" && focusedGroupId === null
-        ? intentions.reconciled.groupByPath.get(entry.path)
-        : undefined;
+    const intentionGroup = effectiveGroupBy === "intention" ? activeIntentionGroup : null;
     const markdownButton = canPreviewMarkdownFile(entry.fileDiff, entry.path) ? (
       <MarkdownPreviewToggleButton
         previewing={entry.markdownPreview}
         onToggle={() => setFileMarkdownPreview(entry.fileKey, !entry.markdownPreview)}
       />
     ) : null;
-    if (intentionGroup === undefined) return markdownButton;
-    const badge = (
-      <IntentionHeaderBadge
-        group={intentionGroup}
-        fileNote={intentions.reconciled.fileNoteByPath.get(entry.path)}
-      />
-    );
+    const fileNote =
+      intentionGroup !== null ? intentions.reconciled.fileNoteByPath.get(entry.path) : undefined;
+    if (intentionGroup === null || !fileNote) return markdownButton;
+    const badge = <IntentionHeaderBadge group={intentionGroup} fileNote={fileNote} />;
     return markdownButton === null ? (
       badge
     ) : (
@@ -1965,7 +1915,8 @@ function PullRequestCodeTab({
   const scopeLabel = selectedCommit ? selectedCommit.messageHeadline : gt`All commits`;
   const reportedFileCount = selectedCommit ? selectedCommit.changedFiles : detail.changedFiles;
   const scopeFileCount = hideTestFiles ? 0 : (reportedFileCount ?? 0);
-  const fileCount = Math.max(scopeFileCount, files.length);
+  const totalVisibleFiles = effectiveGroupBy === "intention" ? filesAfterViewedFilter : files;
+  const fileCount = Math.max(scopeFileCount, totalVisibleFiles.length);
   const fileCountSuffix =
     nextCursor !== null && (scopeFileCount === 0 || scopeFileCount < fileCount) ? "+" : "";
   const usePullRequestViewedCount =
@@ -1975,7 +1926,7 @@ function PullRequestCodeTab({
     filesViewed.viewedCount <= fileCount;
   const viewedCount = usePullRequestViewedCount
     ? filesViewed.viewedCount
-    : filePaths.filter(isFileViewed).length;
+    : totalVisibleFiles.map((file) => resolveFileDiffPath(file)).filter(isFileViewed).length;
   const viewedCountSuffix =
     !usePullRequestViewedCount &&
     (nextCursor !== null || files.length < fileCount) &&
@@ -2442,25 +2393,29 @@ function PullRequestCodeTab({
               <Toggle
                 aria-label={
                   effectiveGroupBy === "intention"
-                    ? fileTreeOpen
-                      ? gt`Hide intention groups`
-                      : gt`Show intention groups`
-                    : fileTreeOpen
+                    ? sidebarOpen
+                      ? gt`Hide group sidebar`
+                      : gt`Show group sidebar`
+                    : sidebarOpen
                       ? gt`Hide file tree`
                       : gt`Show file tree`
                 }
                 variant="ghost"
                 size="sm"
-                pressed={fileTreeOpen}
-                onPressedChange={(pressed) => setFileTreeOpen(Boolean(pressed))}
+                pressed={sidebarOpen}
+                onPressedChange={(pressed) => {
+                  const next = Boolean(pressed);
+                  if (effectiveGroupBy === "intention") setIntentionTreeOpen(next);
+                  else setFileTreeOpen(next);
+                }}
               />
             }
             label={
               effectiveGroupBy === "intention"
-                ? fileTreeOpen
-                  ? gt`Hide intention groups`
-                  : gt`Show intention groups`
-                : fileTreeOpen
+                ? sidebarOpen
+                  ? gt`Hide group sidebar`
+                  : gt`Show group sidebar`
+                : sidebarOpen
                   ? gt`Hide file tree`
                   : gt`Show file tree`
             }
@@ -2481,6 +2436,13 @@ function PullRequestCodeTab({
   const answeredIntentionRevealNonce = useRef<number | null>(null);
   const answerReveal = useEffectEvent(() => {
     if (revealRequest !== null && answeredRevealNonce.current !== revealRequest.nonce) {
+      if (effectiveGroupBy === "intention") {
+        const owner = intentions.reconciled.groupByPath.get(revealRequest.path);
+        if (owner !== undefined && owner.id !== activeIntentionGroup?.id) {
+          setActiveGroupState({ scope: scopeKey, groupId: owner.id });
+          return;
+        }
+      }
       if (!items.some((item) => resolveFileDiffPath(item.fileDiff) === revealRequest.path)) {
         if (canLoadNextSlice) loadNextSlice();
       } else {
@@ -2489,6 +2451,13 @@ function PullRequestCodeTab({
       }
     }
     if (internalReveal !== null && answeredInternalRevealNonce.current !== internalReveal.nonce) {
+      if (effectiveGroupBy === "intention") {
+        const owner = intentions.reconciled.groupByPath.get(internalReveal.path);
+        if (owner !== undefined && owner.id !== activeIntentionGroup?.id) {
+          setActiveGroupState({ scope: scopeKey, groupId: owner.id });
+          return;
+        }
+      }
       if (!items.some((item) => resolveFileDiffPath(item.fileDiff) === internalReveal.path)) {
         if (canLoadNextSlice) loadNextSlice();
       } else {
@@ -2519,7 +2488,6 @@ function PullRequestCodeTab({
     answeredIntentionRevealNonce.current = intentionRevealRequest.nonce;
     if (commit !== null) onSelectedCommitChange(null);
     setGroupBy("intention");
-    setFocusedGroupId(null);
     const matchedGroup =
       intentionRevealRequest.groupId === undefined
         ? undefined
@@ -2649,6 +2617,13 @@ function PullRequestCodeTab({
     }
     const key = `${scopeKey}:${revealUrl}`;
     if (answeredLink.current === key) return;
+    if (effectiveGroupBy === "intention" && pendingLinkPath !== null) {
+      const owner = intentions.reconciled.groupByPath.get(pendingLinkPath);
+      if (owner !== undefined && owner.id !== activeIntentionGroup?.id) {
+        setActiveGroupState({ scope: scopeKey, groupId: owner.id });
+        return;
+      }
+    }
     if (
       !pendingLinkPath ||
       !items.some((item) => resolveFileDiffPath(item.fileDiff) === pendingLinkPath)
@@ -2737,22 +2712,13 @@ function PullRequestCodeTab({
     return withToolbar(rawSlicesView);
   }
 
-  if (items.length === 0 && nextCursor === null) {
-    if (focusedGroupId !== null) {
-      return withToolbar(
-        <div className="flex flex-wrap items-center gap-2 px-4 py-5 text-sm text-muted-foreground">
-          <p>
-            <T>No visible files in this intention group.</T>
-          </p>
-          <InlineButton onClick={() => setFocusedGroupId(null)}>{gt`Show all groups`}</InlineButton>
-          {hiddenViewedFilesLabel !== null ? (
-            <InlineButton onClick={() => setHideViewedFiles(false)}>
-              {gt`Show viewed files`}
-            </InlineButton>
-          ) : null}
-        </div>,
-      );
-    }
+  const emptyIntentionGroupNotice =
+    effectiveGroupBy === "intention" &&
+    intentions.reconciled.groups.length > 0 &&
+    items.length === 0 &&
+    nextCursor === null;
+
+  if (items.length === 0 && nextCursor === null && !emptyIntentionGroupNotice) {
     if (hiddenViewedFilesLabel !== null && files.length === 0) {
       return withToolbar(
         <div className="flex flex-wrap items-center gap-2 px-4 py-5 text-sm text-muted-foreground">
@@ -2793,7 +2759,7 @@ function PullRequestCodeTab({
   }
 
   // Wait here rather than in the viewer's own placeholder, so panel focus stays on this scroller.
-  if (!workerPoolReady) {
+  if (!workerPoolReady && !emptyIntentionGroupNotice) {
     return withToolbar(diffLoading);
   }
 
@@ -2805,6 +2771,36 @@ function PullRequestCodeTab({
     else orphanFiles.set(thread.path, [thread]);
   }
 
+  const loadMoreFilesFooter =
+    nextCursor === null ? null : (
+      <div className="shrink-0 border-t border-border/60 p-2">
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className="w-full"
+          disabled={diffQuery.isPending}
+          onClick={diffQuery.error !== null ? () => diffQuery.refresh() : loadNextSlice}
+        >
+          {diffQuery.error !== null
+            ? gt`Retry`
+            : diffQuery.isPending
+              ? gt`Loading more files...`
+              : gt`Load more files`}
+        </Button>
+      </div>
+    );
+
+  const nextUnviewedGroup =
+    effectiveGroupBy === "intention" && activeIntentionGroup !== null
+      ? (intentions.reconciled.groups.find(
+          (group) => group.id !== activeIntentionGroup.id && !group.allViewed,
+        ) ??
+        intentions.reconciled.groups[
+          (activeIntentionGroup.index + 1) % intentions.reconciled.groups.length
+        ])
+      : undefined;
+
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col">
       {toolbar}
@@ -2812,14 +2808,13 @@ function PullRequestCodeTab({
         <PullRequestIntentionBar
           reconciled={intentions.reconciled}
           activeGroup={activeIntentionGroup}
-          focusedGroupId={focusedGroupId}
           filesViewedEnabled={filesViewedEnabled}
+          sidebarOpen={sidebarOpen}
           run={intentions.run}
           running={intentions.running}
           failure={intentions.failure}
           canGenerate={intentions.canGenerate}
-          onStepGroup={stepIntentionGroup}
-          onToggleFocusGroup={setFocusedGroupId}
+          onSelectGroup={selectIntentionGroup}
           onToggleGroupViewed={toggleIntentionGroupViewed}
           onUpdateIntentions={() => void intentions.generate({ force: false })}
           onRegenerateIntentions={() => void intentions.generate({ force: true })}
@@ -2883,6 +2878,36 @@ function PullRequestCodeTab({
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
+        {effectiveGroupBy === "intention" && intentionTreeOpen ? (
+          <FileExplorerPane
+            side="left"
+            resizable
+            storageKey="t3code:intention-file-tree-width"
+            defaultWidth={272}
+            defaultWidthFraction={0.3}
+            minWidth={200}
+            resizeLabel={gt`Resize intention group sidebar`}
+          >
+            <PullRequestIntentionTree
+              reconciled={intentions.reconciled}
+              activeGroup={activeIntentionGroup}
+              filesViewedEnabled={filesViewedEnabled}
+              scopeKey={scopeKey}
+              fileEntriesByPath={allFileTreeEntriesByPath}
+              run={intentions.run}
+              running={intentions.running}
+              failure={intentions.failure}
+              canGenerate={intentions.canGenerate}
+              onToggleGroupViewed={toggleIntentionGroupViewed}
+              onSelectFile={(path) => revealIntentionPath(path)}
+              onSelectTouch={(path, line) =>
+                revealIntentionPath(path, line === undefined ? undefined : { line })
+              }
+              onRegenerateIntentions={() => void intentions.generate({ force: true })}
+              footer={loadMoreFilesFooter}
+            />
+          </FileExplorerPane>
+        ) : null}
         <div
           className="relative min-h-0 min-w-0 flex-1"
           aria-keyshortcuts="Space Shift+Space"
@@ -2907,32 +2932,63 @@ function PullRequestCodeTab({
             }
           }}
         >
-          {/* The viewer must own its scroll element to position virtual rows within it. */}
-          <FileViewedToggleContext value={fileViewedToggle}>
-            <StyledDiffCodeView<ReviewAnnotationGroup>
-              className="@container h-full overflow-auto [scrollbar-gutter:stable]"
-              containerRef={(node) => {
-                // Pierre sets tabIndex -1 on this root and forwards no data attributes.
-                node?.setAttribute("data-workspace-focus-default", "");
-                scrollerRef(node);
-              }}
-              viewerRef={attachCodeView}
-              onScroll={handleCodeViewScroll}
-              items={items}
-              selectedLines={selectedLines}
-              onSelectedLinesChange={setSelectedLines}
-              options={diffViewOptions}
-              renderCodeViewFooter={renderCodeViewFooter}
-              renderHeaderPrefix={renderHeaderPrefix}
-              renderHeaderFilenameSuffix={renderHeaderFilenameSuffix}
-              renderHeaderMetadata={renderHeaderMetadata}
-              renderAnnotation={renderAnnotation}
-              unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${CUT_LINES_CSS}`}
-            />
-          </FileViewedToggleContext>
+          {emptyIntentionGroupNotice ? (
+            <div
+              ref={scrollerRef}
+              tabIndex={-1}
+              data-workspace-focus-default
+              className="flex h-full flex-wrap content-start items-center gap-2 overflow-auto px-4 py-5 text-sm text-muted-foreground outline-none"
+            >
+              <p>
+                <T>No visible files in this intention group.</T>
+              </p>
+              {hiddenViewedFilesLabel !== null ? (
+                <InlineButton onClick={() => setHideViewedFiles(false)}>
+                  {gt`Show viewed files`}
+                </InlineButton>
+              ) : null}
+              {hiddenTestFilesLabel !== null ? (
+                <InlineButton onClick={() => setHideTestFiles(false)}>
+                  {gt`Show test files`}
+                </InlineButton>
+              ) : null}
+              {nextUnviewedGroup !== undefined &&
+              activeIntentionGroup !== null &&
+              nextUnviewedGroup.id !== activeIntentionGroup.id ? (
+                <InlineButton onClick={() => selectIntentionGroup(nextUnviewedGroup)}>
+                  {gt`Open ${{ group: nextUnviewedGroup.title }}`}
+                </InlineButton>
+              ) : null}
+            </div>
+          ) : (
+            /* The viewer must own its scroll element to position virtual rows within it. */
+            <FileViewedToggleContext value={fileViewedToggle}>
+              <StyledDiffCodeView<ReviewAnnotationGroup>
+                className="@container h-full overflow-auto [scrollbar-gutter:stable]"
+                containerRef={(node) => {
+                  // Pierre sets tabIndex -1 on this root and forwards no data attributes.
+                  node?.setAttribute("data-workspace-focus-default", "");
+                  scrollerRef(node);
+                }}
+                viewerRef={attachCodeView}
+                onScroll={handleCodeViewScroll}
+                items={items}
+                selectedLines={selectedLines}
+                onSelectedLinesChange={setSelectedLines}
+                options={diffViewOptions}
+                renderCodeViewFooter={renderCodeViewFooter}
+                renderHeaderPrefix={renderHeaderPrefix}
+                renderHeaderFilenameSuffix={renderHeaderFilenameSuffix}
+                renderHeaderMetadata={renderHeaderMetadata}
+                renderAnnotation={renderAnnotation}
+                unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${CUT_LINES_CSS}`}
+              />
+            </FileViewedToggleContext>
+          )}
         </div>
-        {fileTreeOpen ? (
+        {effectiveGroupBy === "directory" && fileTreeOpen ? (
           <FileExplorerPane
+            side="right"
             resizable
             storageKey="t3code:diff-file-tree-width"
             defaultWidth={320}
@@ -2940,89 +2996,20 @@ function PullRequestCodeTab({
             minWidth={192}
             resizeLabel={gt`Resize PR Code files`}
           >
-            {effectiveGroupBy === "intention" ? (
-              <PullRequestIntentionTree
-                reconciled={intentions.reconciled}
-                activeGroupId={activeIntentionGroup?.id ?? null}
-                focusedGroupId={focusedGroupId}
-                filesViewedEnabled={filesViewedEnabled}
-                scopeKey={scopeKey}
-                fileStatusByPath={fileStatusByPath}
-                run={intentions.run}
-                running={intentions.running}
-                failure={intentions.failure}
-                canGenerate={intentions.canGenerate}
-                onSelectGroup={selectIntentionGroup}
-                onToggleFocusGroup={setFocusedGroupId}
-                onToggleGroupViewed={toggleIntentionGroupViewed}
-                onSelectFile={(path) => revealIntentionPath(path, { exitFocusIfNeeded: true })}
-                onSelectTouch={(path, line) =>
-                  revealIntentionPath(path, {
-                    ...(line === undefined ? {} : { line }),
-                    exitFocusIfNeeded: true,
-                  })
-                }
-                onRegenerateIntentions={() => void intentions.generate({ force: true })}
-                footer={
-                  nextCursor === null ? null : (
-                    <div className="shrink-0 border-t border-border/60 p-2">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        className="w-full"
-                        disabled={diffQuery.isPending}
-                        onClick={
-                          diffQuery.error !== null ? () => diffQuery.refresh() : loadNextSlice
-                        }
-                      >
-                        {diffQuery.error !== null
-                          ? gt`Retry`
-                          : diffQuery.isPending
-                            ? gt`Loading more files...`
-                            : gt`Load more files`}
-                      </Button>
-                    </div>
-                  )
-                }
-              />
-            ) : (
-              <DiffFileTree
-                ariaLabel={gt`${select(
-                  { term },
-                  {
-                    mr: "Merge request",
-                    cr: "Change request",
-                    other: "Pull request",
-                  },
-                )} #${{ number: detail.number }} files`}
-                entries={fileTreeEntries}
-                expansionKey={scopeKey}
-                onSelectFile={revealFile}
-                footer={
-                  nextCursor === null ? null : (
-                    <div className="shrink-0 border-t border-border/60 p-2">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        className="w-full"
-                        disabled={diffQuery.isPending}
-                        onClick={
-                          diffQuery.error !== null ? () => diffQuery.refresh() : loadNextSlice
-                        }
-                      >
-                        {diffQuery.error !== null
-                          ? gt`Retry`
-                          : diffQuery.isPending
-                            ? gt`Loading more files...`
-                            : gt`Load more files`}
-                      </Button>
-                    </div>
-                  )
-                }
-              />
-            )}
+            <DiffFileTree
+              ariaLabel={gt`${select(
+                { term },
+                {
+                  mr: "Merge request",
+                  cr: "Change request",
+                  other: "Pull request",
+                },
+              )} #${{ number: detail.number }} files`}
+              entries={fileTreeEntries}
+              expansionKey={scopeKey}
+              onSelectFile={revealFile}
+              footer={loadMoreFilesFooter}
+            />
           </FileExplorerPane>
         ) : null}
       </div>

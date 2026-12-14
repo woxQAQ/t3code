@@ -16,6 +16,7 @@ const FILE_CONTENT_MIN_WIDTH = 256;
  */
 export function FileExplorerPane({
   resizable,
+  side = "right",
   children,
   storageKey = "t3code.fileExplorerWidth",
   defaultWidth = 256,
@@ -24,6 +25,7 @@ export function FileExplorerPane({
   resizeLabel,
 }: {
   resizable: boolean;
+  side?: "left" | "right";
   children: ReactNode;
   storageKey?: string;
   defaultWidth?: number;
@@ -39,7 +41,7 @@ export function FileExplorerPane({
     defaultWidth: responsiveDefaultWidth,
     minWidth,
     maxWidth,
-    edge: "left",
+    edge: side === "left" ? "right" : "left",
   });
 
   return (
@@ -66,7 +68,11 @@ export function FileExplorerPane({
       aria-label={gt`File explorer`}
       className={cn(
         "relative flex min-h-0 min-w-0 shrink-0 bg-background",
-        resizable ? "border-l border-border/60" : "flex-1",
+        resizable
+          ? side === "left"
+            ? "border-r border-border/60"
+            : "border-l border-border/60"
+          : "flex-1",
       )}
       style={
         resizable
@@ -80,6 +86,12 @@ export function FileExplorerPane({
       {resizable ? (
         <RightPanelResizeHandle
           handlers={handlers}
+          {...(side === "left"
+            ? {
+                className:
+                  "left-auto right-0 [&>span]:left-auto [&>span]:right-0 [&>span]:translate-x-1/2",
+              }
+            : {})}
           label={resizeLabel ?? gt`Resize file explorer`}
           tabIndex={0}
           aria-valuenow={width}
@@ -87,13 +99,14 @@ export function FileExplorerPane({
           aria-valuemax={maxWidth}
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey) return;
+            const delta = side === "left" ? -16 : 16;
             let nextWidth: number;
             switch (event.key) {
               case "ArrowLeft":
-                nextWidth = width + 16;
+                nextWidth = width + delta;
                 break;
               case "ArrowRight":
-                nextWidth = width - 16;
+                nextWidth = width - delta;
                 break;
               case "Home":
                 nextWidth = minWidth;
