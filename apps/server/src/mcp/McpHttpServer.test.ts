@@ -48,6 +48,7 @@ import * as PreviewManager from "../preview/Manager.ts";
 
 import * as DeviceService from "../device/DeviceService.ts";
 import * as GitManager from "../git/GitManager.ts";
+import * as PullRequestIntentionService from "../pullRequest/PullRequestIntentionService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerConfig from "../config.ts";
@@ -1480,6 +1481,7 @@ it.effect(
             Layer.mergeAll(
               McpToolAccessTestkit.liveThreadsLayer,
               Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(PullRequestIntentionService.PullRequestIntentionService)({}),
               Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
               Layer.mock(PullRequestService.PullRequestService)({
                 servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
@@ -1595,6 +1597,7 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
           Layer.mergeAll(
             McpToolAccessTestkit.liveThreadsLayer,
             Layer.mock(ProjectService.ProjectService)({}),
+            Layer.mock(PullRequestIntentionService.PullRequestIntentionService)({}),
             Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
             // A `gh auth token` stuck on the secret service never hands back an answer in time.
             Layer.mock(PullRequestService.PullRequestService)({

@@ -20027,10 +20027,8 @@
   "dec43e2a35a7a286": "Modelo de la guía de revisión",
   "6250776b73dd2d26": "No se guardó el modelo de la guía de revisión",
   "74892f6cb1b355a4": "Usar un modelo distinto para la guía de revisión",
-  "d1f96a83a6c484a2": "Tus preferencias para las guías de revisión: qué mostrar primero, en qué detenerse o qué omitir. El formato y la cobertura de la guía no cambian.",
   "4b3db949f2222922": "Restablecer las instrucciones de guías de revisión al valor predeterminado",
   "4d26c41ab19b17bb": "Instrucciones de la guía de revisión",
-  "e9ac4ff71923dfa0": "Muestra las interfaces de servicio antes que las implementaciones. Omite los archivos de pruebas salvo que cambien el comportamiento. Limita los resúmenes a dos frases.",
   "a1cdf339b1317c22": "Usa la plantilla de pull request del repositorio cuando la tenga.",
   "851cfdd5c0526192": "Restablecer las plantillas de pull request al valor predeterminado",
   "1bc708752a0c225c": "Seguir las plantillas de pull request",
@@ -21253,7 +21251,6 @@
   "832b284d4c15ebee": "Guías de revisión (beta)",
   "6dcb9d27a381bc78": "pull request pr revisión guiada guía recorrido beta experimental",
   "e8e2f9a0ecbe0493": "pull request pr revisión guiada guía resumen mantenedor",
-  "2188f8c4a49df39f": "pull request pr revisión guiada guía preferencias gusto prompt personalizado",
   "461a015c5a76d153": "comandos scripts configuración ejecutar servidor de desarrollo checkout worktree t3.json importar",
   "fa837fdbe5649031": "carpetas seguidas multi repo espacio de trabajo code-workspace volver a escanear añadir carpeta",
   "56530cce23d87a06": "Icono del entorno",
@@ -23505,6 +23502,212 @@
   ],
   "0308991226fe08fa": "Contenido",
   "b825dfe132b2b0c3": "Tabla de contenido",
-  "e28b6e260d9b5de2": "Tabla de contenido",
-  "116e070456e1efca": ["Tabla de contenido: ", ["section"]]
+  "116e070456e1efca": ["Tabla de contenido: ", ["section"]],
+  "09b351ce36321636": "Otros cambios",
+  "91957f1f409be5dc": "Configuración y archivos raíz",
+  "b028727780c3a717": "Archivos fuente conectados y pruebas emparejadas agrupados por dependencias de importación.",
+  "7ef315d5038f7515": "Cambios relacionados agrupados por área de módulo.",
+  "b8a0c02f35d8ca60": "Pruebas",
+  "f0acbf1967cbb637": "Archivos de prueba independientes sin un archivo fuente modificado coincidente.",
+  "e609b94b4bf4bc47": "Documentación",
+  "12ba1cde5b02a5b6": "Actualizaciones de documentación y Markdown.",
+  "93f8ba731ef1bbed": "Generados, snapshots y lockfiles",
+  "b22e20bf3a7b96d1": "Lockfiles, salida generada, fixtures y snapshots.",
+  "af452d16b41c7190": "Cambios de código fuente adicionales no ubicados en un grupo anterior.",
+  "1c051d5e88f8f55a": "Pruebas adicionales",
+  "47a05cdd86459703": "Archivos de prueba no ubicados en un grupo anterior.",
+  "c33ac653a2837a98": "Fixtures y snapshots",
+  "2408c5a168898eda": "Fixtures de prueba, mocks y snapshots.",
+  "158e4b124ac59eba": "Actualizaciones de documentación y texto.",
+  "abd73b68faa5eb33": "Generados y lockfiles",
+  "617926c078511e29": "Salida generada y lockfiles de dependencias.",
+  "21378f7968b4619c": ["Nuevo desde ", ["sha"]],
+  "b10979534b331c52": [
+    "Archivos agregados después de la última agrupación en ",
+    ["sha"],
+    ". Actualiza los grupos para ubicarlos."
+  ],
+  "0ff21d7db9433b6c": "Agrupar archivos del pull request por directorio",
+  "c7ea765c44b99b6a": "Agrupar archivos del pull request por intención",
+  "0c1d39b5e10271af": "Siguiente grupo de intención del pull request",
+  "8d0b7beff7bbd642": "Grupo de intención anterior del pull request",
+  "49486a5740ba457e": "Marcar grupo de intención actual como no visto",
+  "1e87422a7d750dbe": "Marcar grupo de intención actual como visto",
+  "a5a3e3465a5c8c6c": "Actualizar grupos de intención del pull request",
+  "d740bd67747a65da": "Regenerar grupos de intención del pull request desde cero",
+  "1fa5848811dcc79d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo visto oculto"],
+        "other": [["count"], " archivos vistos ocultos"]
+      }
+    ]
+  ],
+  "5a4a6d7853f5c09d": "Agrupar archivos por",
+  "75073f82ae5c9841": "Agrupar por directorio",
+  "20278141b1684427": "Agrupar por intención",
+  "01ab7000b556f3e5": "Agrupar por intención (cambia a Todos los commits)",
+  "c4e6610982dd7794": "Ocultar archivos vistos",
+  "a66e08aae1c0df14": "Mostrar archivos vistos",
+  "4a43c2c193a0c8d5": "Ocultar grupos de intención",
+  "1dbcd0b887fb9f24": "Mostrar grupos de intención",
+  "d45917737aee7892": "Mostrar todos los grupos",
+  "122132ae4e0f0399": "Ocultar archivos vistos",
+  "36d8ebc408962ce5": "Agrupar por directorio",
+  "0c8d232759c5f3af": "Agrupar por intención",
+  "cf4a82d7bd371cd2": "No hay archivos visibles en este grupo de intención.",
+  "6a9ea4e27b52e997": "Compromiso a evaluar",
+  "05af7be3f60232d4": "Contrato a revisar",
+  "9deaa90630aae137": "Decisión de producto",
+  "0093997a9f74e808": "Riesgo a evaluar",
+  "6082dc68af484cbc": "Decisión de accesibilidad",
+  "7b73299a022940df": "Agrupado en un commit anterior.",
+  "244935da157945f3": [
+    "Agrupado en ",
+    ["sha"],
+    ": ",
+    [
+      "added",
+      "plural",
+      {
+        "one": [["added"], " archivo nuevo"],
+        "other": [["added"], " archivos nuevos"]
+      }
+    ],
+    " y ",
+    [
+      "changed",
+      "plural",
+      {
+        "one": [["changed"], " archivo modificado"],
+        "other": [["changed"], " archivos modificados"]
+      }
+    ],
+    "."
+  ],
+  "f8f8bf4ea3d9d1a1": [
+    "Agrupado en ",
+    ["sha"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo nuevo"],
+        "other": [["count"], " archivos nuevos"]
+      }
+    ],
+    "."
+  ],
+  "de55632944849ce5": [
+    "Agrupado en ",
+    ["sha"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo modificado"],
+        "other": [["count"], " archivos modificados"]
+      }
+    ],
+    "."
+  ],
+  "e406684fceb8e2bd": ["Agrupado en el commit anterior ", ["sha"], "."],
+  "22f417411b43a1d1": "Revisar de cerca",
+  "fbbe7bcdb2d3a858": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modificado"],
+        "other": [["count"], " modificados"]
+      }
+    ]
+  ],
+  "ce0746f4c3a9a5ab": "Mostrar todos los grupos de intención",
+  "2a64676c4d9cbd11": "Enfocar solo este grupo",
+  "0a62492924e31791": "Desmarcar grupo",
+  "e18ddee14264d781": "Marcar grupo como visto",
+  "79552978683bcf8a": "Marcar todos los archivos de este grupo como no vistos",
+  "2847d7e4fd3fe822": "Marcar todos los archivos de este grupo como vistos",
+  "581c02d8814bb426": "Grupo de intención anterior",
+  "a311bd74d0260953": "Grupo anterior ([)",
+  "28f3ef58460fb204": "Siguiente grupo de intención",
+  "03917a6ff809f072": "Siguiente grupo (])",
+  "2b404b3672908bc1": "Más opciones de agrupación",
+  "7153004eff1f8279": [
+    "Usando agrupación estática de respaldo. Falló el último intento con IA: ",
+    ["detail"]
+  ],
+  "5008ca1281f5734f": "Agrupado localmente por importaciones y tipos de archivo.",
+  "eb50c542f43dd3b3": "Proyectado desde la guía de revisión de este pull request.",
+  "a196cacf040feb62": "Acciones de agrupación por intención",
+  "2f8aa8e8a22f9bcc": "Regenerar grupos",
+  "681220e98409ade7": "Nuevo",
+  "ef5958cec18d1a4f": "Mecánico",
+  "516ffa09c2f64283": "Enfocado",
+  "6a56c4658eba7a08": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " vistos"
+  ],
+  "9df32a599ab1d299": "Desmarcar grupo",
+  "1e0cd6ea25b37280": "Marcar grupo como visto",
+  "f4e472a33963c63e": "Agrupando...",
+  "8bd49c48058cb949": "Actualizar grupos",
+  "ff60124a51b263a4": "Actualizar grupos (mantener diseño)",
+  "5d53f378a9d3fd4e": "Regenerar desde cero",
+  "6077ef0e52e8f5eb": "Básico",
+  "22ebf0bb21e3d552": "Reintentar agrupación con IA",
+  "0343714a3612061b": "Agrupar con IA",
+  "25997b52abe2b7b6": "Guía",
+  "7f316876dc6253f4": [
+    "Grupo ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "5dfd863132be98bb": "Contraer todos los grupos",
+  "ddfd4f17133ccb0b": "Expandir todos los grupos",
+  "346845cf4d72087c": "Grupos de intención del pull request",
+  "51132ea7f7d6b719": "Contraer grupo",
+  "2be364bec60ff861": "Expandir grupo",
+  "1a3ca3bd0b241515": "Marcar grupo como no visto",
+  "6c905d693e898e88": "Intenciones",
+  "b078390870ee8fb9": [
+    "Mostrando grupo ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "00326f5c7cd888bf": [
+    "Renombrado desde ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "59726cc53009fb06": "También toca",
+  "aa8c730b9cdff981": "No se pudo agrupar el pull request por intención",
+  "007e24a2b501aacc": "Revisa tu modelo de generación de texto en Configuración → Proveedores.",
+  "9b6cb31b0c8fe70e": "Tus preferencias para las guías de revisión y la agrupación por intención en Código: qué mostrar primero, agrupar, detallar u omitir.",
+  "a0f81a5f1189a7b3": "Muestra las interfaces de servicio antes que las implementaciones. Mantén las migraciones de base de datos en su propio grupo superior y los JSON de i18n en cambios mecánicos.",
+  "4baaba196ab99216": "pull request pr guía revisión intención grupo agrupación preferencias instrucciones prompt"
 }

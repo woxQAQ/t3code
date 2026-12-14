@@ -86,6 +86,7 @@ import {
 } from "./settingsSecrets.ts";
 
 export {
+  resolvePullRequestIntentionModelSelection,
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
 } from "@t3tools/shared/serverSettings";

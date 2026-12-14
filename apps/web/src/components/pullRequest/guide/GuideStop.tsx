@@ -8,6 +8,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronUpIcon,
+  CodeIcon,
   EyeIcon,
   FileIcon,
   MessageCircleQuestionIcon,
@@ -56,6 +57,7 @@ export function GuideStop({
   onAsk,
   onFinish,
   onOpenFile,
+  onOpenStopInCode,
 }: {
   stop: PullRequestReviewGuideStop;
   index: number;
@@ -72,6 +74,7 @@ export function GuideStop({
   onAsk: ((question: string) => void) | null;
   onFinish: (() => void) | null;
   onOpenFile: (path: string) => void;
+  onOpenStopInCode?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -106,6 +109,13 @@ export function GuideStop({
               <ChevronDownIcon aria-hidden className={cn(railOpen && "rotate-180")} />
             </CollapsibleTrigger>
             <div className="flex items-center gap-1">
+              {onOpenStopInCode !== undefined &&
+              (stop.excerpts.length > 0 || stop.files.length > 0) ? (
+                <Button size="xs" variant="outline" onClick={onOpenStopInCode}>
+                  <CodeIcon aria-hidden />
+                  <T>Open in Code</T>
+                </Button>
+              ) : null}
               <Button
                 size="icon-xs"
                 variant="outline"

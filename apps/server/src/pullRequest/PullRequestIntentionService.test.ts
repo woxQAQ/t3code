@@ -1,0 +1,361 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  type PullRequestActivity,
+  type PullRequestDetail,
+  type PullRequestDiffResult,
+  type PullRequestRef,
+  type PullRequestReviewGuide,
+} from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+
+import * as PullRequestIntentions from "../persistence/PullRequestIntentions.ts";
+import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as PullRequestIntentionService from "./PullRequestIntentionService.ts";
+import * as PullRequestService from "./PullRequestService.ts";
+
+const projectId = ProjectId.make("project-1");
+const reference: PullRequestRef = {
+  projectId,
+  host: "github.com",
+  repository: "external/other-repo",
+  number: 42,
+};
+
+const samplePatch = [
+  "diff --git a/packages/contracts/src/a.ts b/packages/contracts/src/a.ts",
+  "new file mode 100644",
+  "--- /dev/null",
+  "+++ b/packages/contracts/src/a.ts",
+  "@@ -0,0 +1,2 @@",
+  "+export const a = 1;",
+  "diff --git a/apps/server/src/b.ts b/apps/server/src/b.ts",
+  "new file mode 100644",
+  "--- /dev/null",
+  "+++ b/apps/server/src/b.ts",
+  "@@ -0,0 +1,2 @@",
+  "+export const b = 2;",
+  "diff --git a/apps/server/src/b.test.ts b/apps/server/src/b.test.ts",
+  "new file mode 100644",
+  "--- /dev/null",
+  "+++ b/apps/server/src/b.test.ts",
+  "@@ -0,0 +1,2 @@",
+  "+expect(b).toBe(2);",
+].join("\n");
+
+const makeDetail = (headSha: string): PullRequestDetail =>
+  ({
+    provider: "github",
+    projectId,
+    projectTitle: "Local Project",
+    workspaceRoot: "/tmp/local-project",
+    repository: "external/other-repo",
+    number: 42,
+    title: "Add feature without local checkout",
+    body: "Works even when local project is a different repo.",
+    url: "https://github.com/external/other-repo/pull/42",
+    baseBranch: "main",
+    headBranch: "feat/no-checkout",
+    headSha,
+  }) as PullRequestDetail;
+
+const makeActivity = (
+  commits: ReadonlyArray<{ oid: string; messageHeadline: string }>,
+): PullRequestActivity => ({
+  comments: [],
+  commentCount: 0,
+  commentsTruncated: false,
+  reviewThreads: [],
+  commits: commits.map((commit) => ({
+    ...commit,
+    committedDate: "2026-12-15T00:00:00.000Z",
+  })),
+});
+
+const makeGuide = (
+  headSha: string,
+  generatedAt = "2026-12-15T00:00:00.000Z",
+): PullRequestReviewGuide => ({
+  headSha,
+  generatedAt,
+  modelSelection: {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-5-mini",
+  },
+  stops: [
+    {
+      title: "Contracts from guide",
+      summary: "Stop 1",
+      attention: null,
+      excerpts: [
+        { path: "packages/contracts/src/a.ts", side: "new", start: 1, end: 2, caption: "Contract" },
+      ],
+      files: [{ path: "apps/server/src/b.ts" }, { path: "apps/server/src/b.test.ts" }],
+      notes: [],
+      questions: [],
+    },
+  ],
+});
+
+const makeTestLayer = (options: {
+  readonly headShaRef: Ref.Ref<string>;
+  readonly diff?: PullRequestDiffResult;
+  readonly activity?: PullRequestActivity;
+  readonly generateIntentions: TextGeneration.TextGeneration["Service"]["generatePullRequestIntentions"];
+  readonly onStored?: Deferred.Deferred<void>;
+}) => {
+  const sqlite = SqlitePersistence.layerMemory;
+  const guidesRepo = PullRequestReviewGuides.layer.pipe(Layer.provide(sqlite));
+  const rawIntentionsRepo = PullRequestIntentions.layer.pipe(Layer.provide(sqlite));
+  const intentionsRepo =
+    options.onStored === undefined
+      ? rawIntentionsRepo
+      : Layer.effect(
+          PullRequestIntentions.PullRequestIntentionRepository,
+          Effect.gen(function* () {
+            const inner = yield* PullRequestIntentions.PullRequestIntentionRepository;
+            return PullRequestIntentions.PullRequestIntentionRepository.of({
+              get: inner.get,
+              put: (key, plan) =>
+                inner
+                  .put(key, plan)
+                  .pipe(Effect.tap(() => Deferred.succeed(options.onStored!, undefined))),
+            });
+          }),
+        ).pipe(Layer.provide(rawIntentionsRepo));
+
+  return PullRequestIntentionService.layer.pipe(
+    Layer.provideMerge(guidesRepo),
+    Layer.provideMerge(intentionsRepo),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(PullRequestService.PullRequestService, {
+          detail: () => Ref.get(options.headShaRef).pipe(Effect.map(makeDetail)),
+          activity: () =>
+            Effect.succeed(
+              options.activity ??
+                makeActivity([{ oid: "sha-a", messageHeadline: "feat: initial commit" }]),
+            ),
+          diff: () =>
+            Effect.succeed(
+              options.diff ?? {
+                patch: samplePatch,
+                truncated: false,
+                nextCursor: null,
+              },
+            ),
+          stack: () => Effect.succeed(null),
+          invalidate: () => Effect.void,
+        } as unknown as PullRequestService.PullRequestService["Service"]),
+        // Deliberately return no matching local repository so we verify zero-checkout support.
+        Layer.succeed(ProjectService.ProjectService, {
+          getShell: () => Effect.succeedNone,
+        } as unknown as ProjectService.ProjectService["Service"]),
+        // Review guides are off by default; fast intentions must still run.
+        ServerSettings.layerTest({ reviewGuidesEnabled: false }),
+        Layer.succeed(ProviderRegistry.ProviderRegistry, {
+          getProviders: Effect.succeed([]),
+        } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
+        Layer.succeed(
+          TextGeneration.TextGeneration,
+          TextGeneration.TextGeneration.of({
+            generateCommitMessage: () => Effect.die("unused"),
+            generatePrContent: () => Effect.die("unused"),
+            generateBranchName: () => Effect.die("unused"),
+            generateThreadTitle: () => Effect.die("unused"),
+            generateReviewGuide: () => Effect.die("unused"),
+            generateTranscriptionPostProcessing: () => Effect.die("unused"),
+            generatePullRequestIntentions: options.generateIntentions,
+          }),
+        ),
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    ),
+  );
+};
+
+it.effect("reuses a fresh ReviewGuide at 0ms and 0 LLM calls", () =>
+  Effect.gen(function* () {
+    const headShaRef = yield* Ref.make("sha-a");
+    const llmCalls = yield* Ref.make(0);
+
+    yield* Effect.gen(function* () {
+      const guides = yield* PullRequestReviewGuides.PullRequestReviewGuideRepository;
+      const service = yield* PullRequestIntentionService.PullRequestIntentionService;
+      yield* guides.put(
+        { host: "github.com", repository: "external/other-repo", number: 42 },
+        makeGuide("sha-a"),
+      );
+
+      const got = yield* service.get(reference);
+      assert.equal(got.plan?.source, "guide");
+      assert.equal(got.plan?.groups[0]?.title, "Contracts from guide");
+
+      const gen = yield* service.generate(reference);
+      assert.equal(gen.started, false);
+      assert.equal(gen.plan?.source, "guide");
+      assert.equal(yield* Ref.get(llmCalls), 0);
+    }).pipe(
+      Effect.provide(
+        makeTestLayer({
+          headShaRef,
+          generateIntentions: () =>
+            Ref.update(llmCalls, (n) => n + 1).pipe(Effect.as({ groups: [] })),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect(
+  "generates fast intentions without a local checkout, prefers fresh fast@B over stale guide@A, and passes anchor previousPlan",
+  () =>
+    Effect.gen(function* () {
+      const headShaRef = yield* Ref.make("sha-b");
+      const stored = yield* Deferred.make<void>();
+      const capturedInputs = yield* Ref.make<
+        ReadonlyArray<TextGeneration.PullRequestIntentionsGenerationInput>
+      >([]);
+
+      yield* Effect.gen(function* () {
+        const guides = yield* PullRequestReviewGuides.PullRequestReviewGuideRepository;
+        const service = yield* PullRequestIntentionService.PullRequestIntentionService;
+        yield* guides.put(
+          { host: "github.com", repository: "external/other-repo", number: 42 },
+          makeGuide("sha-a"),
+        );
+
+        const started = yield* service.generate(reference);
+        assert.equal(started.started, true);
+        assert.equal(started.run?._tag, "Running");
+
+        yield* Deferred.await(stored);
+
+        const after = yield* service.get(reference);
+        assert.equal(after.plan?.source, "fast");
+        assert.equal(after.plan?.headSha, "sha-b");
+        assert.equal(after.plan?.groups[0]?.title, "Contracts and server");
+        // Omitted test file is deterministically recovered by Layer 3 referee.
+        assert.deepEqual(
+          after.plan?.groups.flatMap((group) => group.files.map((file) => file.path)).sort(),
+          ["apps/server/src/b.test.ts", "apps/server/src/b.ts", "packages/contracts/src/a.ts"],
+        );
+
+        const inputs = yield* Ref.get(capturedInputs);
+        assert.equal(inputs.length, 1);
+        assert.equal(inputs[0]?.previousPlan?.headSha, "sha-a");
+        assert.equal(inputs[0]?.previousPlan?.groups[0]?.title, "Contracts from guide");
+
+        // Once a fresh guide@B is written, get() upgrades seamlessly back to guide@B.
+        yield* guides.put(
+          { host: "github.com", repository: "external/other-repo", number: 42 },
+          makeGuide("sha-b", "2026-12-15T05:00:00.000Z"),
+        );
+        const upgraded = yield* service.get(reference);
+        assert.equal(upgraded.plan?.source, "guide");
+        assert.equal(upgraded.plan?.headSha, "sha-b");
+      }).pipe(
+        Effect.provide(
+          makeTestLayer({
+            headShaRef,
+            onStored: stored,
+            generateIntentions: (input) =>
+              Ref.update(capturedInputs, (list) => [...list, input]).pipe(
+                Effect.as({
+                  groups: [
+                    {
+                      id: "contracts-and-server",
+                      title: "Contracts and server",
+                      summary: "Adds contract and server module.",
+                      kind: "core" as const,
+                      attention: null,
+                      files: [
+                        { path: "packages/contracts/src/a.ts", note: "Contract" },
+                        { path: "apps/server/src/b.ts", note: "Server" },
+                      ],
+                      alsoTouches: [],
+                    },
+                  ],
+                }),
+              ),
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect("interrupts an in-flight older headSha run when a newer headSha starts", () =>
+  Effect.gen(function* () {
+    const headShaRef = yield* Ref.make("sha-old");
+    const firstStarted = yield* Deferred.make<void>();
+    const firstInterrupted = yield* Deferred.make<void>();
+    const stored = yield* Deferred.make<void>();
+    const callCount = yield* Ref.make(0);
+
+    yield* Effect.gen(function* () {
+      const service = yield* PullRequestIntentionService.PullRequestIntentionService;
+
+      const run1 = yield* service.generate(reference);
+      assert.equal(run1.started, true);
+      yield* Deferred.await(firstStarted);
+
+      yield* Ref.set(headShaRef, "sha-new");
+      const run2 = yield* service.generate(reference);
+      assert.equal(run2.started, true);
+      assert.equal(run2.currentHeadSha, "sha-new");
+
+      yield* Deferred.await(firstInterrupted);
+      yield* Deferred.await(stored);
+
+      const finalResult = yield* service.get(reference);
+      assert.equal(finalResult.plan?.headSha, "sha-new");
+      assert.equal(finalResult.plan?.groups[0]?.title, "New head group");
+    }).pipe(
+      Effect.provide(
+        makeTestLayer({
+          headShaRef,
+          onStored: stored,
+          generateIntentions: () =>
+            Ref.modify(callCount, (n) => [n + 1, n + 1] as const).pipe(
+              Effect.flatMap((call) =>
+                call === 1
+                  ? Deferred.succeed(firstStarted, undefined).pipe(
+                      Effect.andThen(Effect.never),
+                      Effect.onInterrupt(() => Deferred.succeed(firstInterrupted, undefined)),
+                    )
+                  : Effect.succeed({
+                      groups: [
+                        {
+                          id: "new-head",
+                          title: "New head group",
+                          summary: "Fresh result.",
+                          kind: "core" as const,
+                          attention: null,
+                          files: [
+                            { path: "packages/contracts/src/a.ts", note: "" },
+                            { path: "apps/server/src/b.ts", note: "" },
+                            { path: "apps/server/src/b.test.ts", note: "" },
+                          ],
+                          alsoTouches: [],
+                        },
+                      ],
+                    }),
+              ),
+            ),
+        }),
+      ),
+    );
+  }),
+);

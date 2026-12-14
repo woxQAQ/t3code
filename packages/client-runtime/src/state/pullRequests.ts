@@ -5,6 +5,7 @@ import {
   PullRequestActivity,
   PullRequestDetail as PullRequestDetailSchema,
   PullRequestPreview,
+  PullRequestIntentionResult,
   PullRequestReviewGuideResult,
   PullRequestStack,
   PullRequestListResult,
@@ -1476,6 +1477,7 @@ export interface PullRequestAnswerHandlers {
   readonly filesViewed?: QueryAnswerHandler<PullRequestRef, PullRequestFilesViewedResult>;
   readonly checks?: QueryAnswerHandler<PullRequestRef, PullRequestChecks | null>;
   readonly reviewGuide?: QueryAnswerHandler<PullRequestRef, PullRequestReviewGuideResult>;
+  readonly intentions?: QueryAnswerHandler<PullRequestRef, PullRequestIntentionResult>;
   /** Once per action reply, after the loaded readers show it; unscoped references only. */
   readonly actionReply?: QueryAnswerHandler<PullRequestRef, PullRequestSummary>;
   readonly acceptedEdit?: QueryAnswerHandler<PullRequestRef, PullRequestPendingEdit>;
@@ -1790,6 +1792,17 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       staleTimeMs: 60_000,
       refreshTrigger: refRefreshTrigger,
       ...(onAnswer.reviewGuide === undefined ? {} : { onAnswer: onAnswer.reviewGuide }),
+    }),
+  );
+  const intentions = writableQueryFamily(
+    createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:pull-requests:intentions",
+      persistence: persistQuery(PullRequestIntentionResult),
+      tag: WS_METHODS.pullRequestsIntentions,
+      execute: (input) => routedRequest(WS_METHODS.pullRequestsIntentions, input),
+      staleTimeMs: 60_000,
+      refreshTrigger: refRefreshTrigger,
+      ...(onAnswer.intentions === undefined ? {} : { onAnswer: onAnswer.intentions }),
     }),
   );
   const reviewerCandidates = writableQueryFamily(
@@ -2280,6 +2293,25 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       onSuccess: (target, registry, result) =>
         Effect.sync(() => {
           updateCached(registry, reviewGuide(target), () => result, true);
+        }),
+    }),
+    intentions,
+    generateIntentions: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pull-requests:generate-intentions",
+      tag: WS_METHODS.pullRequestsGenerateIntentions,
+      execute: (input) => routedRequest(WS_METHODS.pullRequestsGenerateIntentions, input),
+      onSuccess: (target, registry, result) =>
+        Effect.sync(() => {
+          const { started: _started, ...intentionResult } = result;
+          updateCached(
+            registry,
+            intentions({
+              environmentId: target.environmentId,
+              input: pullRequestReference(target.input),
+            }),
+            () => intentionResult,
+            true,
+          );
         }),
     }),
     labelCandidates,

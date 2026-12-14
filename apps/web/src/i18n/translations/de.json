@@ -20099,10 +20099,8 @@
   "dec43e2a35a7a286": "Modell für Review-Leitfäden",
   "6250776b73dd2d26": "Modell für Review-Leitfäden nicht gespeichert",
   "74892f6cb1b355a4": "Separates Modell für Review-Leitfäden verwenden",
-  "d1f96a83a6c484a2": "Deine Vorlieben für Review-Leitfäden: was zuerst gezeigt, vertieft oder übersprungen werden soll. Format und Umfang des Leitfadens bleiben gleich.",
   "4b3db949f2222922": "Anweisungen für Review-Leitfäden auf Standard zurücksetzen",
   "4d26c41ab19b17bb": "Anweisungen für Review-Leitfäden",
-  "e9ac4ff71923dfa0": "Service-Schnittstellen vor Implementierungen zeigen. Testdateien überspringen, außer sie ändern Verhalten. Zusammenfassungen auf zwei Sätze beschränken.",
   "a1cdf339b1317c22": "Die Pull-Request-Vorlage des Repositorys verwenden, wenn es eine gibt.",
   "851cfdd5c0526192": "Pull-Request-Vorlagen auf Standard zurücksetzen",
   "1bc708752a0c225c": "Pull-Request-Vorlagen befolgen",
@@ -21341,7 +21339,6 @@
   "832b284d4c15ebee": "Review-Leitfäden (Beta)",
   "6dcb9d27a381bc78": "pull request pr geführtes review leitfaden tour beta experimentell",
   "e8e2f9a0ecbe0493": "pull request pr geführtes review leitfaden kurzfassung maintainer",
-  "2188f8c4a49df39f": "pull request pr geführtes review leitfaden vorlieben geschmack prompt eigener",
   "461a015c5a76d153": "befehle skripte setup ausführen dev-server checkout worktree t3.json import",
   "fa837fdbe5649031": "verfolgte ordner multi repo arbeitsbereich code-workspace neu scannen ordner hinzufügen",
   "56530cce23d87a06": "Umgebungssymbol",
@@ -23575,6 +23572,213 @@
   ],
   "0308991226fe08fa": "Inhalt",
   "b825dfe132b2b0c3": "Inhaltsverzeichnis",
-  "e28b6e260d9b5de2": "Inhaltsverzeichnis",
-  "116e070456e1efca": ["Inhaltsverzeichnis: ", ["section"]]
+  "116e070456e1efca": ["Inhaltsverzeichnis: ", ["section"]],
+  "09b351ce36321636": "Weitere Änderungen",
+  "91957f1f409be5dc": "Konfiguration & Stammdateien",
+  "b028727780c3a717": "Verbundene Quelldateien und zugehörige Tests, gruppiert nach Importabhängigkeiten.",
+  "7ef315d5038f7515": "Verwandte Änderungen, gruppiert nach Modulbereich.",
+  "b8a0c02f35d8ca60": "Tests",
+  "f0acbf1967cbb637": "Eigenständige Testdateien ohne zugehörige geänderte Quelldatei.",
+  "e609b94b4bf4bc47": "Dokumentation",
+  "12ba1cde5b02a5b6": "Aktualisierungen an Dokumentation und Markdown.",
+  "93f8ba731ef1bbed": "Generierte Dateien, Snapshots & Lockfiles",
+  "b22e20bf3a7b96d1": "Lockfiles, generierte Ausgaben, Fixtures und Snapshots.",
+  "af452d16b41c7190": "Weitere Quellcode-Änderungen, die keiner früheren Gruppe zugeordnet wurden.",
+  "1c051d5e88f8f55a": "Weitere Tests",
+  "47a05cdd86459703": "Testdateien, die keiner früheren Gruppe zugeordnet wurden.",
+  "c33ac653a2837a98": "Fixtures & Snapshots",
+  "2408c5a168898eda": "Test-Fixtures, Mocks und Snapshots.",
+  "158e4b124ac59eba": "Aktualisierungen an Dokumentation und Texten.",
+  "abd73b68faa5eb33": "Generierte Dateien & Lockfiles",
+  "617926c078511e29": "Generierte Ausgaben und Abhängigkeits-Lockfiles.",
+  "21378f7968b4619c": ["Neu seit ", ["sha"]],
+  "b10979534b331c52": [
+    "Dateien, die nach der letzten Gruppierung bei ",
+    ["sha"],
+    " hinzugefügt wurden. Aktualisiere die Gruppen, um sie zuzuordnen."
+  ],
+  "0ff21d7db9433b6c": "Pull-Request-Dateien nach Verzeichnis gruppieren",
+  "c7ea765c44b99b6a": "Pull-Request-Dateien nach Absicht gruppieren",
+  "0c1d39b5e10271af": "Nächste Pull-Request-Absichtsgruppe",
+  "8d0b7beff7bbd642": "Vorherige Pull-Request-Absichtsgruppe",
+  "49486a5740ba457e": "Aktuelle Absichtsgruppe als ungesehen markieren",
+  "1e87422a7d750dbe": "Aktuelle Absichtsgruppe als gesehen markieren",
+  "a5a3e3465a5c8c6c": "Pull-Request-Absichtsgruppen aktualisieren",
+  "d740bd67747a65da": "Pull-Request-Absichtsgruppen von Grund auf neu erstellen",
+  "1fa5848811dcc79d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " gesehene Datei ausgeblendet"],
+        "other": [["count"], " gesehene Dateien ausgeblendet"]
+      }
+    ]
+  ],
+  "5a4a6d7853f5c09d": "Dateien gruppieren nach",
+  "75073f82ae5c9841": "Nach Verzeichnis gruppieren",
+  "20278141b1684427": "Nach Absicht gruppieren",
+  "01ab7000b556f3e5": "Nach Absicht gruppieren (wechselt zu Alle Commits)",
+  "c4e6610982dd7794": "Gesehene Dateien ausblenden",
+  "a66e08aae1c0df14": "Gesehene Dateien anzeigen",
+  "4a43c2c193a0c8d5": "Absichtsgruppen ausblenden",
+  "1dbcd0b887fb9f24": "Absichtsgruppen anzeigen",
+  "d45917737aee7892": "Alle Gruppen anzeigen",
+  "122132ae4e0f0399": "Gesehene Dateien ausblenden",
+  "36d8ebc408962ce5": "Nach Verzeichnis gruppieren",
+  "0c8d232759c5f3af": "Nach Absicht gruppieren",
+  "cf4a82d7bd371cd2": "Keine sichtbaren Dateien in dieser Absichtsgruppe.",
+  "6a9ea4e27b52e997": "Abwägung prüfen",
+  "05af7be3f60232d4": "Vertrag prüfen",
+  "9deaa90630aae137": "Produktentscheidung",
+  "0093997a9f74e808": "Risiko bewerten",
+  "6082dc68af484cbc": "Barrierefreiheit prüfen",
+  "7b73299a022940df": "Auf Basis eines früheren Commits gruppiert.",
+  "244935da157945f3": [
+    "Gruppiert bei ",
+    ["sha"],
+    ": ",
+    [
+      "added",
+      "plural",
+      {
+        "one": [["added"], " neue Datei"],
+        "other": [["added"], " neue Dateien"]
+      }
+    ],
+    " und ",
+    [
+      "changed",
+      "plural",
+      {
+        "one": [["changed"], " geänderte Datei"],
+        "other": [["changed"], " geänderte Dateien"]
+      }
+    ],
+    "."
+  ],
+  "f8f8bf4ea3d9d1a1": [
+    "Gruppiert bei ",
+    ["sha"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " neue Datei"],
+        "other": [["count"], " neue Dateien"]
+      }
+    ],
+    "."
+  ],
+  "de55632944849ce5": [
+    "Gruppiert bei ",
+    ["sha"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " geänderte Datei"],
+        "other": [["count"], " geänderte Dateien"]
+      }
+    ],
+    "."
+  ],
+  "e406684fceb8e2bd": ["Gruppiert bei früherem Commit ", ["sha"], "."],
+  "22f417411b43a1d1": "Genauer ansehen",
+  "fbbe7bcdb2d3a858": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " geändert"],
+        "other": [["count"], " geändert"]
+      }
+    ]
+  ],
+  "ce0746f4c3a9a5ab": "Alle Absichtsgruppen anzeigen",
+  "2a64676c4d9cbd11": "Nur diese Gruppe fokussieren",
+  "0a62492924e31791": "Gruppe abwählen",
+  "e18ddee14264d781": "Gruppe als gesehen markieren",
+  "79552978683bcf8a": "Alle Dateien in dieser Gruppe als ungesehen markieren",
+  "2847d7e4fd3fe822": "Alle Dateien in dieser Gruppe als gesehen markieren",
+  "581c02d8814bb426": "Vorherige Absichtsgruppe",
+  "a311bd74d0260953": "Vorherige Gruppe ([)",
+  "28f3ef58460fb204": "Nächste Absichtsgruppe",
+  "03917a6ff809f072": "Nächste Gruppe (])",
+  "2b404b3672908bc1": "Weitere Gruppierungsoptionen",
+  "7153004eff1f8279": [
+    "Statische Fallback-Gruppierung aktiv. Letzter KI-Versuch fehlgeschlagen: ",
+    ["detail"]
+  ],
+  "5008ca1281f5734f": "Lokal nach Importen und Dateitypen gruppiert.",
+  "eb50c542f43dd3b3": "Aus dem Review-Leitfaden dieses Pull Requests abgeleitet.",
+  "a196cacf040feb62": "Aktionen für Absichtsgruppen",
+  "2f8aa8e8a22f9bcc": "Gruppen neu erstellen",
+  "681220e98409ade7": "Neu",
+  "ef5958cec18d1a4f": "Mechanisch",
+  "516ffa09c2f64283": "Fokussiert",
+  "6a56c4658eba7a08": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " gesehen"
+  ],
+  "9df32a599ab1d299": "Gruppe abwählen",
+  "1e0cd6ea25b37280": "Gruppe als gesehen markieren",
+  "f4e472a33963c63e": "Wird gruppiert...",
+  "8bd49c48058cb949": "Gruppen aktualisieren",
+  "ff60124a51b263a4": "Gruppen aktualisieren (Aufbau behalten)",
+  "5d53f378a9d3fd4e": "Von Grund auf neu erstellen",
+  "6077ef0e52e8f5eb": "Einfach",
+  "22ebf0bb21e3d552": "KI-Gruppierung erneut versuchen",
+  "0343714a3612061b": "KI-Gruppierung",
+  "25997b52abe2b7b6": "Leitfaden",
+  "7f316876dc6253f4": [
+    "Gruppe ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "5dfd863132be98bb": "Alle Gruppen einklappen",
+  "ddfd4f17133ccb0b": "Alle Gruppen ausklappen",
+  "346845cf4d72087c": "Absichtsgruppen des Pull Requests",
+  "51132ea7f7d6b719": "Gruppe einklappen",
+  "2be364bec60ff861": "Gruppe ausklappen",
+  "1a3ca3bd0b241515": "Gruppe als ungesehen markieren",
+  "6c905d693e898e88": "Absichten",
+  "b078390870ee8fb9": [
+    "Gruppe ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wird angezeigt"
+  ],
+  "00326f5c7cd888bf": [
+    "Umbenannt von ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "59726cc53009fb06": "Berührt auch",
+  "aa8c730b9cdff981": "Pull Request konnte nicht nach Absicht gruppiert werden",
+  "007e24a2b501aacc": "Prüfe dein Textgenerierungsmodell unter Einstellungen → Anbieter.",
+  "9b6cb31b0c8fe70e": "Deine Präferenzen für Review-Leitfäden und Code-Absichtsgruppierung: was zuerst gezeigt, zusammen gruppiert, genauer betrachtet oder übersprungen werden soll.",
+  "a0f81a5f1189a7b3": "Zeige Service-Schnittstellen vor Implementierungen. Behalte Datenbankmigrationen in einer eigenen Gruppe oben und i18n-JSON in mechanischen Änderungen.",
+  "4baaba196ab99216": "pull request pr review leitfaden absicht gruppe gruppierung präferenzen anweisungen prompt"
 }

@@ -14,6 +14,7 @@ import {
   PullRequestMergeMethod,
   PullRequestReviewVerdict,
   PullRequestReviewDecision,
+  PullRequestIntentionPlan,
   PullRequestReviewGuide,
   PullRequestReviewGuideRun,
   PullRequestState,
@@ -45,6 +46,7 @@ import {
   PullRequestRepositoryInvalidError,
 } from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
+import * as PullRequestIntentionService from "../../../pullRequest/PullRequestIntentionService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 
 const dependencies = [
@@ -59,6 +61,11 @@ const forgeDependencies = [...dependencies, PullRequestService.PullRequestServic
 const guideDependencies = [
   ...dependencies,
   PullRequestReviewGuideService.PullRequestReviewGuideService,
+];
+
+const intentionDependencies = [
+  ...dependencies,
+  PullRequestIntentionService.PullRequestIntentionService,
 ];
 
 const watchDependencies = [...dependencies, PullRequestWatchService.PullRequestWatchService];
@@ -547,6 +554,24 @@ export const ReadPullRequestGuideResult = Schema.Struct({
 });
 export type ReadPullRequestGuideResult = typeof ReadPullRequestGuideResult.Type;
 
+export const ReadPullRequestIntentionsResult = Schema.Struct({
+  ...PullRequestIdentity,
+  plan: Schema.NullOr(PullRequestIntentionPlan),
+  run: Schema.NullOr(PullRequestReviewGuideRun),
+  currentHeadSha: Schema.NullOr(Schema.String),
+  stale: Schema.Boolean.annotate({
+    description: "True when the PR head moved after the plan was generated.",
+  }),
+});
+export type ReadPullRequestIntentionsResult = typeof ReadPullRequestIntentionsResult.Type;
+
+export const GeneratePullRequestIntentionsToolResult = Schema.Struct({
+  ...ReadPullRequestIntentionsResult.fields,
+  started: Schema.Boolean,
+});
+export type GeneratePullRequestIntentionsToolResult =
+  typeof GeneratePullRequestIntentionsToolResult.Type;
+
 const WritePullRequestGuidesTool = Tool.make("write_pull_request_guides", {
   description:
     "Write review guides for up to 20 PRs (the tour in the PR Guide tab). Returns once runs start. Each run takes minutes in a temporary checkout. A run for the same head is joined. Read with `read_pull_request_guide`. Fails while guides are off.",
@@ -579,6 +604,41 @@ const ReadPullRequestGuideTool = Tool.make("read_pull_request_guide", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true);
+
+const ReadPullRequestIntentionsTool = Tool.make("read_pull_request_intentions", {
+  description:
+    "Read a PR's intention groups (projected from a fresh guide or cached fast plan) and run state. Never starts a run.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...GuideTarget.fields,
+  }),
+  success: ReadPullRequestIntentionsResult,
+  failure: PullRequestToolError,
+  dependencies: intentionDependencies,
+})
+  .annotate(Tool.Title, "Read PR intention groups")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true);
+
+const GeneratePullRequestIntentionsTool = Tool.make("generate_pull_request_intentions", {
+  description:
+    "Group a PR's changed files by intention without a local checkout. Reuses a fresh guide or plan unless `force` is true. Read with `read_pull_request_intentions`.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...GuideTarget.fields,
+    force: Schema.optional(Schema.Boolean),
+  }),
+  success: GeneratePullRequestIntentionsToolResult,
+  failure: PullRequestToolError,
+  dependencies: intentionDependencies,
+})
+  .annotate(Tool.Title, "Generate PR intention groups")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true);
 
 export const ThreadPullRequestInput = Schema.Struct({
@@ -981,6 +1041,8 @@ export const PullRequestsToolkit = Toolkit.make(
   UnwatchPullRequestTool,
   WritePullRequestGuidesTool,
   ReadPullRequestGuideTool,
+  ReadPullRequestIntentionsTool,
+  GeneratePullRequestIntentionsTool,
   ReadPullRequestTool,
   ListPullRequestsTool,
   CreatePullRequestTool,

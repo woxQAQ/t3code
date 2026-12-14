@@ -176,6 +176,7 @@ import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegis
 import * as ProviderMaintenanceRunner from "../src/provider/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
+import * as PullRequestIntentionService from "../src/pullRequest/PullRequestIntentionService.ts";
 import * as PullRequestReviewGuideService from "../src/pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../src/pullRequest/PullRequestService.ts";
 import * as DesktopTelemetryReceiver from "../src/resourceTelemetry/DesktopTelemetryReceiver.ts";
@@ -1365,6 +1366,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
         Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+        Layer.mock(PullRequestIntentionService.PullRequestIntentionService)({}),
         Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
         Layer.mock(IssueService.IssueService)({}),
         Layer.mock(AgentMcpServers.AgentMcpServers)({}),

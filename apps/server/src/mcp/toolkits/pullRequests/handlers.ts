@@ -35,6 +35,7 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import { resolveTarget, type ResolvedTarget } from "../../../pullRequest/pullRequestTarget.ts";
+import * as PullRequestIntentionService from "../../../pullRequest/PullRequestIntentionService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
@@ -433,6 +434,7 @@ const pushHooksQuestion = (
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+  const pullRequestIntentions = yield* PullRequestIntentionService.PullRequestIntentionService;
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
@@ -1201,6 +1203,94 @@ const make = Effect.gen(function* () {
             result.guide !== null &&
             result.currentHeadSha !== null &&
             result.guide.headSha !== result.currentHeadSha,
+        };
+      }),
+    ),
+    read_pull_request_intentions: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const [entry] = yield* locateAll([input]);
+        if (entry !== undefined && entry.target === null) {
+          return yield* new PullRequestGuideFailedError({ detail: entry.failure ?? "" });
+        }
+        const project = entry?.project ?? entry?.callerProject;
+        if (entry === undefined || entry.target === null || project === undefined) {
+          return yield* new PullRequestProjectNotFoundError({
+            repository: entry?.target.repository ?? input.repository ?? "",
+          });
+        }
+        const target = entry.target;
+        const result = yield* pullRequestIntentions.get(guideReference(project, target)).pipe(
+          Effect.mapError((error) =>
+            entry.project === undefined &&
+            error._tag === "PullRequestUnavailableError" &&
+            (error.reason === "provider-unsupported" ||
+              error.reason === "repository-without-project")
+              ? new PullRequestProjectNotFoundError({ repository: target.repository })
+              : new PullRequestGuideFailedError({
+                  detail: guideFailureDetail(error),
+                  cause: error,
+                }),
+          ),
+        );
+        return {
+          host: target.host,
+          repository: target.repository,
+          number: target.number,
+          url: target.url,
+          plan: result.plan,
+          run: result.run,
+          currentHeadSha: result.currentHeadSha,
+          stale:
+            result.plan !== null &&
+            result.currentHeadSha !== null &&
+            result.plan.headSha !== result.currentHeadSha,
+        };
+      }),
+    ),
+    generate_pull_request_intentions: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const [entry] = yield* locateAll([input]);
+        if (entry !== undefined && entry.target === null) {
+          return yield* new PullRequestGuideFailedError({ detail: entry.failure ?? "" });
+        }
+        const project = entry?.project ?? entry?.callerProject;
+        if (entry === undefined || entry.target === null || project === undefined) {
+          return yield* new PullRequestProjectNotFoundError({
+            repository: entry?.target.repository ?? input.repository ?? "",
+          });
+        }
+        const target = entry.target;
+        const result = yield* pullRequestIntentions
+          .generate({
+            ...guideReference(project, target),
+            ...(input.force === undefined ? {} : { force: input.force }),
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              entry.project === undefined &&
+              error._tag === "PullRequestUnavailableError" &&
+              (error.reason === "provider-unsupported" ||
+                error.reason === "repository-without-project")
+                ? new PullRequestProjectNotFoundError({ repository: target.repository })
+                : new PullRequestGuideFailedError({
+                    detail: guideFailureDetail(error),
+                    cause: error,
+                  }),
+            ),
+          );
+        return {
+          host: target.host,
+          repository: target.repository,
+          number: target.number,
+          url: target.url,
+          plan: result.plan,
+          run: result.run,
+          currentHeadSha: result.currentHeadSha,
+          stale:
+            result.plan !== null &&
+            result.currentHeadSha !== null &&
+            result.plan.headSha !== result.currentHeadSha,
+          started: result.started,
         };
       }),
     ),

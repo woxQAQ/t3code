@@ -11,6 +11,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildPullRequestIntentionsPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
@@ -244,12 +245,23 @@ export function fromRunner(
     });
   });
 
+  const generatePullRequestIntentions: ProviderTextGeneration["generatePullRequestIntentions"] =
+    Effect.fn(`${name}.generatePullRequestIntentions`)(function* (input) {
+      return yield* run({
+        operation: "generatePullRequestIntentions",
+        cwd: input.cwd,
+        modelSelection: input.modelSelection,
+        ...buildPullRequestIntentionsPrompt(input),
+      });
+    });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generatePullRequestIntentions,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }

@@ -359,3 +359,67 @@ export function orderDiffFilesForReview<F extends OrderableDiffFile>(
 ): ReadonlyArray<F> {
   return orderLikeTree(orderByImportsAndTier(files, pathOf), pathOf);
 }
+
+/** Intra-diff import graph among source files (caller path -> imported target paths). */
+export function extractDiffFileImports<F extends OrderableDiffFile>(
+  files: ReadonlyArray<F>,
+  pathOf: (file: F) => string,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const byPath = new Map<string, F[]>();
+  for (const file of files) {
+    const path = pathOf(file);
+    const list = byPath.get(path);
+    if (list === undefined) byPath.set(path, [file]);
+    else list.push(file);
+  }
+  const sourcePaths = [...byPath.keys()].filter((path) => diffFileTier(path) === "source");
+  const exactPaths = new Set(sourcePaths);
+  const byModulePath = new Map<string, string>();
+  const ambiguousModuleNames = new Set<string>();
+  const byModuleName = new Map<string, string>();
+  for (const path of sourcePaths) {
+    byModulePath.set(stripModuleExtension(path), path);
+    const name = moduleName(path);
+    if (byModuleName.has(name)) ambiguousModuleNames.add(name);
+    byModuleName.set(name, path);
+  }
+  for (const name of ambiguousModuleNames) byModuleName.delete(name);
+
+  const imports = new Map<string, ReadonlySet<string>>();
+  for (const path of sourcePaths) {
+    const lines = byPath
+      .get(path)!
+      .flatMap((file) => [...file.additionLines, ...file.deletionLines]);
+    imports.set(path, importedPaths(path, lines, exactPaths, byModulePath, byModuleName));
+  }
+  return imports;
+}
+
+/** Matches a test or mock path to the source path it most likely covers, or null if none matches. */
+export function findTestedSourcePath(
+  testPath: string,
+  sourcePaths: ReadonlyArray<string>,
+): string | null {
+  const sourceByBase = new Map<string, string>();
+  const sourceByStem = new Map<string, string>();
+  for (const source of sourcePaths) {
+    const base = baseName(source);
+    if (!sourceByBase.has(base)) sourceByBase.set(base, source);
+    sourceByStem.set(stripExtension(source), source);
+  }
+  const directory = testPath.slice(0, testPath.lastIndexOf("/") + 1);
+  const cleanedName = (testPath.split("/").at(-1) ?? "").replace(
+    /\.(?:test|spec|e2e|eval|stories|mocks?|fixtures?|stubs?|fakes?)\..*$/i,
+    "",
+  );
+  const lookup = (map: ReadonlyMap<string, string>, prefixDir: string): string | undefined => {
+    for (let prefix = cleanedName; ;) {
+      const found = map.get(prefixDir + prefix);
+      if (found !== undefined) return found;
+      const dot = prefix.lastIndexOf(".");
+      if (dot <= 0) return undefined;
+      prefix = prefix.slice(0, dot);
+    }
+  };
+  return lookup(sourceByStem, directory) ?? lookup(sourceByBase, "") ?? null;
+}

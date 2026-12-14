@@ -3,7 +3,9 @@ import type {
   ChatAttachment,
   ModelSelection,
   ProjectId,
+  PullRequestIntentionGroupKind,
   PullRequestReviewGuide,
+  PullRequestReviewGuideAttention,
   TextGenerationError,
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
@@ -111,6 +113,63 @@ export type ReviewGuideGenerationResult = Omit<
   "headSha" | "generatedAt" | "modelSelection"
 >;
 
+export interface PullRequestIntentionFileInput {
+  readonly path: string;
+  readonly previousPath?: string | null | undefined;
+  readonly status: "added" | "modified" | "deleted" | "renamed";
+  readonly additions: number;
+  readonly deletions: number;
+  readonly changedSincePreviousPlan?: boolean | undefined;
+}
+
+export interface PullRequestIntentionPreviousGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly kind: PullRequestIntentionGroupKind;
+  readonly files: ReadonlyArray<string>;
+}
+
+export interface PullRequestIntentionsGenerationInput {
+  cwd: string;
+  number: number;
+  title: string;
+  description: string;
+  baseBranch: string;
+  headBranch: string;
+  commits: ReadonlyArray<{ readonly oid: string; readonly messageHeadline: string }>;
+  files: ReadonlyArray<PullRequestIntentionFileInput>;
+  diffPatch: string;
+  stack?: ReadonlyArray<ReviewGuideStackLayer> | undefined;
+  previousPlan?:
+    | {
+        readonly headSha: string;
+        readonly groups: ReadonlyArray<PullRequestIntentionPreviousGroup>;
+      }
+    | undefined;
+  instructions?: string | undefined;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
+export interface PullRequestIntentionsGenerationGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly kind: PullRequestIntentionGroupKind;
+  readonly attention: PullRequestReviewGuideAttention | null;
+  readonly files: ReadonlyArray<{ readonly path: string; readonly note: string }>;
+  readonly alsoTouches: ReadonlyArray<{
+    readonly path: string;
+    readonly line: number | null;
+    readonly note: string;
+  }>;
+}
+
+export interface PullRequestIntentionsGenerationResult {
+  readonly groups: ReadonlyArray<PullRequestIntentionsGenerationGroup>;
+}
+
 export interface TranscriptionPostProcessingInput {
   cwd: string;
   prompt: string;
@@ -145,4 +204,8 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generatePullRequestIntentions: (
+    input: PullRequestIntentionsGenerationInput,
+  ) => Effect.Effect<PullRequestIntentionsGenerationResult, TextGenerationError>;
 }

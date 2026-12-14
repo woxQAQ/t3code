@@ -33,6 +33,7 @@ export function PullRequestGuideTab({
   onAskAboutStop,
   onFinishReview,
   onOpenFile,
+  onOpenStopInCode,
   onTourShown,
 }: {
   environmentId: EnvironmentId;
@@ -49,6 +50,7 @@ export function PullRequestGuideTab({
     | null;
   onFinishReview: (() => void) | null;
   onOpenFile: (path: string) => void;
+  onOpenStopInCode?: ((stop: PullRequestReviewGuideStop, index: number) => void) | undefined;
   onTourShown?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -181,6 +183,7 @@ export function PullRequestGuideTab({
         }
         onFinish={onFinishReview}
         onOpenFile={onOpenFile}
+        onOpenStopInCode={onOpenStopInCode}
       />
     </GuideProseContext>
   );

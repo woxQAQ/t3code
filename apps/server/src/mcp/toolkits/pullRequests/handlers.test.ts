@@ -39,6 +39,7 @@ import {
 } from "../../../orchestration-v2/testkit/pullRequestFixtures.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
+import * as PullRequestIntentionService from "../../../pullRequest/PullRequestIntentionService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -190,6 +191,20 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeed(Option.fromNullishOr(project)),
       listShells: () => Effect.succeed(options.projects ?? (project ? [project] : [])),
+    }),
+    Layer.mock(PullRequestIntentionService.PullRequestIntentionService)({
+      get: () => Effect.succeed({ plan: null, run: null, currentHeadSha: "head-1" }),
+      generate: () =>
+        Effect.succeed({
+          plan: null,
+          run: {
+            _tag: "Running" as const,
+            headSha: "head-1",
+            startedAt: "2026-10-11T00:00:00.000Z",
+          },
+          currentHeadSha: "head-1",
+          started: true,
+        }),
     }),
     Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({
       get: () => Effect.succeed(NO_GUIDE),
@@ -1753,6 +1768,35 @@ describe("source control tools", () => {
         .call("pull_request_update", { requestReviewers: ["nobody"] })
         .pipe(Effect.flip);
       expect(unknown.message).toContain("No reviewer named nobody");
+    }),
+  );
+
+  it.effect("reads and generates pull request intentions without requiring a local checkout", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ thread: branchThread });
+      const read = yield* harness.call("read_pull_request_intentions", {
+        url: "https://github.com/acme/other-repo/pull/99",
+      });
+      expect(read).toMatchObject({
+        host: "github.com",
+        repository: "acme/other-repo",
+        number: 99,
+        plan: null,
+        currentHeadSha: "head-1",
+        stale: false,
+      });
+
+      const generated = yield* harness.call("generate_pull_request_intentions", {
+        url: "https://github.com/acme/other-repo/pull/99",
+        force: true,
+      });
+      expect(generated).toMatchObject({
+        host: "github.com",
+        repository: "acme/other-repo",
+        number: 99,
+        started: true,
+        run: { _tag: "Running", headSha: "head-1" },
+      });
     }),
   );
 });

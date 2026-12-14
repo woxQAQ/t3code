@@ -33,6 +33,7 @@ export function GuideTour({
   onAsk,
   onFinish,
   onOpenFile,
+  onOpenStopInCode,
 }: {
   environmentId: EnvironmentId;
   reference: PullRequestRef;
@@ -43,6 +44,9 @@ export function GuideTour({
   onAsk: ((stop: number, question: string) => void) | null;
   onFinish: (() => void) | null;
   onOpenFile: (path: string) => void;
+  onOpenStopInCode?:
+    | ((stop: PullRequestReviewGuide["stops"][number], index: number) => void)
+    | undefined;
 }) {
   const key = guideProgressKey(guideRunKey(environmentId, reference), guide.headSha);
   const tour = useGuideProgress(key);
@@ -168,6 +172,9 @@ export function GuideTour({
                     }
               }
               onOpenFile={onOpenFile}
+              onOpenStopInCode={
+                onOpenStopInCode === undefined ? undefined : () => onOpenStopInCode(stop, position)
+              }
             />
           )}
         </main>

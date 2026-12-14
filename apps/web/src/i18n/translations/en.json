@@ -19811,10 +19811,8 @@
   "dec43e2a35a7a286": "Review guide model",
   "6250776b73dd2d26": "Review guide model not saved",
   "74892f6cb1b355a4": "Use a separate review guide model",
-  "d1f96a83a6c484a2": "Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.",
   "4b3db949f2222922": "Reset review guide instructions to default",
   "4d26c41ab19b17bb": "Review guide instructions",
-  "e9ac4ff71923dfa0": "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.",
   "a1cdf339b1317c22": "Use the repository's pull request template when it has one.",
   "851cfdd5c0526192": "Reset pull request templates to default",
   "1bc708752a0c225c": "Follow pull request templates",
@@ -21008,7 +21006,6 @@
   "832b284d4c15ebee": "Review guides (beta)",
   "6dcb9d27a381bc78": "pull request pr guided review guide tour beta experimental",
   "e8e2f9a0ecbe0493": "pull request pr guided review guide brief maintainer",
-  "2188f8c4a49df39f": "pull request pr guided review guide preferences taste prompt custom",
   "461a015c5a76d153": "commands scripts setup run dev server checkout worktree t3.json import",
   "fa837fdbe5649031": "tracked folders multi repo workspace code-workspace rescan add folder",
   "56530cce23d87a06": "Environment icon",
@@ -23205,6 +23202,209 @@
   ],
   "0308991226fe08fa": "Contents",
   "b825dfe132b2b0c3": "Table of contents",
-  "e28b6e260d9b5de2": "Table of contents",
-  "116e070456e1efca": ["Table of contents: ", ["section"]]
+  "116e070456e1efca": ["Table of contents: ", ["section"]],
+  "09b351ce36321636": "Other changes",
+  "91957f1f409be5dc": "Configuration & root files",
+  "b028727780c3a717": "Connected source files and paired tests grouped by import dependencies.",
+  "7ef315d5038f7515": "Related changes grouped by module area.",
+  "b8a0c02f35d8ca60": "Tests",
+  "f0acbf1967cbb637": "Standalone test files without a matching changed source file.",
+  "e609b94b4bf4bc47": "Documentation",
+  "12ba1cde5b02a5b6": "Documentation and Markdown updates.",
+  "93f8ba731ef1bbed": "Generated, snapshots & lockfiles",
+  "b22e20bf3a7b96d1": "Lockfiles, generated output, fixtures, and snapshots.",
+  "af452d16b41c7190": "Additional source changes not placed in an earlier group.",
+  "1c051d5e88f8f55a": "Additional tests",
+  "47a05cdd86459703": "Test files not placed in an earlier group.",
+  "c33ac653a2837a98": "Fixtures & snapshots",
+  "2408c5a168898eda": "Test fixtures, mocks, and snapshots.",
+  "158e4b124ac59eba": "Documentation and prose updates.",
+  "abd73b68faa5eb33": "Generated & lockfiles",
+  "617926c078511e29": "Generated output and dependency lockfiles.",
+  "21378f7968b4619c": ["New since ", ["sha"]],
+  "b10979534b331c52": [
+    "Files added after the last grouping at ",
+    ["sha"],
+    ". Update groups to place them."
+  ],
+  "0ff21d7db9433b6c": "Group pull request files by directory",
+  "c7ea765c44b99b6a": "Group pull request files by intention",
+  "0c1d39b5e10271af": "Next pull request intention group",
+  "8d0b7beff7bbd642": "Previous pull request intention group",
+  "49486a5740ba457e": "Mark current intention group unviewed",
+  "1e87422a7d750dbe": "Mark current intention group viewed",
+  "a5a3e3465a5c8c6c": "Update pull request intention groups",
+  "d740bd67747a65da": "Regenerate pull request intention groups from scratch",
+  "1fa5848811dcc79d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " viewed file hidden"],
+        "other": [["count"], " viewed files hidden"]
+      }
+    ]
+  ],
+  "5a4a6d7853f5c09d": "Group files by",
+  "75073f82ae5c9841": "Group by directory",
+  "20278141b1684427": "Group by intention",
+  "01ab7000b556f3e5": "Group by intention (switches to All commits)",
+  "c4e6610982dd7794": "Hide viewed files",
+  "a66e08aae1c0df14": "Show viewed files",
+  "4a43c2c193a0c8d5": "Hide intention groups",
+  "1dbcd0b887fb9f24": "Show intention groups",
+  "d45917737aee7892": "Show all groups",
+  "122132ae4e0f0399": "Hide viewed files",
+  "36d8ebc408962ce5": "Group by directory",
+  "0c8d232759c5f3af": "Group by intention",
+  "cf4a82d7bd371cd2": "No visible files in this intention group.",
+  "6a9ea4e27b52e997": "Tradeoff to weigh",
+  "05af7be3f60232d4": "Contract to check",
+  "9deaa90630aae137": "Product call",
+  "0093997a9f74e808": "Risk to judge",
+  "6082dc68af484cbc": "Accessibility call",
+  "7b73299a022940df": "Grouped on an earlier commit.",
+  "244935da157945f3": [
+    "Grouped at ",
+    ["sha"],
+    ": ",
+    [
+      "added",
+      "plural",
+      {
+        "one": [["added"], " new file"],
+        "other": [["added"], " new files"]
+      }
+    ],
+    " and ",
+    [
+      "changed",
+      "plural",
+      {
+        "one": [["changed"], " changed file"],
+        "other": [["changed"], " changed files"]
+      }
+    ],
+    "."
+  ],
+  "f8f8bf4ea3d9d1a1": [
+    "Grouped at ",
+    ["sha"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " new file"],
+        "other": [["count"], " new files"]
+      }
+    ],
+    "."
+  ],
+  "de55632944849ce5": [
+    "Grouped at ",
+    ["sha"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " changed file"],
+        "other": [["count"], " changed files"]
+      }
+    ],
+    "."
+  ],
+  "e406684fceb8e2bd": ["Grouped at earlier commit ", ["sha"], "."],
+  "22f417411b43a1d1": "Look closely",
+  "fbbe7bcdb2d3a858": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " changed"],
+        "other": [["count"], " changed"]
+      }
+    ]
+  ],
+  "ce0746f4c3a9a5ab": "Show all intention groups",
+  "2a64676c4d9cbd11": "Focus only this group",
+  "0a62492924e31791": "Unmark group",
+  "e18ddee14264d781": "Mark group viewed",
+  "79552978683bcf8a": "Mark all files in this group unviewed",
+  "2847d7e4fd3fe822": "Mark all files in this group viewed",
+  "581c02d8814bb426": "Previous intention group",
+  "a311bd74d0260953": "Previous group ([)",
+  "28f3ef58460fb204": "Next intention group",
+  "03917a6ff809f072": "Next group (])",
+  "2b404b3672908bc1": "More grouping options",
+  "7153004eff1f8279": ["Using static fallback grouping. Last AI attempt failed: ", ["detail"]],
+  "5008ca1281f5734f": "Grouped locally by imports and file types.",
+  "eb50c542f43dd3b3": "Projected from this pull request's Review Guide.",
+  "a196cacf040feb62": "Intention grouping actions",
+  "2f8aa8e8a22f9bcc": "Regenerate groups",
+  "681220e98409ade7": "New",
+  "ef5958cec18d1a4f": "Mechanical",
+  "516ffa09c2f64283": "Focused",
+  "6a56c4658eba7a08": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " viewed"
+  ],
+  "9df32a599ab1d299": "Unmark group",
+  "1e0cd6ea25b37280": "Mark group viewed",
+  "f4e472a33963c63e": "Grouping...",
+  "8bd49c48058cb949": "Update groups",
+  "ff60124a51b263a4": "Update groups (keep layout)",
+  "5d53f378a9d3fd4e": "Regenerate from scratch",
+  "6077ef0e52e8f5eb": "Basic",
+  "22ebf0bb21e3d552": "Retry AI grouping",
+  "0343714a3612061b": "AI group",
+  "25997b52abe2b7b6": "Guide",
+  "7f316876dc6253f4": [
+    "Group ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "5dfd863132be98bb": "Collapse all groups",
+  "ddfd4f17133ccb0b": "Expand all groups",
+  "346845cf4d72087c": "Pull request intention groups",
+  "51132ea7f7d6b719": "Collapse group",
+  "2be364bec60ff861": "Expand group",
+  "1a3ca3bd0b241515": "Mark group unviewed",
+  "6c905d693e898e88": "Intentions",
+  "b078390870ee8fb9": [
+    "Showing group ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "00326f5c7cd888bf": [
+    "Renamed from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "59726cc53009fb06": "Also touches",
+  "aa8c730b9cdff981": "Could not group pull request by intention",
+  "007e24a2b501aacc": "Check your text generation model in Settings → Providers.",
+  "9b6cb31b0c8fe70e": "Your preferences for review guides and Code intention grouping: what to show first, group together, dwell on, or skip.",
+  "a0f81a5f1189a7b3": "Show service interfaces before implementations. Keep database migrations in their own top group and i18n JSON in mechanical changes.",
+  "4baaba196ab99216": "pull request pr guided review guide intention group grouping preferences taste prompt custom"
 }

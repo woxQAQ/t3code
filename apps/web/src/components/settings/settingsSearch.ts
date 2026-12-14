@@ -1510,7 +1510,11 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Review guide instructions"),
     to: "/settings/source-control",
     targetId: "review-guides",
-    searchTerms: [msg("pull request pr guided review guide preferences taste prompt custom")],
+    searchTerms: [
+      msg(
+        "pull request pr guided review guide intention group grouping preferences taste prompt custom",
+      ),
+    ],
     environmentOnly: true,
     scope: "project-defaults",
   },

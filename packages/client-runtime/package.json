@@ -721,6 +721,10 @@
       "types": "./src/reviewGuideTour.ts",
       "default": "./src/reviewGuideTour.ts"
     },
+    "./pull-request-intentions": {
+      "types": "./src/pullRequestIntentions.ts",
+      "default": "./src/pullRequestIntentions.ts"
+    },
     "./state/query-persistence": {
       "types": "./src/state/queryPersistence.ts",
       "default": "./src/state/queryPersistence.ts"

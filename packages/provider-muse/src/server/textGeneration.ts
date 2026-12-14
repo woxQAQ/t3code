@@ -33,6 +33,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildPullRequestIntentionsPrompt,
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
@@ -397,12 +398,21 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
+  const generatePullRequestIntentions: ProviderTextGeneration["generatePullRequestIntentions"] =
+    Effect.fn("MuseTextGeneration.generatePullRequestIntentions")(function* (input) {
+      return yield* runMuseJson({
+        operation: "generatePullRequestIntentions",
+        ...buildPullRequestIntentionsPrompt(input),
+        modelSelection: input.modelSelection,
+      });
+    });
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generatePullRequestIntentions,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 });

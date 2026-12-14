@@ -67,17 +67,21 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  CheckCheckIcon,
   CheckIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  LayersIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
@@ -93,6 +97,11 @@ import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
+import {
+  dispatchPullRequestCodeAction,
+  useActivePullRequestCodeState,
+} from "./pullRequest/pullRequestCodeActionBus";
+import { useOwnerWindow } from "../lib/ownerWindow";
 import {
   useDeferredValue,
   useEffect,
@@ -1668,6 +1677,87 @@ function OpenCommandPaletteDialog(props: {
         openThreadFind(activeThreadKey);
       },
     });
+  }
+
+  const ownerWindow = useOwnerWindow();
+  const activePullRequestCode = useActivePullRequestCodeState(ownerWindow);
+
+  if (activePullRequestCode !== null && activePullRequestCode.canGroupByIntention) {
+    const isIntention = activePullRequestCode.groupBy === "intention";
+    actionItems.push({
+      kind: "action",
+      value: "pr-code:toggle-group-by",
+      title: isIntention
+        ? gt`Group pull request files by directory`
+        : gt`Group pull request files by intention`,
+      searchTerms: ["pull request", "pr", "code", "diff", "group", "intention", "directory"],
+      icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        dispatchPullRequestCodeAction("toggle-group-by", ownerWindow);
+      },
+    });
+    if (isIntention && activePullRequestCode.hasMultipleGroups) {
+      actionItems.push(
+        {
+          kind: "action",
+          value: "pr-code:next-intention-group",
+          title: gt`Next pull request intention group`,
+          searchTerms: ["pull request", "pr", "intention", "group", "next"],
+          icon: <ChevronRightIcon className={ITEM_ICON_CLASS} />,
+          run: async () => {
+            dispatchPullRequestCodeAction("next-intention-group", ownerWindow);
+          },
+        },
+        {
+          kind: "action",
+          value: "pr-code:prev-intention-group",
+          title: gt`Previous pull request intention group`,
+          searchTerms: ["pull request", "pr", "intention", "group", "previous"],
+          icon: <ChevronLeftIcon className={ITEM_ICON_CLASS} />,
+          run: async () => {
+            dispatchPullRequestCodeAction("prev-intention-group", ownerWindow);
+          },
+        },
+      );
+    }
+    if (isIntention && activePullRequestCode.canToggleViewed) {
+      actionItems.push({
+        kind: "action",
+        value: "pr-code:toggle-active-group-viewed",
+        title: activePullRequestCode.activeGroupAllViewed
+          ? gt`Mark current intention group unviewed`
+          : gt`Mark current intention group viewed`,
+        searchTerms: ["pull request", "pr", "intention", "group", "viewed", "unviewed"],
+        icon: <CheckCheckIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          dispatchPullRequestCodeAction("toggle-active-group-viewed", ownerWindow);
+        },
+      });
+    }
+    if (isIntention && activePullRequestCode.canGenerateIntentions) {
+      actionItems.push(
+        {
+          kind: "action",
+          value: "pr-code:update-intentions",
+          title: gt`Update pull request intention groups`,
+          searchTerms: ["pull request", "pr", "intention", "group", "update", "refresh"],
+          icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
+          run: async () => {
+            dispatchPullRequestCodeAction("update-intentions", ownerWindow);
+          },
+        },
+        {
+          kind: "action",
+          value: "pr-code:regenerate-intentions",
+          title: gt`Regenerate pull request intention groups from scratch`,
+          searchTerms: ["pull request", "pr", "intention", "group", "regenerate", "rebuild"],
+          icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
+          run: async () => {
+            dispatchPullRequestCodeAction("regenerate-intentions", ownerWindow);
+          },
+        },
+      );
+    }
   }
 
   if (activeThreadPreviewOpen && previewBridge) {

@@ -1,9 +1,11 @@
 import {
   EnvironmentId,
   ProjectId,
+  ProviderInstanceId,
   SourceControlProviderKind,
   type PullRequestDetailView,
   type PullRequestDiffResult,
+  type PullRequestIntentionResult,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -91,6 +93,18 @@ const diffAtoms = await vi.hoisted(async () => {
         nextCursor: null,
       }),
     ),
+    intentionDiffAtom: Atom.make(
+      AsyncResult.success({
+        patch:
+          filePatch("early-0.ts") +
+          filePatch("early-1.test.ts", "testOnly()") +
+          filePatch("early-2.generated.ts"),
+        truncated: false,
+        nextCursor: null,
+      }),
+    ),
+    intentionsAtom: Atom.make(() => AsyncResult.success(mocks.intentionsResult)),
+    canGenerateIntentionsAtom: Atom.make(true),
     pagedDiffAtom,
   };
 });
@@ -100,6 +114,9 @@ const {
   onlyTestFilesDiffAtom,
   leadingSpaceDiffAtom,
   testFileDiffAtom,
+  intentionDiffAtom,
+  intentionsAtom,
+  canGenerateIntentionsAtom,
   pagedDiffAtom,
 } = diffAtoms;
 
@@ -107,6 +124,7 @@ const mocks = vi.hoisted(() => ({
   paged: false,
   shortPages: false,
   withTestFile: false,
+  withIntentionFiles: false,
   onlyTestFiles: false,
   whitespaceOnly: false,
   withLeadingSpaceFile: false,
@@ -114,6 +132,11 @@ const mocks = vi.hoisted(() => ({
   diffCommits: [] as Array<string | undefined>,
   viewedPaths: null as ReadonlySet<string> | null,
   viewedListeners: new Set<() => void>(),
+  intentionsResult: {
+    plan: null,
+    run: null,
+    currentHeadSha: "head-sha-1",
+  } as PullRequestIntentionResult,
 }));
 
 function deliverViewedPaths(paths: ReadonlySet<string> | null) {
@@ -164,8 +187,14 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
         if (mocks.whitespaceOnly) return whitespaceOnlyDiffAtom;
         if (mocks.withLeadingSpaceFile) return leadingSpaceDiffAtom;
+        if (mocks.withIntentionFiles) return intentionDiffAtom;
         return mocks.withTestFile ? testFileDiffAtom : diffAtom;
       }) as never,
+      intentions: (() => intentionsAtom) as never,
+      generateIntentions: {
+        ...actual.pullRequestEnvironment.generateIntentions,
+        permissionAtom: (() => canGenerateIntentionsAtom) as never,
+      } as never,
     },
   };
 });
@@ -226,10 +255,13 @@ const detail: PullRequestDetailView = {
 
 function setup({ paged }: { paged: boolean }) {
   window.localStorage.removeItem("t3code.diffHideTestFiles");
+  window.localStorage.removeItem("t3code.pullRequestCodeGroupBy");
+  window.localStorage.removeItem("t3code.pullRequestFileTreeOpen");
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   mocks.paged = paged;
   mocks.shortPages = false;
   mocks.withTestFile = false;
+  mocks.withIntentionFiles = false;
   mocks.onlyTestFiles = false;
   mocks.whitespaceOnly = false;
   mocks.withLeadingSpaceFile = false;
@@ -237,6 +269,11 @@ function setup({ paged }: { paged: boolean }) {
   mocks.diffCommits = [];
   mocks.viewedPaths = null;
   mocks.viewedListeners.clear();
+  mocks.intentionsResult = {
+    plan: null,
+    run: null,
+    currentHeadSha: "head-sha-1",
+  };
   // The tab remembers folds and scroll per pull request for the session; each test starts fresh.
   const environmentId = EnvironmentId.make(expect.getState().currentTestName ?? "environment");
   return { environmentId, tab: tabIn(environmentId) };
@@ -582,4 +619,79 @@ it("comes back at the diff scroll position it left when remounted", async () => 
   await using screen = await render(tab(0), { container: pagedContainer() });
   await expect.element(screen.getByText(/\.ts$/).first()).toBeInTheDocument();
   await vi.waitFor(() => expect(surface().scrollTop).toBe(600));
+});
+
+it("groups files by intention, marks a whole group viewed, and filters viewed files", async () => {
+  const { tab } = setup({ paged: false });
+  mocks.withIntentionFiles = true;
+  mocks.viewedPaths = new Set();
+  mocks.intentionsResult = {
+    plan: {
+      headSha: "head-sha-1",
+      generatedAt: "2026-12-15T00:00:00.000Z",
+      source: "fast",
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5-mini",
+      },
+      groups: [
+        {
+          id: "core-logic",
+          title: "Core logic and tests",
+          summary: "Implements early-0 and its unit test.",
+          kind: "core",
+          attention: null,
+          files: [{ path: "early-0.ts" }, { path: "early-1.test.ts" }],
+          alsoTouches: [],
+        },
+        {
+          id: "generated",
+          title: "Generated output",
+          summary: "Generated file.",
+          kind: "mechanical",
+          attention: null,
+          files: [{ path: "early-2.generated.ts" }],
+          alsoTouches: [],
+        },
+      ],
+    },
+    run: null,
+    currentHeadSha: "head-sha-1",
+  };
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[1100px]";
+  await using screen = await render(tab(0), { container });
+
+  await userEvent.click(screen.getByRole("button", { name: "Group by intention" }));
+  await expect.element(screen.getByText("Core logic and tests")).toBeVisible();
+  await expect.element(screen.getByText("1 / 2")).toBeVisible();
+
+  // Keyboard stepping moves to the next group and back.
+  await userEvent.keyboard("]");
+  await expect.element(screen.getByText("2 / 2")).toBeVisible();
+  await expect.element(screen.getByText("Generated output")).toBeVisible();
+  await userEvent.keyboard("[[");
+  await expect.element(screen.getByText("1 / 2")).toBeVisible();
+
+  // Right-side navigator lists intention groups and supports focusing a single group.
+  await userEvent.click(screen.getByRole("button", { name: "Show intention groups" }));
+  await expect.element(screen.getByText("Intentions", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Focus only this group" }).first());
+  await expect
+    .element(screen.getByRole("button", { name: "Show all intention groups" }))
+    .toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Show all intention groups" }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Mark group viewed" }).first());
+  await vi.waitFor(() => {
+    expect(mocks.viewedPaths?.has("early-0.ts")).toBe(true);
+    expect(mocks.viewedPaths?.has("early-1.test.ts")).toBe(true);
+    expect(mocks.viewedPaths?.has("early-2.generated.ts")).toBe(false);
+  });
+  await expect.element(screen.getByRole("button", { name: "Unmark group" })).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Hide viewed files" }));
+  await expect
+    .element(screen.getByText("early-2.generated.ts", { exact: true }).first())
+    .toBeVisible();
 });

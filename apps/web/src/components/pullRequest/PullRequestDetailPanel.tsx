@@ -5,6 +5,8 @@ import {
   type PullRequestAnchor,
 } from "@t3tools/shared/pullRequestAnchor";
 import { PULL_REQUEST_ACTIVITY_STALE_TIME_MS } from "@t3tools/client-runtime/state/pull-requests";
+import { guideStopGroupId } from "@t3tools/client-runtime/pull-request-intentions";
+import { stopFilePaths } from "@t3tools/client-runtime/review-guide-tour";
 import { normalizeThreadPullRequestKey } from "@t3tools/client-runtime/thread-pull-requests";
 import { useAtomValue } from "@effect/atom-react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";
@@ -550,9 +552,25 @@ export function PullRequestDetailPanel({
     readonly path: string;
     readonly nonce: number;
   } | null>(null);
+  const [codeIntentionRevealRequest, setCodeIntentionRevealRequest] = useState<{
+    readonly groupId?: string | undefined;
+    readonly path?: string | undefined;
+    readonly nonce: number;
+  } | null>(null);
   const openFileInCode = (path: string) => {
     selectCodeCommit(null);
     setCodeRevealRequest((previous) => ({ path, nonce: (previous?.nonce ?? 0) + 1 }));
+    void loadCodeTab();
+    selectTab("code");
+  };
+  const openStopInCode = (stop: PullRequestReviewGuideStop, index: number) => {
+    selectCodeCommit(null);
+    const firstPath = stopFilePaths(stop)[0];
+    setCodeIntentionRevealRequest((previous) => ({
+      groupId: guideStopGroupId(index),
+      ...(firstPath === undefined ? {} : { path: firstPath }),
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
     void loadCodeTab();
     selectTab("code");
   };
@@ -2446,6 +2464,7 @@ export function PullRequestDetailPanel({
                       : null
                   }
                   onOpenFile={openFileInCode}
+                  onOpenStopInCode={openStopInCode}
                   onTourShown={onGuideShown}
                 />
               </div>
@@ -2505,6 +2524,9 @@ export function PullRequestDetailPanel({
                     threadRef={threadRef}
                     reference={reference}
                     detail={detail}
+                    active={tab === "code"}
+                    shownHeadSha={shownHeadSha}
+                    hasUnseenCommits={unseenHeadSha !== undefined}
                     selectedCommitOid={selectedCodeCommitOid}
                     onSelectedCommitChange={selectCodeCommit}
                     pendingFinding={handoff}
@@ -2515,6 +2537,7 @@ export function PullRequestDetailPanel({
                     refreshToken={refreshToken}
                     backgroundRefreshToken={turnRefresh ?? 0}
                     revealRequest={codeRevealRequest}
+                    intentionRevealRequest={codeIntentionRevealRequest}
                     revealUrl={tab === "code" ? revealUrl : undefined}
                     onRevealSettled={settleReveal}
                   />

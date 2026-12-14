@@ -441,49 +441,49 @@ export function SourceControlWritingSettingsSection() {
               )
             }
           />
-
-          <SettingsRow
-            serverScoped
-            settingKeys={["reviewGuideInstructions"]}
-            {...setting("review-guide-instructions")}
-            description={gt`Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.`}
-            resetAction={
-              mixedReviewGuideInstructions || settings.reviewGuideInstructions !== "" ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset review guide instructions to default`}
-                  onClick={() => updateSettings({ reviewGuideInstructions: "" })}
-                />
-              ) : null
-            }
-          >
-            <div className="mt-3 max-w-2xl pb-3.5">
-              <Textarea
-                key={`${scopeKey}:${mixedReviewGuideInstructions}:${settings.reviewGuideInstructions}`}
-                aria-label={gt`Review guide instructions`}
-                onChange={() => {
-                  reviewGuideInstructionsEdited.current = true;
-                }}
-                rows={4}
-                defaultValue={mixedReviewGuideInstructions ? "" : settings.reviewGuideInstructions}
-                placeholder={
-                  mixedReviewGuideInstructions
-                    ? gt`Mixed. Enter instructions to apply to all selected targets.`
-                    : gt`Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.`
-                }
-                onBlur={(event) => {
-                  const value = event.target.value.trim();
-                  if (
-                    reviewGuideInstructionsEdited.current &&
-                    (mixedReviewGuideInstructions || value !== settings.reviewGuideInstructions)
-                  )
-                    updateSettings({ reviewGuideInstructions: value });
-                  reviewGuideInstructionsEdited.current = false;
-                }}
-              />
-            </div>
-          </SettingsRow>
         </>
       ) : null}
+
+      <SettingsRow
+        serverScoped
+        settingKeys={["reviewGuideInstructions"]}
+        {...setting("review-guide-instructions")}
+        description={gt`Your preferences for review guides and Code intention grouping: what to show first, group together, dwell on, or skip.`}
+        resetAction={
+          mixedReviewGuideInstructions || settings.reviewGuideInstructions !== "" ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset review guide instructions to default`}
+              onClick={() => updateSettings({ reviewGuideInstructions: "" })}
+            />
+          ) : null
+        }
+      >
+        <div className="mt-3 max-w-2xl pb-3.5">
+          <Textarea
+            key={`${scopeKey}:${mixedReviewGuideInstructions}:${settings.reviewGuideInstructions}`}
+            aria-label={gt`Review guide instructions`}
+            onChange={() => {
+              reviewGuideInstructionsEdited.current = true;
+            }}
+            rows={4}
+            defaultValue={mixedReviewGuideInstructions ? "" : settings.reviewGuideInstructions}
+            placeholder={
+              mixedReviewGuideInstructions
+                ? gt`Mixed. Enter instructions to apply to all selected targets.`
+                : gt`Show service interfaces before implementations. Keep database migrations in their own top group and i18n JSON in mechanical changes.`
+            }
+            onBlur={(event) => {
+              const value = event.target.value.trim();
+              if (
+                reviewGuideInstructionsEdited.current &&
+                (mixedReviewGuideInstructions || value !== settings.reviewGuideInstructions)
+              )
+                updateSettings({ reviewGuideInstructions: value });
+              reviewGuideInstructionsEdited.current = false;
+            }}
+          />
+        </div>
+      </SettingsRow>
       <AdvancedSettings
         targetIds={[
           setting("follow-change-request-templates").id,
