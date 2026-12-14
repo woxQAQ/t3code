@@ -14,6 +14,8 @@ export interface PrIntentionEvalCase {
     readonly groupId: string;
   };
   readonly forbiddenTitlePatterns?: ReadonlyArray<RegExp>;
+  readonly requiredProsePattern?: RegExp;
+  readonly requireAsciiGroupIds?: boolean;
 }
 
 export const PR_INTENTION_EVAL_CASES: ReadonlyArray<PrIntentionEvalCase> = [
@@ -277,6 +279,48 @@ export const PR_INTENTION_EVAL_CASES: ReadonlyArray<PrIntentionEvalCase> = [
           deletions: 4,
         },
         { path: "docs/user/analytics.md", status: "modified", additions: 5, deletions: 1 },
+      ],
+      diffPatch: [
+        "diff --git a/apps/web/src/lib/dateRange.ts b/apps/web/src/lib/dateRange.ts",
+        "+++ b/apps/web/src/lib/dateRange.ts",
+        "@@ -4,2 +4,5 @@",
+        "+export function startOfLocalDay(date: Date) { return new Date(date.getFullYear(), date.getMonth(), date.getDate()); }",
+      ].join("\n"),
+    },
+  },
+  {
+    id: "localized-ui-language-zh",
+    source:
+      "Output language follows UI locale (Simplified Chinese) on an English PR while keeping ASCII group ids and exact paths",
+    expectMinGroups: 1,
+    expectMaxGroups: 3,
+    pairedTests: [["apps/web/src/lib/dateRange.test.ts", "apps/web/src/lib/dateRange.ts"]],
+    requiredProsePattern: /[\u4e00-\u9fff]/,
+    requireAsciiGroupIds: true,
+    input: {
+      number: 518,
+      title: "Fix timezone offset in date range picker",
+      description: "Normalizes local midnight boundaries before querying analytics.",
+      baseBranch: "main",
+      headBranch: "fix/date-range-tz",
+      locale: "zh",
+      commits: [
+        { oid: "abcdef1", messageHeadline: "fix(web): normalize local midnight in dateRange" },
+      ],
+      files: [
+        { path: "apps/web/src/lib/dateRange.ts", status: "modified", additions: 18, deletions: 7 },
+        {
+          path: "apps/web/src/lib/dateRange.test.ts",
+          status: "modified",
+          additions: 32,
+          deletions: 2,
+        },
+        {
+          path: "apps/web/src/components/AnalyticsHeader.tsx",
+          status: "modified",
+          additions: 6,
+          deletions: 4,
+        },
       ],
       diffPatch: [
         "diff --git a/apps/web/src/lib/dateRange.ts b/apps/web/src/lib/dateRange.ts",

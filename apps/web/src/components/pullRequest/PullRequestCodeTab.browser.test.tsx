@@ -134,6 +134,7 @@ const mocks = vi.hoisted(() => ({
   withLeadingSpaceFile: false,
   refreshed: false,
   diffCommits: [] as Array<string | undefined>,
+  commandCalls: [] as Array<unknown>,
   viewedPaths: null as ReadonlySet<string> | null,
   viewedListeners: new Set<() => void>(),
   intentionsVersion: 0,
@@ -151,7 +152,11 @@ function deliverViewedPaths(paths: ReadonlySet<string> | null) {
 
 vi.mock(import("~/state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: (() => vi.fn()) as never,
+  useAtomCommand: (() =>
+    vi.fn(async (arg: unknown) => {
+      mocks.commandCalls.push(arg);
+      return { _tag: "Success" as const, value: undefined };
+    })) as never,
 }));
 vi.mock(import("./usePullRequestFilesViewed"), async () => {
   const { useSyncExternalStore } = await import("react");
@@ -272,6 +277,7 @@ function setup({ paged }: { paged: boolean }) {
   mocks.withLeadingSpaceFile = false;
   mocks.refreshed = false;
   mocks.diffCommits = [];
+  mocks.commandCalls = [];
   mocks.viewedPaths = null;
   mocks.viewedListeners.clear();
   mocks.intentionsResult = {
@@ -821,4 +827,62 @@ it("shows live AI grouping progress in both the bar and the intention tree while
   await expect.element(screen.getByText("Grouping 3 files...")).toBeVisible();
   await expect.element(screen.getByText("Thinking (1.2 KB)")).toBeVisible();
   await expect.element(screen.getByText("anthropic/claude-sonnet-4-5")).toBeVisible();
+});
+
+it("sends the active UI locale when auto-generating or refreshing mismatched-language intention groups", async () => {
+  const { tab } = setup({ paged: false });
+  localStorage.removeItem("t3code.pullRequestCodeGroupBy");
+  localStorage.removeItem("t3code.pullRequestFileTreeOpen");
+  localStorage.removeItem("t3code.pullRequestIntentionTreeOpen");
+  mocks.withIntentionFiles = true;
+  mocks.viewedPaths = new Set();
+  mocks.intentionsVersion += 1;
+  mocks.intentionsResult = {
+    plan: {
+      headSha: "head-sha-1",
+      generatedAt: "2026-12-15T00:00:00.000Z",
+      source: "fast",
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5-mini",
+      },
+      groups: [
+        {
+          id: "core-logic",
+          title: "Legacy English group",
+          summary: "Generated before locale tracking.",
+          kind: "core",
+          attention: null,
+          files: [
+            { path: "early-0.ts" },
+            { path: "internal/sandbox/reconcile_warm_pool.go" },
+            { path: "early-1.test.ts" },
+            { path: "early-2.generated.ts" },
+          ],
+          alsoTouches: [],
+        },
+      ],
+    },
+    run: null,
+    currentHeadSha: "head-sha-1",
+  };
+  const container = document.createElement("div");
+  container.className = "flex h-[720px] w-[1040px] bg-background text-foreground";
+  await using screen = await render(<SharedTooltipProvider>{tab(0)}</SharedTooltipProvider>, {
+    container,
+    locale: "zh",
+  });
+
+  await userEvent.click(screen.getByRole("button", { name: "按意图分组" }));
+  await vi.waitFor(() => {
+    expect(mocks.commandCalls).toEqual([
+      expect.objectContaining({
+        input: expect.objectContaining({
+          repository: "owner/repo",
+          number: 1,
+          locale: "zh",
+        }),
+      }),
+    ]);
+  });
 });

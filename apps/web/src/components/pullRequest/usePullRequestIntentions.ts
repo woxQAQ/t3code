@@ -12,8 +12,12 @@ import type {
   PullRequestOmittedFileStat,
   PullRequestRef,
 } from "@t3tools/contracts";
+import {
+  intentionPlanMatchesLocale,
+  normalizeIntentionLocale,
+} from "@t3tools/shared/pullRequestIntentions";
 import { useAtomValue } from "@effect/atom-react";
-import { msg, useMessages } from "gt-react";
+import { msg, useLocale, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { m } from "~/i18n/messages";
@@ -74,6 +78,7 @@ export function usePullRequestIntentions(options: {
     isFileViewedStale,
   } = options;
   const resolve = useMessages();
+  const locale = normalizeIntentionLocale(useLocale()) ?? undefined;
   const query = useEnvironmentQuery(
     enabled ? pullRequestEnvironment.intentions({ environmentId, input: reference }) : null,
     resolve,
@@ -96,7 +101,7 @@ export function usePullRequestIntentions(options: {
   const effectiveHeadSha = shownHeadSha ?? data?.currentHeadSha ?? null;
   const autoTriggeredKeyRef = useRef<string | null>(null);
   const referenceKey = pullRequestReviewKey(reference);
-  const autoTriggerKey = `${environmentId}:${referenceKey}:${effectiveHeadSha ?? ""}`;
+  const autoTriggerKey = `${environmentId}:${referenceKey}:${effectiveHeadSha ?? ""}:${locale ?? ""}`;
   const starting = startingRun !== null && startingRun.scope === autoTriggerKey;
   const activeRun: PullRequestIntentionRun | null = !enabled
     ? null
@@ -127,6 +132,7 @@ export function usePullRequestIntentions(options: {
       input: {
         ...reference,
         ...(generateOptions?.force === true ? { force: true } : {}),
+        ...(locale === undefined ? {} : { locale }),
       },
     });
     setStartingRun(null);
@@ -142,13 +148,19 @@ export function usePullRequestIntentions(options: {
     }
   };
 
+  const needsLocaleRefresh =
+    plan !== null &&
+    plan.source === "fast" &&
+    plan.headSha === effectiveHeadSha &&
+    !intentionPlanMatchesLocale(plan, locale);
+
   const shouldAutoTrigger =
     enabled &&
     !hasUnseenCommits &&
     canGenerate &&
     effectiveHeadSha !== null &&
     data !== null &&
-    plan === null &&
+    (plan === null || needsLocaleRefresh) &&
     run === null &&
     !starting &&
     (totalLoadedFileCount ?? loadedFiles.length) > 2;

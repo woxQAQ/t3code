@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Effect from "effect/Effect";
+import { normalizeIntentionLocale } from "@t3tools/shared/pullRequestIntentions";
 import { limitTitleMessage } from "./threadTitleContext.ts";
 import type { BranchNamingOptions, ChatAttachment } from "@t3tools/contracts";
 
@@ -327,6 +328,50 @@ export interface PullRequestIntentionsPromptInput {
       }
     | undefined;
   instructions?: string | undefined;
+  locale?: string | undefined;
+}
+
+const INTENTION_OUTPUT_LANGUAGES: Readonly<Record<string, string>> = {
+  en: "English",
+  de: "German (Deutsch)",
+  es: "Spanish (Español)",
+  fr: "French (Français)",
+  ja: "Japanese (日本語)",
+  ko: "Korean (한국어)",
+  pl: "Polish (Polski)",
+  pt: "Portuguese (Português)",
+  "pt-br": "Brazilian Portuguese (Português do Brasil)",
+  ru: "Russian (Русский)",
+  sv: "Swedish (Svenska)",
+  zh: "Simplified Chinese (简体中文)",
+  "zh-cn": "Simplified Chinese (简体中文)",
+  "zh-sg": "Simplified Chinese (简体中文)",
+  "zh-hans": "Simplified Chinese (简体中文)",
+  "zh-tw": "Traditional Chinese (繁體中文)",
+  "zh-hk": "Traditional Chinese (繁體中文)",
+  "zh-mo": "Traditional Chinese (繁體中文)",
+  "zh-hant": "Traditional Chinese (繁體中文)",
+};
+
+function describeIntentionOutputLanguage(locale: string | undefined): string | null {
+  const canonical = normalizeIntentionLocale(locale);
+  if (canonical === null) return null;
+  const lower = canonical.toLowerCase();
+  const exact = INTENTION_OUTPUT_LANGUAGES[lower];
+  if (exact !== undefined) return exact;
+  if (lower.startsWith("en-")) return INTENTION_OUTPUT_LANGUAGES["en"]!;
+  if (lower.startsWith("zh-hans-")) return INTENTION_OUTPUT_LANGUAGES["zh-hans"]!;
+  if (lower.startsWith("zh-hant-")) return INTENTION_OUTPUT_LANGUAGES["zh-hant"]!;
+  try {
+    const displayName = new Intl.DisplayNames(["en"], { type: "language" }).of(canonical);
+    if (displayName && displayName.toLowerCase() !== lower) {
+      return `${displayName} (${canonical})`;
+    }
+  } catch {
+    // Fall back to primary subtag or validated BCP-47 tag when Intl data is unavailable.
+  }
+  const primary = lower.split("-")[0];
+  return (primary ? INTENTION_OUTPUT_LANGUAGES[primary] : undefined) ?? canonical;
 }
 
 function sanitizeUntrustedTagText(text: string): string {
@@ -345,6 +390,7 @@ function formatIntentionFileEntry(file: PullRequestIntentionFileInput): string {
 
 function formatPreviousIntentionGroups(
   previousPlan: NonNullable<PullRequestIntentionsPromptInput["previousPlan"]>,
+  targetLanguage: string | null,
 ): ReadonlyArray<string> {
   const lines = previousPlan.groups.map(
     (group, index) =>
@@ -354,7 +400,9 @@ function formatPreviousIntentionGroups(
     "",
     `Incremental update mode: a previous grouping was produced for commit ${previousPlan.headSha.slice(0, 7)}.`,
     "Preserve the reviewer's mental map across pushes:",
-    "- Keep still-valid group ids, titles, and relative ordering unchanged whenever their intent still holds.",
+    targetLanguage === null
+      ? "- Keep still-valid group ids, titles, and relative ordering unchanged whenever their intent still holds."
+      : `- Keep still-valid group ids and relative ordering unchanged whenever their intent still holds; keep titles unchanged if they are already in ${targetLanguage}, or translate them into ${targetLanguage} while preserving their meaning.`,
     "- Place newly added files into the existing group whose intention they serve whenever possible; add a new group only when the new commits introduce a genuinely distinct intention.",
     "- Drop an old group only if all of its files were removed or rewritten into an unrelated purpose.",
     "- Unchanged files may have their diff hunks omitted below; keep them in their existing group unless the updated files show their role moved.",
@@ -561,6 +609,7 @@ export function buildPullRequestIntentionsPrompt(input: PullRequestIntentionsPro
         )
       : [];
   const trimmedInstructions = input.instructions?.trim();
+  const targetLanguage = describeIntentionOutputLanguage(input.locale);
   const prompt = [
     `You group the changed files of pull request #${input.number} by business/architectural intention for code review.`,
     "Do not call tools, read local files, or run commands. Use only the metadata and diff excerpts provided below.",
@@ -580,12 +629,17 @@ export function buildPullRequestIntentionsPrompt(input: PullRequestIntentionsPro
     "}",
     "",
     "Grouping rules:",
+    ...(targetLanguage !== null
+      ? [
+          `- Output language: write all human-readable prose (\`title\`, \`summary\`, \`files[].note\`, \`attention.note\`, \`alsoTouches[].note\`) in ${targetLanguage}, regardless of the language used in the PR title, description, commits, or code. Keep JSON keys, enum values (\`kind\`, \`attention.kind\`), lowercase ASCII kebab-case \`id\`, exact \`path\` strings, and code identifiers/symbol names untranslated.`,
+        ]
+      : []),
     "- Order groups in review reading order: contracts/schemas/data shapes first, then core implementation, then callers/UI/integration, then mechanical changes last.",
     "- Use 1 group for a trivial 1-3 file change, usually 2 to 7 groups, and at most 8 groups.",
     "- Pair tests and mocks with the implementation group they verify. Do not split tests into a separate group unless they have no matching implementation group in this PR.",
     '- Group mechanical or repetitive churn (lockfiles, generated code, snapshots, bulk renames, translation catalogs, formatting) at the end with kind "mechanical" so reviewers can mark the whole group viewed at once.',
     '- `kind` (required): "core" for primary feature/bugfix logic, "supporting" for secondary wiring/docs/config/tooling, or "mechanical" for repetitive/generated churn.',
-    '- `id` (required): short stable lowercase kebab-case identifier (e.g. "rpc-contracts", "intention-service").',
+    '- `id` (required): short stable lowercase ASCII kebab-case identifier (e.g. "rpc-contracts", "intention-service").',
     "- `title` (required): concise human-readable intention title describing what the group accomplishes (not a directory or file path).",
     "- `summary` (required): 1-2 crisp sentences explaining what this group changes and why (never narrate line by line).",
     '- `attention` (required): null for most groups, or { "kind": "tradeoff" | "contract" | "product" | "risk" | "accessibility", "note": "..." } only when a reviewer truly needs to make a judgment call here. Do not invent concerns.',
@@ -593,7 +647,9 @@ export function buildPullRequestIntentionsPrompt(input: PullRequestIntentionsPro
     '- `files` (required): array of { "path": string, "note": string } where `note` is a short phrase on what changed in that file (or "" for mechanical/self-explanatory files).',
     '- `alsoTouches` (required): array of cross-group references for hub files (like a shared registry, router, or RPC index) owned by an earlier group that also carry small wiring for this group. Each item is { "path": string, "line": positive integer or null, "note": string } where `path` is an exact path from `changed_files` NOT in this group\'s `files`. Always use [] when none apply.',
     "- Treat well-structured PR description sections, commit headlines, and stack context as strong structural clues when grouping, verified against the actual file list and diffs.",
-    ...(input.previousPlan ? formatPreviousIntentionGroups(input.previousPlan) : []),
+    ...(input.previousPlan
+      ? formatPreviousIntentionGroups(input.previousPlan, targetLanguage)
+      : []),
     ...(trimmedInstructions
       ? [
           "",

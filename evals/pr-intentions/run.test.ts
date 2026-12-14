@@ -133,4 +133,46 @@ describe("gradePrIntentions", () => {
     expect(bad.reasons.some((reason) => reason.includes("billing-contracts"))).toBe(true);
     expect(bad.reasons.some((reason) => reason.includes("invoiceFormatter.ts"))).toBe(true);
   });
+
+  it("enforces target UI language prose while keeping ASCII kebab-case group ids", () => {
+    const evalCase = PR_INTENTION_EVAL_CASES.find((c) => c.id === "localized-ui-language-zh")!;
+    const englishOutput = gradePrIntentions(evalCase, {
+      groups: [
+        {
+          id: "date-range-tz",
+          title: "Normalize local midnight boundaries",
+          summary: "Fixes timezone offset in date range picker.",
+          kind: "core",
+          attention: null,
+          files: [
+            { path: "apps/web/src/lib/dateRange.ts", note: "Normalize midnight" },
+            { path: "apps/web/src/lib/dateRange.test.ts", note: "Unit tests" },
+            { path: "apps/web/src/components/AnalyticsHeader.tsx", note: "Update caller" },
+          ],
+          alsoTouches: [],
+        },
+      ],
+    });
+    expect(englishOutput.passed).toBe(false);
+    expect(englishOutput.reasons.some((reason) => reason.includes("output language"))).toBe(true);
+
+    const localizedOutput = gradePrIntentions(evalCase, {
+      groups: [
+        {
+          id: "date-range-tz",
+          title: "修复日期范围选择器的时区偏移",
+          summary: "在查询分析数据前统一按本地午夜边界归一化日期。",
+          kind: "core",
+          attention: null,
+          files: [
+            { path: "apps/web/src/lib/dateRange.ts", note: "统一本地午夜边界" },
+            { path: "apps/web/src/lib/dateRange.test.ts", note: "补充单元测试" },
+            { path: "apps/web/src/components/AnalyticsHeader.tsx", note: "适配新的日期边界" },
+          ],
+          alsoTouches: [],
+        },
+      ],
+    });
+    expect(localizedOutput).toEqual({ passed: true, reasons: [] });
+  });
 });

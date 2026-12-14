@@ -153,6 +153,7 @@ export interface PullRequestIntentionsGenerationInput {
       }
     | undefined;
   instructions?: string | undefined;
+  locale?: string | undefined;
   onProgress?: ((progress: TextGenerationProgress) => void) | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;

@@ -375,3 +375,130 @@ it.effect("interrupts an in-flight older headSha run when a newer headSha starts
     );
   }),
 );
+
+it.effect(
+  "forwards locale to text generation, persists it on the plan, and regenerates when locale changes",
+  () =>
+    Effect.gen(function* () {
+      const headShaRef = yield* Ref.make("sha-a");
+      const firstStored = yield* Deferred.make<void>();
+      const secondStored = yield* Deferred.make<void>();
+      const storeCount = yield* Ref.make(0);
+      const capturedLocales = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
+
+      const sqlite = SqlitePersistence.layerMemory;
+      const guidesRepo = PullRequestReviewGuides.layer.pipe(Layer.provide(sqlite));
+      const rawIntentionsRepo = PullRequestIntentions.layer.pipe(Layer.provide(sqlite));
+      const intentionsRepo = Layer.effect(
+        PullRequestIntentions.PullRequestIntentionRepository,
+        Effect.gen(function* () {
+          const inner = yield* PullRequestIntentions.PullRequestIntentionRepository;
+          return PullRequestIntentions.PullRequestIntentionRepository.of({
+            get: inner.get,
+            put: (key, plan) =>
+              inner.put(key, plan).pipe(
+                Effect.andThen(Ref.modify(storeCount, (n) => [n + 1, n + 1] as const)),
+                Effect.flatMap((count) =>
+                  Deferred.succeed(count === 1 ? firstStored : secondStored, undefined),
+                ),
+              ),
+          });
+        }),
+      ).pipe(Layer.provide(rawIntentionsRepo));
+
+      const testLayer = PullRequestIntentionService.layer.pipe(
+        Layer.provideMerge(guidesRepo),
+        Layer.provideMerge(intentionsRepo),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(PullRequestService.PullRequestService, {
+              detail: () => Ref.get(headShaRef).pipe(Effect.map(makeDetail)),
+              activity: () =>
+                Effect.succeed(makeActivity([{ oid: "sha-a", messageHeadline: "feat: initial" }])),
+              diff: () =>
+                Effect.succeed({ patch: samplePatch, truncated: false, nextCursor: null }),
+              stack: () => Effect.succeed(null),
+              invalidate: () => Effect.void,
+            } as unknown as PullRequestService.PullRequestService["Service"]),
+            Layer.succeed(ProjectService.ProjectService, {
+              getShell: () => Effect.succeedNone,
+            } as unknown as ProjectService.ProjectService["Service"]),
+            ServerSettings.layerTest({ reviewGuidesEnabled: false }),
+            Layer.succeed(ProviderRegistry.ProviderRegistry, {
+              getProviders: Effect.succeed([]),
+            } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
+            Layer.succeed(
+              TextGeneration.TextGeneration,
+              TextGeneration.TextGeneration.of({
+                generateCommitMessage: () => Effect.die("unused"),
+                generatePrContent: () => Effect.die("unused"),
+                generateBranchName: () => Effect.die("unused"),
+                generateThreadTitle: () => Effect.die("unused"),
+                generateReviewGuide: () => Effect.die("unused"),
+                generateTranscriptionPostProcessing: () => Effect.die("unused"),
+                generatePullRequestIntentions: (input) =>
+                  Ref.update(capturedLocales, (list) => [...list, input.locale]).pipe(
+                    Effect.as({
+                      groups: [
+                        {
+                          id: "core-change",
+                          title: input.locale === "zh" ? "核心合约与服务" : "コア契約とサービス",
+                          summary:
+                            input.locale === "zh"
+                              ? "新增合约和服务端实现。"
+                              : "契約とサーバー実装を追加。",
+                          kind: "core" as const,
+                          attention: null,
+                          files: [
+                            { path: "packages/contracts/src/a.ts", note: "" },
+                            { path: "apps/server/src/b.ts", note: "" },
+                            { path: "apps/server/src/b.test.ts", note: "" },
+                          ],
+                          alsoTouches: [],
+                        },
+                      ],
+                    }),
+                  ),
+              }),
+            ),
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const guides = yield* PullRequestReviewGuides.PullRequestReviewGuideRepository;
+        const service = yield* PullRequestIntentionService.PullRequestIntentionService;
+        // Seed an older English guide to verify localized fast plans remain visible.
+        yield* guides.put(
+          { host: "github.com", repository: "external/other-repo", number: 42 },
+          makeGuide("sha-a", "1970-01-01T00:00:00.000Z"),
+        );
+
+        const zhStart = yield* service.generate({ ...reference, locale: "zh" });
+        assert.equal(zhStart.started, true);
+        yield* Deferred.await(firstStored);
+
+        const zhCached = yield* service.get(reference);
+        assert.equal(zhCached.plan?.source, "fast");
+        assert.equal(zhCached.plan?.locale, "zh");
+        assert.equal(zhCached.plan?.groups[0]?.title, "核心合约与服务");
+
+        // Same locale + headSha reuses the cached localized plan without another LLM call.
+        const zhRepeat = yield* service.generate({ ...reference, locale: "zh" });
+        assert.equal(zhRepeat.started, false);
+        assert.equal(zhRepeat.plan?.locale, "zh");
+
+        // Switching to a different locale triggers a fresh run for that locale.
+        const jaStart = yield* service.generate({ ...reference, locale: "ja" });
+        assert.equal(jaStart.started, true);
+        yield* Deferred.await(secondStored);
+
+        const jaCached = yield* service.get(reference);
+        assert.equal(jaCached.plan?.locale, "ja");
+        assert.equal(jaCached.plan?.groups[0]?.title, "コア契約とサービス");
+        assert.deepEqual(yield* Ref.get(capturedLocales), ["zh", "ja"]);
+      }).pipe(Effect.provide(testLayer));
+    }),
+);

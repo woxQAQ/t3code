@@ -14,6 +14,29 @@ export function guideStopGroupId(index: number): string {
   return `guide-stop-${index + 1}`;
 }
 
+const BCP47_INTENTION_LOCALE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
+
+export function normalizeIntentionLocale(locale: string | null | undefined): string | null {
+  const trimmed = locale?.trim().replaceAll("_", "-");
+  if (!trimmed || trimmed.length > 35 || !BCP47_INTENTION_LOCALE.test(trimmed)) return null;
+  try {
+    return Intl.getCanonicalLocales(trimmed)[0] ?? trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+export function intentionPlanMatchesLocale(
+  plan: Pick<PullRequestIntentionPlan, "locale">,
+  requestedLocale: string | null | undefined,
+): boolean {
+  const requested = normalizeIntentionLocale(requestedLocale);
+  if (requested === null) return true;
+  // Plans stored before locale tracking (and projected review guides) were generated in English.
+  const planLocale = normalizeIntentionLocale(plan.locale) ?? "en";
+  return planLocale.toLowerCase() === requested.toLowerCase();
+}
+
 export type IntentionRuleKey =
   | "code"
   | "tests"
@@ -395,18 +418,44 @@ export function selectBestIntentionPlan(input: {
   readonly storedPlan: PullRequestIntentionPlan | null;
   readonly currentHeadSha: string | null;
   readonly changedPaths?: ReadonlyArray<string>;
+  readonly preferredLocale?: string | null | undefined;
 }): PullRequestIntentionPlan | null {
-  const { guide, storedPlan, currentHeadSha, changedPaths } = input;
+  const { guide, storedPlan, currentHeadSha, changedPaths, preferredLocale } = input;
   const projectedGuide =
     guide === null ? null : projectIntentionGroupsFromGuide(guide, changedPaths);
 
   if (currentHeadSha !== null) {
-    if (projectedGuide !== null && projectedGuide.headSha === currentHeadSha) {
-      return projectedGuide;
+    const freshGuide =
+      projectedGuide !== null && projectedGuide.headSha === currentHeadSha ? projectedGuide : null;
+    const freshStored =
+      storedPlan !== null && storedPlan.headSha === currentHeadSha ? storedPlan : null;
+    if (freshGuide !== null && freshStored !== null) {
+      if (preferredLocale !== undefined && preferredLocale !== null) {
+        if (
+          intentionPlanMatchesLocale(freshStored, preferredLocale) &&
+          !intentionPlanMatchesLocale(freshGuide, preferredLocale)
+        ) {
+          return freshStored;
+        }
+      } else {
+        // Keep a newer non-English fast plan visible instead of snapping back to an English guide.
+        const storedLocale = normalizeIntentionLocale(freshStored.locale);
+        const guideTime = Date.parse(freshGuide.generatedAt);
+        const storedTime = Date.parse(freshStored.generatedAt);
+        if (
+          storedLocale !== null &&
+          storedLocale.toLowerCase() !== "en" &&
+          Number.isFinite(guideTime) &&
+          Number.isFinite(storedTime) &&
+          storedTime >= guideTime
+        ) {
+          return freshStored;
+        }
+      }
+      return freshGuide;
     }
-    if (storedPlan !== null && storedPlan.headSha === currentHeadSha) {
-      return storedPlan;
-    }
+    if (freshGuide !== null) return freshGuide;
+    if (freshStored !== null) return freshStored;
   }
 
   if (projectedGuide === null) return storedPlan;

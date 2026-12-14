@@ -1264,6 +1264,7 @@ const make = Effect.gen(function* () {
           .generate({
             ...guideReference(project, target),
             ...(input.force === undefined ? {} : { force: input.force }),
+            ...(input.locale === undefined ? {} : { locale: input.locale }),
           })
           .pipe(
             Effect.mapError((error) =>

@@ -8,6 +8,12 @@ import { PullRequestReviewGuideAttention } from "./pullRequestReviewGuide.ts";
 export const PullRequestIntentionGroupKind = Schema.Literals(["core", "supporting", "mechanical"]);
 export type PullRequestIntentionGroupKind = typeof PullRequestIntentionGroupKind.Type;
 
+export const PullRequestIntentionLocale = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(35),
+  Schema.isPattern(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/),
+);
+export type PullRequestIntentionLocale = typeof PullRequestIntentionLocale.Type;
+
 export const PullRequestIntentionRunPhase = Schema.Literals([
   "reading-diff",
   "grouping",
@@ -70,6 +76,7 @@ export const PullRequestIntentionPlan = Schema.Struct({
   generatedAt: IsoDateTime,
   source: PullRequestIntentionPlanSource,
   modelSelection: ModelSelection,
+  locale: Schema.optionalKey(PullRequestIntentionLocale),
   groups: Schema.Array(PullRequestIntentionGroup),
 });
 export type PullRequestIntentionPlan = typeof PullRequestIntentionPlan.Type;
@@ -84,6 +91,7 @@ export type PullRequestIntentionResult = typeof PullRequestIntentionResult.Type;
 export const GeneratePullRequestIntentionsInput = Schema.Struct({
   ...PullRequestRef.fields,
   force: Schema.optionalKey(Schema.Boolean),
+  locale: Schema.optionalKey(PullRequestIntentionLocale),
 });
 export type GeneratePullRequestIntentionsInput = typeof GeneratePullRequestIntentionsInput.Type;
 

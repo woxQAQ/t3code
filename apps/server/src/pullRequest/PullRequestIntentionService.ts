@@ -25,7 +25,11 @@ import {
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { selectBestIntentionPlan } from "@t3tools/shared/pullRequestIntentions";
+import {
+  intentionPlanMatchesLocale,
+  normalizeIntentionLocale,
+  selectBestIntentionPlan,
+} from "@t3tools/shared/pullRequestIntentions";
 
 import * as PullRequestIntentions from "../persistence/PullRequestIntentions.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
@@ -47,6 +51,7 @@ const MAX_INCREMENTAL_COMMIT_READS = 5;
 
 interface ActiveRun {
   readonly token: symbol;
+  readonly locale: string | null;
   readonly run: PullRequestIntentionRun;
   fiber: Fiber.Fiber<void, never> | null;
 }
@@ -230,6 +235,7 @@ const make = Effect.gen(function* () {
     workspaceRoot: string,
     detail: PullRequestDetail,
     headSha: string,
+    requestedLocale: string | null,
     previousPlan: PullRequestIntentionPlan | null,
     owns: Effect.Effect<boolean>,
     updateRunning: (
@@ -330,6 +336,7 @@ const make = Effect.gen(function* () {
             },
           }),
       instructions: projectSettings.reviewGuideInstructions,
+      ...(requestedLocale === null ? {} : { locale: requestedLocale }),
       onProgress: ({ stage, chars }) => {
         runSync(
           updateRunning((current) => ({
@@ -354,6 +361,7 @@ const make = Effect.gen(function* () {
       generatedAt: yield* nowIso,
       source: "fast",
       modelSelection,
+      ...(requestedLocale === null ? {} : { locale: requestedLocale }),
       groups,
     };
 
@@ -394,8 +402,19 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const bestPlan = selectBestIntentionPlan({ guide, storedPlan, currentHeadSha });
-    if (input.force !== true && bestPlan !== null && bestPlan.headSha === currentHeadSha) {
+    const requestedLocale = normalizeIntentionLocale(input.locale);
+    const bestPlan = selectBestIntentionPlan({
+      guide,
+      storedPlan,
+      currentHeadSha,
+      preferredLocale: requestedLocale,
+    });
+    if (
+      input.force !== true &&
+      bestPlan !== null &&
+      bestPlan.headSha === currentHeadSha &&
+      intentionPlanMatchesLocale(bestPlan, requestedLocale)
+    ) {
       return {
         plan: bestPlan,
         run: null,
@@ -412,7 +431,7 @@ const make = Effect.gen(function* () {
       incremental: bestPlan !== null && bestPlan.headSha !== currentHeadSha && input.force !== true,
     };
     const token = Symbol("intention-run");
-    const claimEntry: ActiveRun = { token, run: running, fiber: null };
+    const claimEntry: ActiveRun = { token, locale: requestedLocale, run: running, fiber: null };
     let resolvedModelSelection: ModelSelection | undefined;
 
     const owns = Ref.get(runs).pipe(Effect.map((current) => current.get(runKey)?.token === token));
@@ -431,7 +450,7 @@ const make = Effect.gen(function* () {
         if (current.get(runKey)?.token !== token) return current;
         const updated = new Map(current);
         if (next === null) updated.delete(runKey);
-        else updated.set(runKey, { token, run: next, fiber: null });
+        else updated.set(runKey, { token, locale: requestedLocale, run: next, fiber: null });
         return updated;
       });
 
@@ -442,7 +461,9 @@ const make = Effect.gen(function* () {
           if (
             input.force !== true &&
             existing?.run._tag === "Running" &&
-            existing.run.headSha === currentHeadSha
+            existing.run.headSha === currentHeadSha &&
+            (requestedLocale === null ||
+              (existing.locale ?? "en").toLowerCase() === requestedLocale.toLowerCase())
           ) {
             return [{ claimed: existing, supersededFiber: null }, current] as const;
           }
@@ -466,6 +487,7 @@ const make = Effect.gen(function* () {
           workspaceRoot,
           detail,
           currentHeadSha,
+          requestedLocale,
           bestPlan,
           owns,
           updateRunning,
