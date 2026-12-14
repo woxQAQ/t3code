@@ -23343,5 +23343,9 @@
     "Den här tjänsten placerar kommentaren på rad ",
     ["line"],
     ". Alla markerade rader följer med när du frågar agenten."
-  ]
+  ],
+  "0308991226fe08fa": "Innehåll",
+  "b825dfe132b2b0c3": "Innehållsförteckning",
+  "e28b6e260d9b5de2": "Innehållsförteckning",
+  "116e070456e1efca": ["Innehållsförteckning: ", ["section"]]
 }

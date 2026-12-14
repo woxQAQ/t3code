@@ -23502,5 +23502,9 @@
     "Este servicio ancla el comentario en la línea ",
     ["line"],
     ". Al preguntar al agente se conservan todas las líneas seleccionadas."
-  ]
+  ],
+  "0308991226fe08fa": "Contenido",
+  "b825dfe132b2b0c3": "Tabla de contenido",
+  "e28b6e260d9b5de2": "Tabla de contenido",
+  "116e070456e1efca": ["Tabla de contenido: ", ["section"]]
 }

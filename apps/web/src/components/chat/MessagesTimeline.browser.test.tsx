@@ -2442,3 +2442,296 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row?.textContent).toContain("git status");
   });
 });
+
+describe("assistant message markdown outline", () => {
+  const fillerParagraphs = (section: string, count = 4) =>
+    Array.from(
+      { length: count },
+      (_, index) =>
+        `${section} paragraph ${index + 1}. Detailed architectural explanation spanning multiple lines so the section occupies realistic vertical reading space in the timeline viewport.`,
+    ).join("\n\n");
+
+  const longStructuredMarkdown = () =>
+    [
+      "# Architecture Review 🚀",
+      fillerParagraphs("Intro", 3),
+      "## 1. 背景与 `useEffect`",
+      fillerParagraphs("Background", 5),
+      "```markdown\n# Fake Heading Inside Fence\n## Also Ignored\n```",
+      "## 2. Current Architecture",
+      fillerParagraphs("Current", 5),
+      "#### 2.1 Deep Skipped Heading",
+      fillerParagraphs("Deep", 5),
+      "## Summary",
+      fillerParagraphs("First summary", 5),
+      "## Summary",
+      fillerParagraphs("Second summary", 5),
+      "See note[^1].\n\n[^1]: Footnote body text.",
+    ].join("\n\n");
+
+  it("navigates duplicate headings and releases live follow", async () => {
+    const container = document.createElement("div");
+    container.style.cssText = "height: 480px; width: 960px; display: flex; flex-direction: column;";
+    let followReleased = false;
+    const props = baseProps();
+    const initialHash = window.location.hash;
+
+    const onViewportAttach = (
+      viewport: Parameters<NonNullable<TimelineProps["onViewportAttach"]>>[0],
+    ) =>
+      viewport.subscribe((navigation) => {
+        if (navigation.source === "command" && navigation.releasesFollow) {
+          followReleased = true;
+        }
+      });
+
+    const shortEntry = message("# Only One\n\nShort reply.", { role: "assistant" }, "short-msg");
+    await using screen = await render(
+      <MessagesTimeline
+        {...props}
+        onViewportAttach={onViewportAttach}
+        timelineEntries={[message("Short question", {}, "user-0"), shortEntry]}
+      />,
+      { container },
+    );
+
+    await expect.element(screen.getByText("Short reply.")).toBeVisible();
+    expect(container.querySelector('[data-testid="message-outline-button"]')).toBeNull();
+
+    const longEntry = message(longStructuredMarkdown(), { role: "assistant" }, "long-msg");
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        onViewportAttach={onViewportAttach}
+        routeThreadKey={`${props.routeThreadKey}-long`}
+        timelineEntries={[message("Long question", {}, "user-1"), longEntry]}
+      />,
+    );
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-testid="message-outline-button"]')).not.toBeNull();
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="message-outline-button"]',
+    )!;
+    await userEvent.click(trigger);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="message-outline-nav"]')).not.toBeNull();
+    });
+
+    const nav = document.querySelector<HTMLElement>('[data-testid="message-outline-nav"]')!;
+    const itemButtons = [...nav.querySelectorAll<HTMLButtonElement>("[data-outline-item-index]")];
+    expect(itemButtons.map((button) => button.textContent?.trim())).toEqual([
+      "Architecture Review 🚀",
+      "1. 背景与 useEffect",
+      "2. Current Architecture",
+      "2.1 Deep Skipped Heading",
+      "Summary",
+      "Summary",
+    ]);
+
+    const scrollNode = container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    const headingsInMessage = [
+      ...container.querySelectorAll<HTMLElement>(
+        ".chat-markdown h1, .chat-markdown h2, .chat-markdown h4",
+      ),
+    ].filter((heading) => !heading.closest("section[data-footnotes]"));
+    const firstSummaryHeading = headingsInMessage[4]!;
+    const secondSummaryHeading = headingsInMessage[5]!;
+
+    // Jump to the first duplicate "Summary" heading.
+    await userEvent.click(itemButtons[4]!);
+    await vi.waitFor(() => {
+      expect(followReleased).toBe(true);
+      const scrollTop = scrollNode.getBoundingClientRect().top;
+      const headingTop = firstSummaryHeading.getBoundingClientRect().top;
+      expect(Math.abs(headingTop - scrollTop)).toBeLessThan(80);
+    });
+    expect(window.location.hash).toBe(initialHash);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="message-outline-nav"]')).toBeNull(),
+    );
+    expect(trigger.getBoundingClientRect().top).toBeCloseTo(
+      scrollNode.getBoundingClientRect().top,
+      0,
+    );
+    await userEvent.click(trigger);
+    await userEvent.click(
+      document.querySelector<HTMLButtonElement>('[data-outline-item-index="5"]')!,
+    );
+    await vi.waitFor(() => {
+      const scrollRect = scrollNode.getBoundingClientRect();
+      const secondRect = secondSummaryHeading.getBoundingClientRect();
+      expect(secondRect.top).toBeGreaterThanOrEqual(scrollRect.top - 10);
+      expect(secondRect.bottom).toBeLessThanOrEqual(scrollRect.bottom + 10);
+      expect(trigger.textContent).toContain("Summary");
+    });
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="message-outline-nav"]')).toBeNull(),
+    );
+    await userEvent.click(trigger);
+    const reopened = document.querySelectorAll<HTMLButtonElement>("[data-outline-item-index]");
+    // User wheel + scroll updates active heading via scrollspy.
+    scrollNode.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+    scrollNode.scrollTop = 0;
+    scrollNode.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => {
+      expect(trigger.textContent).toContain("Contents");
+    });
+
+    // Escape closes the popover and returns focus to the trigger.
+    reopened[5]!.focus({ preventScroll: true });
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="message-outline-nav"]')).toBeNull();
+    });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("updates headings when streaming settles", async () => {
+    const container = document.createElement("div");
+    container.style.cssText = "height: 420px; width: 960px; display: flex; flex-direction: column;";
+    const props = baseProps();
+    const baseText = [
+      "# Overview",
+      fillerParagraphs("One", 5),
+      "## Architecture",
+      fillerParagraphs("Two", 5),
+      "## Rollout",
+      fillerParagraphs("Three", 5),
+    ].join("\n\n");
+
+    const streamingPartial = `${baseText}\n\n## Pend`;
+    await using screen = await render(
+      <MessagesTimeline
+        {...props}
+        isWorking
+        timelineEntries={[
+          message("Stream a long doc", {}, "user-stream"),
+          message(streamingPartial, { role: "assistant", streaming: true }, "stream-msg"),
+        ]}
+      />,
+      { container },
+    );
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-testid="message-outline-button"]')).not.toBeNull();
+    });
+    await userEvent.click(
+      container.querySelector<HTMLButtonElement>('[data-testid="message-outline-button"]')!,
+    );
+
+    await vi.waitFor(() => {
+      const labels = [
+        ...document.querySelectorAll<HTMLButtonElement>("[data-outline-item-index]"),
+      ].map((button) => button.textContent?.trim());
+      expect(labels).toEqual(["Overview", "Architecture", "Rollout"]);
+    });
+
+    const completedText = `${baseText}\n\n## Pending Section\n\n${fillerParagraphs("Four", 3)}`;
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        isWorking={false}
+        timelineEntries={[
+          message("Stream a long doc", {}, "user-stream"),
+          message(completedText, { role: "assistant", streaming: false }, "stream-msg"),
+        ]}
+      />,
+    );
+
+    await vi.waitFor(() => {
+      const labels = [
+        ...document.querySelectorAll<HTMLButtonElement>("[data-outline-item-index]"),
+      ].map((button) => button.textContent?.trim());
+      expect(labels).toEqual(["Overview", "Architecture", "Rollout", "Pending Section"]);
+    });
+
+    // Clicking the first heading still scrolls cleanly after streaming blocks collapsed to final DOM.
+    const overviewItem = document.querySelector<HTMLButtonElement>(
+      '[data-outline-item-index="0"]',
+    )!;
+    const scrollNode = container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    const overviewHeading = container.querySelector<HTMLElement>(".chat-markdown h1")!;
+    await userEvent.click(overviewItem);
+    await vi.waitFor(() => {
+      const delta =
+        overviewHeading.getBoundingClientRect().top - scrollNode.getBoundingClientRect().top;
+      expect(Math.abs(delta - 40)).toBeLessThan(20);
+    });
+  });
+
+  it("keeps the outline reachable on narrow viewports", async () => {
+    const container = document.createElement("div");
+    container.style.cssText = "height: 440px; width: 420px; display: flex; flex-direction: column;";
+    const props = baseProps();
+
+    await using _screen = await render(
+      <MessagesTimeline
+        {...props}
+        topFadeEnabled
+        timelineEntries={[
+          message(
+            longStructuredMarkdown().replace("Architecture Review", "Earlier reply"),
+            { role: "assistant" },
+            "earlier-msg",
+          ),
+          message("Narrow question", {}, "user-narrow"),
+          message(longStructuredMarkdown(), { role: "assistant" }, "narrow-msg"),
+        ]}
+      />,
+      { container },
+    );
+
+    const visibleTrigger = () =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>('[data-testid="message-outline-button"]'),
+      ].find((button) => {
+        const rect = button.getBoundingClientRect();
+        const bounds = container.getBoundingClientRect();
+        return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      });
+    await vi.waitFor(() => expect(visibleTrigger()?.textContent).toContain("Architecture Review"));
+    const actionButton = visibleTrigger()!;
+    expect(actionButton.getBoundingClientRect().top).toBeGreaterThan(
+      container.getBoundingClientRect().top,
+    );
+    await userEvent.click(actionButton);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="message-outline-nav"]')).not.toBeNull();
+    });
+
+    const firstHeadingButton = document.querySelector<HTMLButtonElement>(
+      '[data-outline-item-index="0"]',
+    )!;
+    const scrollNode = container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    const firstHeading =
+      actionButton.parentElement!.querySelector<HTMLElement>(".chat-markdown h1")!;
+    await userEvent.click(firstHeadingButton);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="message-outline-nav"]')).toBeNull();
+      const delta =
+        firstHeading.getBoundingClientRect().top - scrollNode.getBoundingClientRect().top;
+      expect(Math.abs(delta - 64)).toBeLessThan(10);
+      expect(visibleTrigger()).toBe(actionButton);
+    });
+    await userEvent.click(actionButton);
+    await userEvent.click(
+      document.querySelector<HTMLButtonElement>('[data-outline-item-index="3"]')!,
+    );
+    await vi.waitFor(() => {
+      expect(actionButton.textContent).toContain("Deep Skipped Heading");
+      expect(actionButton.textContent).toContain("Current Architecture");
+    });
+    scrollNode.scrollTop = 0;
+    await vi.waitFor(() => {
+      expect(visibleTrigger()).toBeDefined();
+      expect(visibleTrigger()).not.toBe(actionButton);
+    });
+  });
+});

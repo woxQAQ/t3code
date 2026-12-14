@@ -23609,5 +23609,9 @@
     "Ce service place le commentaire à la ligne ",
     ["line"],
     ". La question à l’agent inclut toutes les lignes sélectionnées."
-  ]
+  ],
+  "0308991226fe08fa": "Sommaire",
+  "b825dfe132b2b0c3": "Table des matières",
+  "e28b6e260d9b5de2": "Table des matières",
+  "116e070456e1efca": ["Table des matières : ", ["section"]]
 }

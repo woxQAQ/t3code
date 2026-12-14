@@ -23510,5 +23510,9 @@
     "Este serviço fixa o comentário na linha ",
     ["line"],
     ". A pergunta ao agente inclui todas as linhas selecionadas."
-  ]
+  ],
+  "0308991226fe08fa": "Sumário",
+  "b825dfe132b2b0c3": "Sumário",
+  "e28b6e260d9b5de2": "Sumário",
+  "116e070456e1efca": ["Sumário: ", ["section"]]
 }

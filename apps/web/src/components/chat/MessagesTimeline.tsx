@@ -1371,6 +1371,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
+    onOutlineNavigate: navigateTimeline,
   };
   const compactionAwaitingRow =
     isCompacting &&

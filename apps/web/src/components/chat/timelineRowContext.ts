@@ -108,6 +108,7 @@ export interface TimelineRowSharedState {
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
+  onOutlineNavigate?: () => void;
 }
 
 export interface TimelineRowActivityState {

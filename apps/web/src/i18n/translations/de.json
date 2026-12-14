@@ -23572,5 +23572,9 @@
     "Dieser Dienst platziert den Kommentar in Zeile ",
     ["line"],
     ". Beim Fragen des Agenten bleiben alle markierten Zeilen erhalten."
-  ]
+  ],
+  "0308991226fe08fa": "Inhalt",
+  "b825dfe132b2b0c3": "Inhaltsverzeichnis",
+  "e28b6e260d9b5de2": "Inhaltsverzeichnis",
+  "116e070456e1efca": ["Inhaltsverzeichnis: ", ["section"]]
 }
