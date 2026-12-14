@@ -8,13 +8,194 @@ import type {
   PullRequestReviewGuideStop,
 } from "@t3tools/contracts";
 
-import { classifyChangedFile, type ChangedFileKind } from "./changedFileKind.ts";
+import { classifyChangedFile } from "./changedFileKind.ts";
 
 export function guideStopGroupId(index: number): string {
   return `guide-stop-${index + 1}`;
 }
 
+export type IntentionRuleKey =
+  | "code"
+  | "tests"
+  | "config"
+  | "deps"
+  | "docs"
+  | "i18n"
+  | "generated"
+  | "other";
+
+export interface IntentionRuleSpec {
+  readonly key: IntentionRuleKey;
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly kind: PullRequestIntentionGroupKind;
+}
+
+/** Display order for rule-based fallback groups (core source first, mechanical noise last). */
+export const INTENTION_RULE_ORDER: ReadonlyArray<IntentionRuleKey> = [
+  "code",
+  "tests",
+  "config",
+  "deps",
+  "docs",
+  "i18n",
+  "generated",
+  "other",
+];
+
+export const INTENTION_RULE_SPECS: Readonly<Record<IntentionRuleKey, IntentionRuleSpec>> = {
+  code: {
+    key: "code",
+    id: "code",
+    title: "Code",
+    summary: "Source code changes.",
+    kind: "core",
+  },
+  tests: {
+    key: "tests",
+    id: "tests",
+    title: "Tests",
+    summary: "Tests, fixtures, mocks, and snapshots.",
+    kind: "supporting",
+  },
+  config: {
+    key: "config",
+    id: "config",
+    title: "Config",
+    summary: "Build, CI, and tooling configuration.",
+    kind: "supporting",
+  },
+  deps: {
+    key: "deps",
+    id: "deps",
+    title: "Dependencies",
+    summary: "Dependency manifests and workspace setup.",
+    kind: "supporting",
+  },
+  docs: {
+    key: "docs",
+    id: "docs",
+    title: "Docs",
+    summary: "Documentation updates.",
+    kind: "supporting",
+  },
+  i18n: {
+    key: "i18n",
+    id: "i18n",
+    title: "Translations",
+    summary: "Localization and translation catalog updates.",
+    kind: "mechanical",
+  },
+  generated: {
+    key: "generated",
+    id: "generated",
+    title: "Generated",
+    summary: "Lockfiles and generated output.",
+    kind: "mechanical",
+  },
+  other: {
+    key: "other",
+    id: "other",
+    title: "Other",
+    summary: "Binary assets and other non-source files.",
+    kind: "mechanical",
+  },
+};
+
+const BINARY_EXT =
+  /\.(?:png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|psd|pdf|woff2?|ttf|otf|eot|mp4|mov|webm|mkv|mp3|wav|ogg|flac|zip|tar|gz|tgz|7z|rar|wasm|sqlite3?|db|dmg|exe|dll|so|dylib|node|bin|jar|aar|apk|ipa)$/i;
+const DOC_BASENAME =
+  /^(?:readme|changelog|history|license|copying|contributing|security|code_of_conduct)(?:\.|$)/i;
+const GENERATED_META_DIR = /(?:^|\/)drizzle\/meta\//i;
+const I18N_CATALOG_PATH =
+  /(?:^|\/)(?:i18n\/translations|locales|translations)\/[^/]+\.(?:json|ya?ml|po|pot|ftl|xlf|xliff|strings)$/i;
+const DEPS_FILES = new Set([
+  "package.json",
+  "pnpm-workspace.yaml",
+  "cargo.toml",
+  "go.mod",
+  "pyproject.toml",
+  "pipfile",
+  "setup.py",
+  "setup.cfg",
+  "gemfile",
+  "composer.json",
+  "package.swift",
+  "podfile",
+  "pubspec.yaml",
+  "mix.exs",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "libs.versions.toml",
+  "pom.xml",
+  "vcpkg.json",
+]);
+const DEPS_TEXT_PATTERN = /^(?:requirements|constraints).*\.txt$/i;
+const CONFIG_DIRS = new Set([".github", ".circleci", ".buildkite", ".vscode", ".husky"]);
+const CONFIG_BASENAME =
+  /(?:\.config\.[^/]+$|^\..*rc(?:\.[^/]+)?$|^\.git|^\.(?:editorconfig|dockerignore|env(?:\..+)?|node-version|tool-versions|mise\.toml|oxlintrc(?:\..+)?)$|^(?:tsconfig|jsconfig)(?:\.[^/]+)?\.json$|^(?:biome|oxlint|knip|turbo|nx|vercel)\.jsonc?$|^(?:netlify\.toml|wrangler\.(?:toml|jsonc?)|dockerfile(?:\.[^/]+)?|(?:docker-)?compose(?:\.[^/]+)?\.ya?ml|makefile|justfile|procfile|cmakelists\.txt|(?:flake|shell|default)\.nix|action\.ya?ml|mise\.toml)$)/i;
+
+/**
+ * Classifies a changed file into a deterministic rule group (first match wins).
+ * Specific rules (binary, docs, generated, tests, i18n, deps) precede catch-alls (config, code).
+ */
+export function classifyIntentionRule(
+  path: string,
+  options?: { readonly isBinary?: boolean | undefined },
+): IntentionRuleKey {
+  const normalized = path.replace(/^\/+/, "");
+  const segments = normalized.split("/");
+  const name = segments.pop() ?? "";
+  const lowerName = name.toLowerCase();
+  const lowerDirs = segments.map((segment) => segment.toLowerCase());
+
+  if (options?.isBinary === true || BINARY_EXT.test(lowerName)) {
+    return "other";
+  }
+
+  const changedKind = classifyChangedFile(normalized);
+  if (
+    changedKind === "docs" ||
+    lowerName.endsWith(".mdc") ||
+    lowerDirs.includes("docs") ||
+    DOC_BASENAME.test(name)
+  ) {
+    return "docs";
+  }
+
+  if (
+    changedKind === "generated" ||
+    lowerName.endsWith(".lock") ||
+    lowerDirs.includes("dist") ||
+    GENERATED_META_DIR.test(normalized)
+  ) {
+    return "generated";
+  }
+
+  if (changedKind === "tests" || changedKind === "mocks") {
+    return "tests";
+  }
+
+  if (I18N_CATALOG_PATH.test(normalized)) {
+    return "i18n";
+  }
+
+  if (DEPS_FILES.has(lowerName) || DEPS_TEXT_PATTERN.test(name)) {
+    return "deps";
+  }
+
+  if (lowerDirs.some((dir) => CONFIG_DIRS.has(dir)) || CONFIG_BASENAME.test(name)) {
+    return "config";
+  }
+
+  return "code";
+}
+
 export interface FallbackIntentionBucket {
+  readonly ruleKey: IntentionRuleKey;
   readonly id: string;
   readonly title: string;
   readonly summary: string;
@@ -22,70 +203,48 @@ export interface FallbackIntentionBucket {
   readonly paths: ReadonlyArray<string>;
 }
 
-const FALLBACK_BUCKETS: ReadonlyArray<{
-  readonly kind: ChangedFileKind;
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string;
-  readonly groupKind: PullRequestIntentionGroupKind;
-}> = [
-  {
-    kind: "code",
+const FALLBACK_BUCKET_OVERRIDES: Partial<
+  Record<
+    IntentionRuleKey,
+    {
+      readonly id: string;
+      readonly title: string;
+      readonly summary: string;
+      readonly kind: PullRequestIntentionGroupKind;
+    }
+  >
+> = {
+  code: {
     id: "other-changes",
     title: "Other changes",
     summary: "Additional source changes not placed in an earlier group.",
-    groupKind: "supporting",
+    kind: "supporting",
   },
-  {
-    kind: "tests",
-    id: "additional-tests",
-    title: "Additional tests",
-    summary: "Test files not placed in an earlier group.",
-    groupKind: "supporting",
-  },
-  {
-    kind: "mocks",
-    id: "fixtures-and-snapshots",
-    title: "Fixtures & snapshots",
-    summary: "Test fixtures, mocks, and snapshots.",
-    groupKind: "mechanical",
-  },
-  {
-    kind: "docs",
-    id: "documentation",
-    title: "Documentation",
-    summary: "Documentation and prose updates.",
-    groupKind: "supporting",
-  },
-  {
-    kind: "generated",
-    id: "generated-and-lockfiles",
-    title: "Generated & lockfiles",
-    summary: "Generated output and dependency lockfiles.",
-    groupKind: "mechanical",
-  },
-];
+};
 
 export function bucketFallbackPaths(
   paths: ReadonlyArray<string>,
 ): ReadonlyArray<FallbackIntentionBucket> {
   if (paths.length === 0) return [];
-  const byKind = new Map<ChangedFileKind, string[]>();
+  const byRule = new Map<IntentionRuleKey, string[]>();
   for (const path of paths) {
-    const kind = classifyChangedFile(path);
-    const list = byKind.get(kind);
-    if (list === undefined) byKind.set(kind, [path]);
+    const rule = classifyIntentionRule(path);
+    const list = byRule.get(rule);
+    if (list === undefined) byRule.set(rule, [path]);
     else list.push(path);
   }
   const buckets: FallbackIntentionBucket[] = [];
-  for (const spec of FALLBACK_BUCKETS) {
-    const grouped = byKind.get(spec.kind);
+  for (const key of INTENTION_RULE_ORDER) {
+    const grouped = byRule.get(key);
     if (grouped === undefined || grouped.length === 0) continue;
+    const spec = INTENTION_RULE_SPECS[key];
+    const override = FALLBACK_BUCKET_OVERRIDES[key];
     buckets.push({
-      id: spec.id,
-      title: spec.title,
-      summary: spec.summary,
-      kind: spec.groupKind,
+      ruleKey: key,
+      id: override?.id ?? spec.id,
+      title: override?.title ?? spec.title,
+      summary: override?.summary ?? spec.summary,
+      kind: override?.kind ?? spec.kind,
       paths: grouped,
     });
   }

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildHeuristicIntentionGroups,
+  classifyIntentionRule,
   guideStopGroupId,
   NEW_SINCE_PLAN_GROUP_ID,
   orderFilesByIntention,
@@ -123,7 +124,7 @@ describe("pullRequestIntentions", () => {
       guideStopGroupId(0),
       guideStopGroupId(1),
       guideStopGroupId(2),
-      "documentation",
+      "docs",
     ]);
     expect(projected.groups[0]!.files.map((file) => file.path)).toEqual([
       "packages/contracts/src/rpc.ts",
@@ -167,16 +168,70 @@ describe("pullRequestIntentions", () => {
     expect(newerStale?.source).toBe("fast");
   });
 
-  it("builds Layer 4 heuristic groups from imports, paired tests, docs, and lockfiles", () => {
+  it("classifies files into deterministic rule groups with first-match priority", () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["src/index.ts", "code"],
+      ["src/config.ts", "code"],
+      ["apps/web/src/i18n/messages.ts", "code"],
+      ["src/foo.test.ts", "tests"],
+      ["src/__tests__/foo.ts", "tests"],
+      ["test/foo.ts", "tests"],
+      ["pkg/server_test.go", "tests"],
+      ["app/test_views.py", "tests"],
+      ["src/Button.stories.tsx", "tests"],
+      ["src/__snapshots__/foo.ts.snap", "tests"],
+      ["e2e/login.ts", "tests"],
+      ["src/fixtures/pr.json", "tests"],
+      ["README.md", "docs"],
+      ["docs/guide.mdx", "docs"],
+      // Specific docs rule wins over .github config catch-all.
+      [".github/CONTRIBUTING.md", "docs"],
+      ["package.json", "deps"],
+      ["packages/web/package.json", "deps"],
+      ["pnpm-workspace.yaml", "deps"],
+      ["Cargo.toml", "deps"],
+      ["go.mod", "deps"],
+      ["requirements.txt", "deps"],
+      // Lockfiles and generated output land in generated, not deps or config.
+      ["pnpm-lock.yaml", "generated"],
+      ["Cargo.lock", "generated"],
+      ["dist/bundle.js", "generated"],
+      ["schema.generated.ts", "generated"],
+      ["server/apps/api/drizzle/meta/0031_snapshot.json", "generated"],
+      ["server/apps/api/drizzle/meta/_journal.json", "generated"],
+      [".eslintrc.json", "config"],
+      [".github/workflows/ci.yml", "config"],
+      ["tsconfig.json", "config"],
+      ["Dockerfile", "config"],
+      ["vite.config.ts", "config"],
+      ["apps/web/src/i18n/translations/zh.json", "i18n"],
+      ["packages/app/locales/de.json", "i18n"],
+      // Binary assets land in other regardless of directory.
+      ["docs/logo.png", "other"],
+      ["public/font.woff2", "other"],
+    ];
+
+    for (const [path, expected] of cases) {
+      expect(classifyIntentionRule(path), path).toBe(expected);
+    }
+    expect(classifyIntentionRule("docs/custom.dat", { isBinary: true })).toBe("other");
+  });
+
+  it("builds flat rule-based fallback groups without splitting Code by directory", () => {
     const groups = buildHeuristicIntentionGroups([
+      {
+        path: "apps/server/src/billing/service.ts",
+        additionLines: ['import { Invoice } from "../../../../packages/contracts/src/billing";'],
+        deletionLines: [],
+      },
       {
         path: "packages/contracts/src/billing.ts",
         additionLines: ["export const Invoice = {};"],
         deletionLines: [],
       },
       {
-        path: "apps/server/src/billing/service.ts",
-        additionLines: ['import { Invoice } from "../../../../packages/contracts/src/billing";'],
+        path: "apps/web/src/components/InvoiceBadge.tsx",
+        additionLines: ["export function InvoiceBadge() { return null; }"],
         deletionLines: [],
       },
       {
@@ -185,8 +240,23 @@ describe("pullRequestIntentions", () => {
         deletionLines: [],
       },
       {
+        path: ".github/workflows/ci.yml",
+        additionLines: ["name: CI"],
+        deletionLines: [],
+      },
+      {
+        path: "package.json",
+        additionLines: ['"name": "app"'],
+        deletionLines: [],
+      },
+      {
         path: "docs/billing.md",
         additionLines: ["# Billing"],
+        deletionLines: [],
+      },
+      {
+        path: "apps/web/src/i18n/translations/zh.json",
+        additionLines: ['"a": "b"'],
         deletionLines: [],
       },
       {
@@ -194,19 +264,31 @@ describe("pullRequestIntentions", () => {
         additionLines: ["lockfileVersion: 9"],
         deletionLines: [],
       },
+      {
+        path: "docs/diagram.png",
+        additionLines: [],
+        deletionLines: [],
+      },
     ]);
 
-    const groupFor = (path: string) =>
-      groups.find((group) => group.files.some((file) => file.path === path));
-    expect(groupFor("packages/contracts/src/billing.ts")?.id).toBe(
-      groupFor("apps/server/src/billing/service.ts")?.id,
+    expect(groups.map((group) => [group.id, group.kind])).toEqual([
+      ["rule-code", "core"],
+      ["rule-tests", "supporting"],
+      ["rule-config", "supporting"],
+      ["rule-deps", "supporting"],
+      ["rule-docs", "supporting"],
+      ["rule-i18n", "mechanical"],
+      ["rule-generated", "mechanical"],
+      ["rule-other", "mechanical"],
+    ]);
+    // All source files across different directories stay in one Code group, ordered by imports.
+    const codePaths = groups[0]!.files.map((file) => file.path);
+    expect(codePaths).toHaveLength(3);
+    expect(codePaths.indexOf("packages/contracts/src/billing.ts")).toBeLessThan(
+      codePaths.indexOf("apps/server/src/billing/service.ts"),
     );
-    expect(groupFor("apps/server/src/billing/service.test.ts")?.id).toBe(
-      groupFor("apps/server/src/billing/service.ts")?.id,
-    );
-    expect(groupFor("docs/billing.md")?.kind).toBe("supporting");
-    expect(groupFor("pnpm-lock.yaml")?.kind).toBe("mechanical");
-    expect(groups.at(-1)?.kind).toBe("mechanical");
+    expect(codePaths).toContain("apps/web/src/components/InvoiceBadge.tsx");
+    expect(groups[7]!.files.map((file) => file.path)).toEqual(["docs/diagram.png"]);
   });
 
   it("reconciles multi-round pushes: follows renames, prepends new files, drops reverted files, tracks changed state", () => {

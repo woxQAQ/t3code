@@ -130,6 +130,11 @@ export interface PullRequestIntentionPreviousGroup {
   readonly files: ReadonlyArray<string>;
 }
 
+export interface TextGenerationProgress {
+  readonly stage: "thinking" | "writing";
+  readonly chars: number;
+}
+
 export interface PullRequestIntentionsGenerationInput {
   cwd: string;
   number: number;
@@ -148,6 +153,7 @@ export interface PullRequestIntentionsGenerationInput {
       }
     | undefined;
   instructions?: string | undefined;
+  onProgress?: ((progress: TextGenerationProgress) => void) | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
 }

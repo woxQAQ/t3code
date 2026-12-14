@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 
 import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
@@ -103,7 +104,9 @@ const diffAtoms = await vi.hoisted(async () => {
         nextCursor: null,
       }),
     ),
-    intentionsAtom: Atom.make(() => AsyncResult.success(mocks.intentionsResult)),
+    intentionsAtom: Atom.family((_version: number) =>
+      Atom.make(() => AsyncResult.success(mocks.intentionsResult)),
+    ),
     canGenerateIntentionsAtom: Atom.make(true),
     pagedDiffAtom,
   };
@@ -132,6 +135,7 @@ const mocks = vi.hoisted(() => ({
   diffCommits: [] as Array<string | undefined>,
   viewedPaths: null as ReadonlySet<string> | null,
   viewedListeners: new Set<() => void>(),
+  intentionsVersion: 0,
   intentionsResult: {
     plan: null,
     run: null,
@@ -190,7 +194,7 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         if (mocks.withIntentionFiles) return intentionDiffAtom;
         return mocks.withTestFile ? testFileDiffAtom : diffAtom;
       }) as never,
-      intentions: (() => intentionsAtom) as never,
+      intentions: (() => intentionsAtom(mocks.intentionsVersion)) as never,
       generateIntentions: {
         ...actual.pullRequestEnvironment.generateIntentions,
         permissionAtom: (() => canGenerateIntentionsAtom) as never,
@@ -623,8 +627,11 @@ it("comes back at the diff scroll position it left when remounted", async () => 
 
 it("groups files by intention, marks a whole group viewed, and filters viewed files", async () => {
   const { tab } = setup({ paged: false });
+  localStorage.removeItem("t3code.pullRequestCodeGroupBy");
+  localStorage.removeItem("t3code.pullRequestFileTreeOpen");
   mocks.withIntentionFiles = true;
   mocks.viewedPaths = new Set();
+  mocks.intentionsVersion += 1;
   mocks.intentionsResult = {
     plan: {
       headSha: "head-sha-1",
@@ -659,8 +666,10 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
     currentHeadSha: "head-sha-1",
   };
   const container = document.createElement("div");
-  container.className = "flex h-[700px] w-[1100px]";
-  await using screen = await render(tab(0), { container });
+  container.className = "flex h-[700px] w-[1100px] bg-background text-foreground";
+  await using screen = await render(<SharedTooltipProvider>{tab(0)}</SharedTooltipProvider>, {
+    container,
+  });
 
   await userEvent.click(screen.getByRole("button", { name: "Group by intention" }));
   await expect.element(screen.getByText("Core logic and tests")).toBeVisible();
@@ -673,9 +682,10 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
   await userEvent.keyboard("[[");
   await expect.element(screen.getByText("1 / 2")).toBeVisible();
 
-  // Right-side navigator lists intention groups and supports focusing a single group.
+  // Right-side navigator lists intention groups with Material file icons and supports focusing a single group.
   await userEvent.click(screen.getByRole("button", { name: "Show intention groups" }));
   await expect.element(screen.getByText("Intentions", { exact: true })).toBeVisible();
+  expect(container.querySelectorAll("[data-pierre-icon]").length).toBeGreaterThanOrEqual(3);
   await userEvent.click(screen.getByRole("button", { name: "Focus only this group" }).first());
   await expect
     .element(screen.getByRole("button", { name: "Show all intention groups" }))
@@ -694,4 +704,45 @@ it("groups files by intention, marks a whole group viewed, and filters viewed fi
   await expect
     .element(screen.getByText("early-2.generated.ts", { exact: true }).first())
     .toBeVisible();
+});
+
+it("shows live AI grouping progress in both the bar and the intention tree while running", async () => {
+  const { tab } = setup({ paged: false });
+  localStorage.removeItem("t3code.pullRequestCodeGroupBy");
+  localStorage.removeItem("t3code.pullRequestFileTreeOpen");
+  mocks.withIntentionFiles = true;
+  mocks.viewedPaths = new Set();
+  mocks.intentionsVersion += 1;
+  mocks.intentionsResult = {
+    plan: null,
+    run: {
+      _tag: "Running",
+      headSha: "head-sha-1",
+      startedAt: "2026-12-15T00:00:00.000Z",
+      phase: "grouping",
+      incremental: false,
+      fileCount: 3,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("pi"),
+        model: "anthropic/claude-sonnet-4-5",
+      },
+      streamStage: "thinking",
+      streamChars: 1200,
+    },
+    currentHeadSha: "head-sha-1",
+  };
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[1100px] bg-background text-foreground";
+  await using screen = await render(<SharedTooltipProvider>{tab(0)}</SharedTooltipProvider>, {
+    container,
+  });
+
+  await userEvent.click(screen.getByRole("button", { name: "Group by intention" }));
+  await expect.element(screen.getByText("Thinking...")).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Show intention groups" }));
+  await expect.element(screen.getByText("Grouping 3 files...")).toBeVisible();
+  await expect.element(screen.getByText("Thinking (1.2 KB)")).toBeVisible();
+  await expect.element(screen.getByText("anthropic/claude-sonnet-4-5")).toBeVisible();
+  expect(container.querySelectorAll("[data-pierre-icon]").length).toBeGreaterThanOrEqual(3);
 });

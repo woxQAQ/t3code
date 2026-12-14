@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -135,9 +136,46 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
       // Provider failures (bad key, rate limit, 5xx) arrive on the assistant
       // `message_end`. Keep only the latest, since Pi can retry and still answer.
       let turnError: string | undefined;
+      let thinkingChars = 0;
+      let writingChars = 0;
+      let lastStage: "thinking" | "writing" | null = null;
+      let lastProgressAt = 0;
+      const reportProgress = (stage: "thinking" | "writing", chars: number) =>
+        request.onProgress === undefined
+          ? Effect.void
+          : Clock.currentTimeMillis.pipe(
+              Effect.tap((now) =>
+                Effect.sync(() => {
+                  if (stage !== lastStage || now - lastProgressAt >= 250) {
+                    lastStage = stage;
+                    lastProgressAt = now;
+                    request.onProgress?.({ stage, chars });
+                  }
+                }),
+              ),
+              Effect.asVoid,
+            );
       while (true) {
         const event = yield* Queue.take(connection.events);
         if (event["type"] === "agent_settled") break;
+        if (event["type"] === "message_update") {
+          const delta = event["assistantMessageEvent"];
+          const deltaType = piRecordString(delta, "type");
+          if (deltaType === "thinking_start") {
+            thinkingChars = 0;
+            yield* reportProgress("thinking", 0);
+          } else if (deltaType === "thinking_delta") {
+            thinkingChars += (piRecordString(delta, "delta") ?? "").length;
+            yield* reportProgress("thinking", thinkingChars);
+          } else if (deltaType === "text_start") {
+            writingChars = 0;
+            yield* reportProgress("writing", 0);
+          } else if (deltaType === "text_delta") {
+            writingChars += (piRecordString(delta, "delta") ?? "").length;
+            yield* reportProgress("writing", writingChars);
+          }
+          continue;
+        }
         const message = event["message"];
         if (event["type"] === "message_end" && piRecordString(message, "role") === "assistant") {
           turnError =

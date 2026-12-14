@@ -15,6 +15,7 @@ import {
   PullRequestReviewVerdict,
   PullRequestReviewDecision,
   PullRequestIntentionPlan,
+  PullRequestIntentionRun,
   PullRequestReviewGuide,
   PullRequestReviewGuideRun,
   PullRequestState,
@@ -557,7 +558,7 @@ export type ReadPullRequestGuideResult = typeof ReadPullRequestGuideResult.Type;
 export const ReadPullRequestIntentionsResult = Schema.Struct({
   ...PullRequestIdentity,
   plan: Schema.NullOr(PullRequestIntentionPlan),
-  run: Schema.NullOr(PullRequestReviewGuideRun),
+  run: Schema.NullOr(PullRequestIntentionRun),
   currentHeadSha: Schema.NullOr(Schema.String),
   stale: Schema.Boolean.annotate({
     description: "True when the PR head moved after the plan was generated.",

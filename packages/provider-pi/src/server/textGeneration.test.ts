@@ -224,3 +224,93 @@ it.effect.each([
       );
     }),
 );
+
+it.effect(
+  "decodes prompt-only PR intention JSON with omitted optional keys and streams thinking/writing progress",
+  () =>
+    Effect.gen(function* () {
+      const reply = [
+        "Grouping preview for {}:",
+        "```json",
+        "{",
+        '  "groups": [',
+        "    {",
+        '      "title": "Add billing export",',
+        '      "files": ["packages/contracts/src/billing.ts", { "path": "apps/server/src/billing.ts" }],',
+        "    },",
+        "  ],",
+        "}",
+        "```",
+      ].join("\n");
+      const progressEvents: Array<{ readonly stage: string; readonly chars: number }> = [];
+      const pi = yield* makeFakePi(reply, undefined, [
+        {
+          type: "message_update",
+          assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+        },
+        {
+          type: "message_update",
+          assistantMessageEvent: {
+            type: "thinking_delta",
+            contentIndex: 0,
+            delta: "analyzing diff",
+          },
+        },
+        {
+          type: "message_update",
+          assistantMessageEvent: { type: "text_start", contentIndex: 1 },
+        },
+        {
+          type: "message_update",
+          assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: reply },
+        },
+      ]);
+      const textGeneration = yield* makePiTextGeneration(
+        { enabled: true, binaryPath: "pi", launchArgs: "", customModels: [] },
+        {},
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, pi.spawner));
+
+      const result = yield* textGeneration.generatePullRequestIntentions({
+        cwd: process.cwd(),
+        number: 42,
+        title: "Add billing export",
+        description: "",
+        baseBranch: "main",
+        headBranch: "feat/billing-export",
+        commits: [],
+        files: [
+          {
+            path: "packages/contracts/src/billing.ts",
+            status: "added",
+            additions: 10,
+            deletions: 0,
+          },
+          { path: "apps/server/src/billing.ts", status: "added", additions: 20, deletions: 0 },
+        ],
+        diffPatch: "",
+        onProgress: (update) => {
+          progressEvents.push(update);
+        },
+        modelSelection: createModelSelection(ProviderInstanceId.make("pi"), "default"),
+      });
+
+      assert.deepEqual(result, {
+        groups: [
+          {
+            id: "",
+            title: "Add billing export",
+            summary: "",
+            kind: "core",
+            attention: null,
+            files: [
+              { path: "packages/contracts/src/billing.ts", note: "" },
+              { path: "apps/server/src/billing.ts", note: "" },
+            ],
+            alsoTouches: [],
+          },
+        ],
+      });
+      assert.isTrue(progressEvents.some((event) => event.stage === "thinking"));
+      assert.isTrue(progressEvents.some((event) => event.stage === "writing"));
+    }),
+);

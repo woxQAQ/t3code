@@ -309,7 +309,20 @@ it.effect("interrupts an in-flight older headSha run when a newer headSha starts
 
       const run1 = yield* service.generate(reference);
       assert.equal(run1.started, true);
+      assert.equal(run1.run?._tag, "Running");
+      if (run1.run?._tag === "Running") {
+        assert.equal(run1.run.phase, "reading-diff");
+      }
       yield* Deferred.await(firstStarted);
+
+      const inFlight = yield* service.get(reference);
+      assert.equal(inFlight.run?._tag, "Running");
+      if (inFlight.run?._tag === "Running") {
+        assert.equal(inFlight.run.phase, "grouping");
+        assert.equal(inFlight.run.fileCount, 3);
+        assert.equal(inFlight.run.streamStage, "thinking");
+        assert.equal(inFlight.run.streamChars, 42);
+      }
 
       yield* Ref.set(headShaRef, "sha-new");
       const run2 = yield* service.generate(reference);
@@ -327,11 +340,14 @@ it.effect("interrupts an in-flight older headSha run when a newer headSha starts
         makeTestLayer({
           headShaRef,
           onStored: stored,
-          generateIntentions: () =>
+          generateIntentions: (input) =>
             Ref.modify(callCount, (n) => [n + 1, n + 1] as const).pipe(
               Effect.flatMap((call) =>
                 call === 1
-                  ? Deferred.succeed(firstStarted, undefined).pipe(
+                  ? Effect.sync(() => {
+                      input.onProgress?.({ stage: "thinking", chars: 42 });
+                    }).pipe(
+                      Effect.andThen(Deferred.succeed(firstStarted, undefined)),
                       Effect.andThen(Effect.never),
                       Effect.onInterrupt(() => Deferred.succeed(firstInterrupted, undefined)),
                     )

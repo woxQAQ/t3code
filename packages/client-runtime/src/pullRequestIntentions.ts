@@ -5,22 +5,27 @@ import type {
   PullRequestIntentionTouch,
   PullRequestReviewGuideAttention,
 } from "@t3tools/contracts";
-import { classifyChangedFile } from "@t3tools/shared/changedFileKind";
 import {
   bucketFallbackPaths,
+  classifyIntentionRule,
   guideStopGroupId,
+  INTENTION_RULE_ORDER,
+  INTENTION_RULE_SPECS,
   projectIntentionGroupsFromGuide,
   selectBestIntentionPlan,
+  type IntentionRuleKey,
 } from "@t3tools/shared/pullRequestIntentions";
 import { mFallback, msg, type M } from "gt-i18n";
 
-import {
-  extractDiffFileImports,
-  findTestedSourcePath,
-  orderDiffFilesForReview,
-} from "./diffFileOrder.ts";
+import { orderByImportsAndTier } from "./diffFileOrder.ts";
 
-export { guideStopGroupId, projectIntentionGroupsFromGuide, selectBestIntentionPlan };
+export {
+  classifyIntentionRule,
+  guideStopGroupId,
+  projectIntentionGroupsFromGuide,
+  selectBestIntentionPlan,
+};
+export type { IntentionRuleKey };
 
 export type IntentionGroupSource = "guide" | "fast" | "heuristic";
 
@@ -31,6 +36,7 @@ export interface OrderableIntentionDiffFile {
   readonly deletionLines: ReadonlyArray<string>;
   readonly additions?: number | undefined;
   readonly deletions?: number | undefined;
+  readonly isBinary?: boolean | undefined;
 }
 
 export interface ReconcileFileDescriptor {
@@ -86,98 +92,58 @@ export interface ReconciledIntentionPlan {
 
 export const NEW_SINCE_PLAN_GROUP_ID = "__new_since_plan__";
 
-const LAYER_RANK_PATTERNS: ReadonlyArray<readonly [RegExp, number]> = [
-  [/^packages\/contracts\//, 0],
-  [/^packages\/shared\//, 1],
-  [/^packages\/[^/]*core\//, 2],
-  [/^packages\/provider-/, 3],
-  [/^packages\/source-control-/, 3],
-  [/^apps\/server\//, 4],
-  [/^packages\/client-runtime\//, 5],
-  [/^apps\/web\//, 6],
-  [/^apps\/desktop\//, 7],
-];
-
-function pathLayerRank(path: string): number {
-  for (const [pattern, rank] of LAYER_RANK_PATTERNS) {
-    if (pattern.test(path)) return rank;
+function localizedRuleCopy(
+  key: IntentionRuleKey,
+  resolve: M,
+): { readonly title: string; readonly summary: string } {
+  switch (key) {
+    case "code":
+      return {
+        title: resolve(msg("Code")),
+        summary: resolve(msg("Source code changes.")),
+      };
+    case "tests":
+      return {
+        title: resolve(msg("Tests")),
+        summary: resolve(msg("Tests, fixtures, mocks, and snapshots.")),
+      };
+    case "config":
+      return {
+        title: resolve(msg("Config")),
+        summary: resolve(msg("Build, CI, and tooling configuration.")),
+      };
+    case "deps":
+      return {
+        title: resolve(msg("Dependencies")),
+        summary: resolve(msg("Dependency manifests and workspace setup.")),
+      };
+    case "docs":
+      return {
+        title: resolve(msg("Docs")),
+        summary: resolve(msg("Documentation updates.")),
+      };
+    case "i18n":
+      return {
+        title: resolve(msg("Translations")),
+        summary: resolve(msg("Localization and translation catalog updates.")),
+      };
+    case "generated":
+      return {
+        title: resolve(msg("Generated")),
+        summary: resolve(msg("Lockfiles and generated output.")),
+      };
+    case "other":
+      return {
+        title: resolve(msg("Other")),
+        summary: resolve(msg("Binary assets and other non-source files.")),
+      };
   }
-  return 5;
-}
-
-function areaKey(path: string): string {
-  const parts = path.split("/");
-  if (parts.length <= 1) return "__root__";
-  if ((parts[0] === "packages" || parts[0] === "apps") && parts.length >= 3) {
-    if (parts[2] === "src" && parts.length >= 5) {
-      return `${parts[0]}/${parts[1]}/${parts[3]}`;
-    }
-    return `${parts[0]}/${parts[1]}`;
-  }
-  return parts.length >= 3 ? `${parts[0]}/${parts[1]}` : parts[0]!;
-}
-
-function humanizeSegment(segment: string): string {
-  return segment
-    .replace(/[-_]+/g, " ")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .trim();
-}
-
-function heuristicGroupTitle(paths: ReadonlyArray<string>, resolve: M): string {
-  if (paths.length === 0) return resolve(msg("Other changes"));
-  const areas = [...new Set(paths.map(areaKey))];
-  if (areas.length === 1) {
-    const area = areas[0]!;
-    if (area === "__root__") return resolve(msg("Configuration & root files"));
-    const segments = area.split("/");
-    const last = segments.at(-1) ?? area;
-    const parent = segments.length >= 2 ? segments.at(-2) : null;
-    if (parent && parent !== "packages" && parent !== "apps") {
-      return `${humanizeSegment(parent)}: ${humanizeSegment(last)}`;
-    }
-    const label = humanizeSegment(last);
-    return label.charAt(0).toUpperCase() + label.slice(1);
-  }
-  const topStems = new Map<string, number>();
-  for (const path of paths) {
-    const name = (path.split("/").at(-1) ?? "").replace(/\.[^.]+$/, "");
-    const clean = name.replace(/\.(logic|browser|integration|test|spec)$/i, "");
-    if (clean.length >= 3 && clean !== "index") {
-      topStems.set(clean, (topStems.get(clean) ?? 0) + 1);
-    }
-  }
-  const sharedStem = [...topStems.entries()].sort((a, b) => b[1] - a[1])[0];
-  if (sharedStem && sharedStem[1] >= 2) {
-    const label = humanizeSegment(sharedStem[0]);
-    return label.charAt(0).toUpperCase() + label.slice(1);
-  }
-  const firstArea = areas.sort((a, b) => pathLayerRank(`${a}/x`) - pathLayerRank(`${b}/x`))[0]!;
-  if (firstArea === "__root__") return resolve(msg("Configuration & root files"));
-  const label = humanizeSegment(firstArea.split("/").at(-1) ?? firstArea);
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-function slugifyId(input: string, existing: Set<string>): string {
-  const base =
-    input
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "group";
-  let candidate = base;
-  let index = 2;
-  while (existing.has(candidate)) {
-    candidate = `${base}-${index}`;
-    index += 1;
-  }
-  existing.add(candidate);
-  return candidate;
 }
 
 /**
- * Layer 4 pure-code fallback (0ms, no model): clusters changed files by intra-PR JS/TS import
- * connectivity, pairs matching tests with their source, and places docs and generated/lockfiles
- * in dedicated trailing groups.
+ * Layer 4 pure-code fallback (0ms, no model): partitions changed files into flat,
+ * deterministic role groups (Code, Tests, Config, Dependencies, Docs, Translations,
+ * Generated, Other) without splitting by directory.
  */
 export function buildHeuristicIntentionGroups(
   files: ReadonlyArray<OrderableIntentionDiffFile>,
@@ -185,179 +151,37 @@ export function buildHeuristicIntentionGroups(
 ): ReadonlyArray<PullRequestIntentionGroup> {
   if (files.length === 0) return [];
 
-  const uniquePaths: string[] = [];
+  const uniqueFiles: OrderableIntentionDiffFile[] = [];
   const seen = new Set<string>();
   for (const file of files) {
     if (!seen.has(file.path)) {
       seen.add(file.path);
-      uniquePaths.push(file.path);
+      uniqueFiles.push(file);
     }
   }
 
-  const codePaths: string[] = [];
-  const testPaths: string[] = [];
-  const mockPaths: string[] = [];
-  const docsPaths: string[] = [];
-  const generatedPaths: string[] = [];
-
-  for (const path of uniquePaths) {
-    const kind = classifyChangedFile(path);
-    if (kind === "generated" || (kind === "mocks" && path.toLowerCase().endsWith(".snap"))) {
-      generatedPaths.push(path);
-    } else if (kind === "docs") {
-      docsPaths.push(path);
-    } else if (kind === "tests") {
-      testPaths.push(path);
-    } else if (kind === "mocks") {
-      mockPaths.push(path);
-    } else {
-      codePaths.push(path);
-    }
+  const filesByRule = new Map<IntentionRuleKey, OrderableIntentionDiffFile[]>();
+  for (const file of uniqueFiles) {
+    const key = classifyIntentionRule(file.path, { isBinary: file.isBinary });
+    const list = filesByRule.get(key);
+    if (list === undefined) filesByRule.set(key, [file]);
+    else list.push(file);
   }
 
-  // Build undirected connected components over code files from intra-PR import edges.
-  const imports = extractDiffFileImports(files, (file) => file.path);
-  const codeSet = new Set(codePaths);
-  const adjacency = new Map<string, Set<string>>();
-  for (const path of codePaths) adjacency.set(path, new Set());
-  for (const [from, targets] of imports) {
-    if (!codeSet.has(from)) continue;
-    for (const target of targets) {
-      if (!codeSet.has(target)) continue;
-      adjacency.get(from)!.add(target);
-      adjacency.get(target)!.add(from);
-    }
-  }
-
-  const visited = new Set<string>();
-  const connectedComponents: string[][] = [];
-  const isolated: string[] = [];
-  for (const path of codePaths) {
-    if (visited.has(path)) continue;
-    const component: string[] = [];
-    const queue = [path];
-    visited.add(path);
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      component.push(current);
-      for (const neighbor of adjacency.get(current) ?? []) {
-        if (!visited.has(neighbor)) {
-          visited.add(neighbor);
-          queue.push(neighbor);
-        }
-      }
-    }
-    if (component.length > 1) connectedComponents.push(component);
-    else isolated.push(component[0]!);
-  }
-
-  // Cluster isolated code files by shared package/directory area so they don't explode into 1-file groups.
-  const isolatedByArea = new Map<string, string[]>();
-  for (const path of isolated) {
-    const key = areaKey(path);
-    const list = isolatedByArea.get(key);
-    if (list === undefined) isolatedByArea.set(key, [path]);
-    else list.push(path);
-  }
-  const codeClusters: Array<{ paths: string[]; isConnected: boolean }> = [
-    ...connectedComponents.map((paths) => ({ paths, isConnected: true })),
-    ...[...isolatedByArea.values()].map((paths) => ({ paths, isConnected: false })),
-  ];
-
-  // Attach test & mock files to the cluster owning the source file they verify.
-  const clusterIndexBySource = new Map<string, number>();
-  codeClusters.forEach((cluster, index) => {
-    for (const path of cluster.paths) clusterIndexBySource.set(path, index);
-  });
-
-  const orphanTests: string[] = [];
-  for (const testPath of testPaths) {
-    const source = findTestedSourcePath(testPath, codePaths);
-    const targetIndex = source === null ? undefined : clusterIndexBySource.get(source);
-    if (targetIndex !== undefined) codeClusters[targetIndex]!.paths.push(testPath);
-    else orphanTests.push(testPath);
-  }
-
-  const orphanMocks: string[] = [];
-  for (const mockPath of mockPaths) {
-    const source = findTestedSourcePath(mockPath, codePaths);
-    const targetIndex = source === null ? undefined : clusterIndexBySource.get(source);
-    if (targetIndex !== undefined) codeClusters[targetIndex]!.paths.push(mockPath);
-    else orphanMocks.push(mockPath);
-  }
-
-  // Sort clusters in review reading order (contracts -> shared -> server -> client -> web).
-  codeClusters.sort((left, right) => {
-    const leftRank = Math.min(...left.paths.map(pathLayerRank));
-    const rightRank = Math.min(...right.paths.map(pathLayerRank));
-    if (leftRank !== rightRank) return leftRank - rightRank;
-    if (left.paths.length !== right.paths.length) return right.paths.length - left.paths.length;
-    return (left.paths[0] ?? "").localeCompare(right.paths[0] ?? "");
-  });
-
-  // Merge tiny trailing clusters if there are too many small groups (> 6 code clusters).
-  const MAX_CODE_CLUSTERS = 6;
-  if (codeClusters.length > MAX_CODE_CLUSTERS) {
-    const kept = codeClusters.slice(0, MAX_CODE_CLUSTERS - 1);
-    const overflow = codeClusters.slice(MAX_CODE_CLUSTERS - 1).flatMap((cluster) => cluster.paths);
-    kept.push({ paths: overflow, isConnected: false });
-    codeClusters.length = 0;
-    codeClusters.push(...kept);
-  }
-
-  const usedIds = new Set<string>();
   const groups: PullRequestIntentionGroup[] = [];
-
-  for (const cluster of codeClusters) {
-    const title = heuristicGroupTitle(cluster.paths, resolve);
-    const id = slugifyId(`heuristic-${title}`, usedIds);
-    const summary = cluster.isConnected
-      ? resolve(msg("Connected source files and paired tests grouped by import dependencies."))
-      : resolve(msg("Related changes grouped by module area."));
+  for (const key of INTENTION_RULE_ORDER) {
+    const matched = filesByRule.get(key);
+    if (matched === undefined || matched.length === 0) continue;
+    const spec = INTENTION_RULE_SPECS[key];
+    const copy = localizedRuleCopy(key, resolve);
+    const ordered = key === "code" ? orderByImportsAndTier(matched, (file) => file.path) : matched;
     groups.push({
-      id,
-      title,
-      summary,
-      kind: cluster.paths.every((path) => areaKey(path) === "__root__") ? "supporting" : "core",
+      id: `rule-${spec.id}`,
+      title: copy.title,
+      summary: copy.summary,
+      kind: spec.kind,
       attention: null,
-      files: cluster.paths.map((path) => ({ path })),
-      alsoTouches: [],
-    });
-  }
-
-  if (orphanTests.length > 0) {
-    groups.push({
-      id: slugifyId("heuristic-tests", usedIds),
-      title: resolve(msg("Tests")),
-      summary: resolve(msg("Standalone test files without a matching changed source file.")),
-      kind: "supporting",
-      attention: null,
-      files: orphanTests.map((path) => ({ path })),
-      alsoTouches: [],
-    });
-  }
-
-  if (docsPaths.length > 0) {
-    groups.push({
-      id: slugifyId("heuristic-docs", usedIds),
-      title: resolve(msg("Documentation")),
-      summary: resolve(msg("Documentation and Markdown updates.")),
-      kind: "supporting",
-      attention: null,
-      files: docsPaths.map((path) => ({ path })),
-      alsoTouches: [],
-    });
-  }
-
-  const mechanicalPaths = [...orphanMocks, ...generatedPaths];
-  if (mechanicalPaths.length > 0) {
-    groups.push({
-      id: slugifyId("heuristic-mechanical", usedIds),
-      title: resolve(msg("Generated, snapshots & lockfiles")),
-      summary: resolve(msg("Lockfiles, generated output, fixtures, and snapshots.")),
-      kind: "mechanical",
-      attention: null,
-      files: mechanicalPaths.map((path) => ({ path })),
+      files: ordered.map((file) => ({ path: file.path })),
       alsoTouches: [],
     });
   }
@@ -366,40 +190,16 @@ export function buildHeuristicIntentionGroups(
 }
 
 function localizedFallbackBucket(
-  bucketId: string,
-  fallbackTitle: string,
-  fallbackSummary: string,
+  ruleKey: IntentionRuleKey,
   resolve: M,
 ): { readonly title: string; readonly summary: string } {
-  switch (bucketId) {
-    case "other-changes":
-      return {
-        title: resolve(msg("Other changes")),
-        summary: resolve(msg("Additional source changes not placed in an earlier group.")),
-      };
-    case "additional-tests":
-      return {
-        title: resolve(msg("Additional tests")),
-        summary: resolve(msg("Test files not placed in an earlier group.")),
-      };
-    case "fixtures-and-snapshots":
-      return {
-        title: resolve(msg("Fixtures & snapshots")),
-        summary: resolve(msg("Test fixtures, mocks, and snapshots.")),
-      };
-    case "documentation":
-      return {
-        title: resolve(msg("Documentation")),
-        summary: resolve(msg("Documentation and prose updates.")),
-      };
-    case "generated-and-lockfiles":
-      return {
-        title: resolve(msg("Generated & lockfiles")),
-        summary: resolve(msg("Generated output and dependency lockfiles.")),
-      };
-    default:
-      return { title: fallbackTitle, summary: fallbackSummary };
+  if (ruleKey === "code") {
+    return {
+      title: resolve(msg("Other changes")),
+      summary: resolve(msg("Additional source changes not placed in an earlier group.")),
+    };
   }
+  return localizedRuleCopy(ruleKey, resolve);
 }
 
 /**
@@ -599,7 +399,7 @@ export function reconcileIntentionGroups(input: {
           suffix += 1;
         }
         existingIds.add(id);
-        const copy = localizedFallbackBucket(bucket.id, bucket.title, bucket.summary, resolve);
+        const copy = localizedFallbackBucket(bucket.ruleKey, resolve);
         const files: ReconciledIntentionFile[] = bucket.paths.map((path) => {
           const descriptor = currentByPath.get(path);
           const omitted = omittedStatsByPath?.get(path);
@@ -702,7 +502,7 @@ export function orderFilesByIntention<
 
   if (focusedGroup !== undefined) {
     const allowed = new Set(focusedGroup.files.map((file) => file.path));
-    return orderDiffFilesForReview(
+    return orderByImportsAndTier(
       files.filter((file) => allowed.has(pathOf(file))),
       pathOf,
     );
@@ -726,10 +526,10 @@ export function orderFilesByIntention<
   for (let index = 0; index < reconciled.groups.length; index += 1) {
     const bucket = byGroupIndex.get(index);
     if (bucket === undefined || bucket.length === 0) continue;
-    ordered.push(...orderDiffFilesForReview(bucket, pathOf));
+    ordered.push(...orderByImportsAndTier(bucket, pathOf));
   }
   if (unmatched.length > 0) {
-    ordered.push(...orderDiffFilesForReview(unmatched, pathOf));
+    ordered.push(...orderByImportsAndTier(unmatched, pathOf));
   }
   return ordered;
 }

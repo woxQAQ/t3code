@@ -146,11 +146,7 @@ describe("pullRequestIntentionNormalize", () => {
       ],
     );
 
-    expect(normalized.map((group) => group.id)).toEqual([
-      "core-api",
-      "ui-wiring",
-      "generated-and-lockfiles",
-    ]);
+    expect(normalized.map((group) => group.id)).toEqual(["core-api", "ui-wiring", "generated"]);
     // Omitted test paired with its owning source group!
     expect(normalized[0]!.files.map((file) => file.path)).toEqual([
       "src/service.ts",

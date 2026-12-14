@@ -1,30 +1,52 @@
+import type { GitStatus } from "@pierre/trees";
 import type {
   ReconciledIntentionGroup,
   ReconciledIntentionPlan,
 } from "@t3tools/client-runtime/pull-request-intentions";
-import type { PullRequestReviewGuideAttention } from "@t3tools/contracts";
+import type { PullRequestIntentionRun, PullRequestReviewGuideAttention } from "@t3tools/contracts";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
+  BlocksIcon,
+  BookOpenIcon,
   CheckCheckIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
+  Code2Icon,
+  CogIcon,
   CornerDownRightIcon,
   EyeIcon,
-  FileIcon,
+  FileBoxIcon,
+  FilePlus2Icon,
   FilterIcon,
+  FlaskConicalIcon,
+  LanguagesIcon,
+  LayersIcon,
+  PackageIcon,
+  RefreshCwIcon,
+  SlidersHorizontalIcon,
+  TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 
+import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
 import { TooltipPath } from "../ui/tooltip";
+import {
+  formatIntentionElapsed,
+  formatIntentionModelLabel,
+  formatIntentionStreamSize,
+  useIntentionElapsedSeconds,
+} from "./PullRequestIntentionBar";
 import { PullRequestDiffStat } from "./pullRequestPresentation";
 
 const ATTENTION_LABELS = {
@@ -46,17 +68,176 @@ function isGroupDefaultExpanded(group: ReconciledIntentionGroup): boolean {
   return !group.allViewed;
 }
 
+function IntentionGroupIcon({
+  group,
+  className,
+}: {
+  readonly group: ReconciledIntentionGroup;
+  readonly className?: string;
+}) {
+  const baseClass = cn("size-3.5 shrink-0", className);
+  if (group.syntheticKind === "new-since-plan") {
+    return <FilePlus2Icon aria-hidden className={cn(baseClass, "text-warning-foreground")} />;
+  }
+  const normalizedId = group.id.replace(/^rule-/, "");
+  switch (normalizedId) {
+    case "code":
+      return <Code2Icon aria-hidden className={baseClass} />;
+    case "tests":
+      return <FlaskConicalIcon aria-hidden className={baseClass} />;
+    case "config":
+      return <SlidersHorizontalIcon aria-hidden className={baseClass} />;
+    case "dependencies":
+      return <PackageIcon aria-hidden className={baseClass} />;
+    case "docs":
+      return <BookOpenIcon aria-hidden className={baseClass} />;
+    case "translations":
+      return <LanguagesIcon aria-hidden className={baseClass} />;
+    case "generated":
+      return <CogIcon aria-hidden className={baseClass} />;
+    case "other":
+      return <FileBoxIcon aria-hidden className={baseClass} />;
+    default:
+      break;
+  }
+  if (group.kind === "mechanical") {
+    return <CogIcon aria-hidden className={baseClass} />;
+  }
+  if (group.kind === "supporting") {
+    return <BlocksIcon aria-hidden className={baseClass} />;
+  }
+  return <LayersIcon aria-hidden className={baseClass} />;
+}
+
+function IntentionProgressBanner({
+  run,
+  reconciledSource,
+}: {
+  readonly run: Extract<PullRequestIntentionRun, { readonly _tag: "Running" }> | null;
+  readonly reconciledSource: ReconciledIntentionPlan["source"];
+}) {
+  const gt = useGT();
+  const elapsedSeconds = useIntentionElapsedSeconds(run?.startedAt ?? null);
+  const phase = run?.phase ?? "reading-diff";
+  const phaseIndex = phase === "reading-diff" ? 0 : phase === "grouping" ? 1 : 2;
+  const modelLabel = formatIntentionModelLabel(run?.modelSelection);
+
+  const headline =
+    phase === "reading-diff"
+      ? gt`Reading PR diff...`
+      : phase === "finalizing"
+        ? gt`Finalizing groups...`
+        : run?.fileCount !== undefined
+          ? run.incremental === true
+            ? gt`Updating groups for ${plural(
+                { count: run.fileCount },
+                {
+                  one: part`${{ count: run.fileCount }} file`,
+                  other: part`${{ count: run.fileCount }} files`,
+                },
+              )}...`
+            : gt`Grouping ${plural(
+                { count: run.fileCount },
+                {
+                  one: part`${{ count: run.fileCount }} file`,
+                  other: part`${{ count: run.fileCount }} files`,
+                },
+              )}...`
+          : gt`Grouping files with AI...`;
+
+  const streamStatus =
+    phase === "grouping" && run?.streamStage === "thinking"
+      ? (run.streamChars ?? 0) > 0
+        ? gt`Thinking (${{ size: formatIntentionStreamSize(run.streamChars ?? 0) }})`
+        : gt`Thinking...`
+      : phase === "grouping" && run?.streamStage === "writing"
+        ? (run.streamChars ?? 0) > 0
+          ? gt`Writing groups (${{ size: formatIntentionStreamSize(run.streamChars ?? 0) }})`
+          : gt`Writing groups...`
+        : null;
+
+  const steps = [
+    { key: "diff", label: gt`Diff` },
+    { key: "ai", label: gt`AI` },
+    { key: "save", label: gt`Save` },
+  ] as const;
+
+  return (
+    <div
+      data-slot="pr-intention-progress"
+      className="shrink-0 space-y-1.5 border-b border-border/60 bg-muted/35 px-2.5 py-2 text-xs"
+    >
+      <div className="flex items-center gap-1.5">
+        <Spinner className="size-3 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground">{headline}</span>
+        {elapsedSeconds > 0 ? (
+          <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
+            {formatIntentionElapsed(elapsedSeconds)}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex items-center gap-1.5 text-3xs text-muted-foreground">
+        {steps.map((step, index) => {
+          const done = index < phaseIndex;
+          const active = index === phaseIndex;
+          return (
+            <span key={step.key} className="inline-flex items-center gap-1">
+              {index > 0 ? (
+                <span aria-hidden className="opacity-40">
+                  ·
+                </span>
+              ) : null}
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5",
+                  done && "text-success-foreground",
+                  active && "font-medium text-foreground",
+                )}
+              >
+                {done ? <CheckIcon aria-hidden className="size-2.5" /> : null}
+                {step.label}
+              </span>
+            </span>
+          );
+        })}
+        {streamStatus !== null ? (
+          <span className="ml-auto truncate font-mono text-3xs text-muted-foreground">
+            {streamStatus}
+          </span>
+        ) : null}
+      </div>
+
+      {modelLabel !== null ? (
+        <div className="truncate font-mono text-3xs text-muted-foreground/85">{modelLabel}</div>
+      ) : null}
+
+      {reconciledSource === "heuristic" ? (
+        <p className="text-3xs text-muted-foreground/80">
+          <T>Showing rule-based groups while AI analyzes.</T>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function PullRequestIntentionTree({
   reconciled,
   activeGroupId,
   focusedGroupId,
   filesViewedEnabled,
   scopeKey,
+  fileStatusByPath,
+  run = null,
+  running = false,
+  failure = null,
+  canGenerate = false,
   onSelectGroup,
   onToggleFocusGroup,
   onToggleGroupViewed,
   onSelectFile,
   onSelectTouch,
+  onRegenerateIntentions,
   footer,
 }: {
   readonly reconciled: ReconciledIntentionPlan;
@@ -64,15 +245,22 @@ export function PullRequestIntentionTree({
   readonly focusedGroupId: string | null;
   readonly filesViewedEnabled: boolean;
   readonly scopeKey: string;
+  readonly fileStatusByPath?: ReadonlyMap<string, GitStatus> | undefined;
+  readonly run?: PullRequestIntentionRun | null | undefined;
+  readonly running?: boolean | undefined;
+  readonly failure?: string | null | undefined;
+  readonly canGenerate?: boolean | undefined;
   readonly onSelectGroup: (group: ReconciledIntentionGroup) => void;
   readonly onToggleFocusGroup: (groupId: string | null) => void;
   readonly onToggleGroupViewed: (group: ReconciledIntentionGroup) => void;
   readonly onSelectFile: (path: string) => void;
   readonly onSelectTouch: (path: string, line?: number) => void;
+  readonly onRegenerateIntentions?: (() => void) | undefined;
   readonly footer?: ReactNode;
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const resolvedTheme = useRenderedAppearance();
   const [collapseState, setCollapseState] = useState<{
     readonly scopeKey: string;
     readonly overrides: ReadonlyMap<string, boolean>;
@@ -109,10 +297,11 @@ export function PullRequestIntentionTree({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       <div
-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground"
+        className="flex h-10 min-h-10 shrink-0 items-center gap-1.5 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground"
         data-surface-subheader
       >
-        <span className="px-1 font-medium text-foreground">
+        <LayersIcon aria-hidden className="ml-1 size-3.5 shrink-0 text-muted-foreground" />
+        <span className="font-medium text-foreground">
           <T>Intentions</T>
         </span>
         <span className="ml-auto tabular-nums">{reconciled.groups.length}</span>
@@ -137,6 +326,51 @@ export function PullRequestIntentionTree({
           </SharedTooltipTrigger>
         ) : null}
       </div>
+
+      {running ? (
+        <IntentionProgressBanner
+          run={run?._tag === "Running" ? run : null}
+          reconciledSource={reconciled.source}
+        />
+      ) : failure !== null ? (
+        <div
+          data-slot="pr-intention-failure"
+          className="shrink-0 space-y-1.5 border-b border-border/60 bg-warning/8 px-2.5 py-2 text-xs"
+        >
+          <div className="flex items-start gap-1.5 text-warning-foreground">
+            <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="font-medium">
+                <T>AI grouping failed</T>
+              </p>
+              <p className="break-words text-2xs text-muted-foreground">{failure}</p>
+            </div>
+          </div>
+          {canGenerate && onRegenerateIntentions !== undefined ? (
+            <Button
+              type="button"
+              size="micro"
+              variant="warning-outline"
+              onClick={onRegenerateIntentions}
+            >
+              <RefreshCwIcon className="size-3" />
+              <T>Retry AI grouping</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : reconciled.source === "heuristic" &&
+        canGenerate &&
+        onRegenerateIntentions !== undefined ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-2.5 py-1.5 text-2xs text-muted-foreground">
+          <span className="min-w-0 truncate">
+            <T>Grouped by file rules</T>
+          </span>
+          <Button type="button" size="micro" variant="outline" onClick={onRegenerateIntentions}>
+            <LayersIcon className="size-3" />
+            <T>AI group</T>
+          </Button>
+        </div>
+      ) : null}
 
       {focusedGroup !== null ? (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs">
@@ -189,56 +423,107 @@ export function PullRequestIntentionTree({
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onSelectGroup(group)}
-                    className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
-                        {group.index + 1}.
-                      </span>
-                      <SharedTooltipTrigger
-                        render={
-                          <span
-                            className={cn(
-                              "min-w-0 flex-1 truncate font-medium",
-                              group.allViewed ? "text-muted-foreground" : "text-foreground",
-                            )}
-                          >
-                            {group.title}
-                          </span>
-                        }
-                        label={
-                          <span className="block max-w-xs whitespace-normal">
-                            <strong className="font-medium">{group.title}</strong>
-                            {group.summary.trim() !== "" ? (
-                              <span className="mt-1 block text-muted-foreground">
-                                {group.summary}
-                              </span>
-                            ) : null}
-                          </span>
-                        }
-                        side="left"
-                      />
-                      {group.attention !== null ? (
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex min-w-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectGroup(group)}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      >
+                        <IntentionGroupIcon
+                          group={group}
+                          className={
+                            group.allViewed ? "text-muted-foreground/70" : "text-muted-foreground"
+                          }
+                        />
+                        <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
+                          {group.index + 1}.
+                        </span>
                         <SharedTooltipTrigger
                           render={
-                            <span className="flex shrink-0 items-center text-warning-foreground" />
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate font-medium",
+                                group.allViewed ? "text-muted-foreground" : "text-foreground",
+                              )}
+                            >
+                              {group.title}
+                            </span>
                           }
                           label={
                             <span className="block max-w-xs whitespace-normal">
-                              <strong className="font-medium">
-                                {resolve(ATTENTION_LABELS[group.attention.kind])}:
-                              </strong>{" "}
-                              {group.attention.note}
+                              <strong className="font-medium">{group.title}</strong>
+                              {group.summary.trim() !== "" ? (
+                                <span className="mt-1 block text-muted-foreground">
+                                  {group.summary}
+                                </span>
+                              ) : null}
                             </span>
                           }
                           side="left"
-                        >
-                          <EyeIcon aria-label={gt`Look closely`} className="size-3" />
-                        </SharedTooltipTrigger>
-                      ) : null}
+                        />
+                        {group.attention !== null ? (
+                          <SharedTooltipTrigger
+                            render={
+                              <span className="flex shrink-0 items-center text-warning-foreground" />
+                            }
+                            label={
+                              <span className="block max-w-xs whitespace-normal">
+                                <strong className="font-medium">
+                                  {resolve(ATTENTION_LABELS[group.attention.kind])}:
+                                </strong>{" "}
+                                {group.attention.note}
+                              </span>
+                            }
+                            side="left"
+                          >
+                            <EyeIcon aria-label={gt`Look closely`} className="size-3" />
+                          </SharedTooltipTrigger>
+                        ) : null}
+                      </button>
+
+                      <div className="hidden shrink-0 items-center gap-0.5 group-hover/row:flex focus-within:flex">
+                        {reconciled.groups.length > 1 ? (
+                          <SharedTooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                size="icon-micro"
+                                variant={isFocused ? "secondary" : "ghost-muted"}
+                                aria-label={
+                                  isFocused ? gt`Show all groups` : gt`Focus only this group`
+                                }
+                                onClick={() => onToggleFocusGroup(isFocused ? null : group.id)}
+                              />
+                            }
+                            label={isFocused ? gt`Show all groups` : gt`Focus only this group`}
+                            side="left"
+                          >
+                            <FilterIcon className="size-3" />
+                          </SharedTooltipTrigger>
+                        ) : null}
+                        {filesViewedEnabled ? (
+                          <SharedTooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                size="icon-micro"
+                                variant={group.allViewed ? "secondary" : "ghost-muted"}
+                                aria-label={
+                                  group.allViewed ? gt`Mark group unviewed` : gt`Mark group viewed`
+                                }
+                                onClick={() => onToggleGroupViewed(group)}
+                              />
+                            }
+                            label={
+                              group.allViewed ? gt`Mark group unviewed` : gt`Mark group viewed`
+                            }
+                            side="left"
+                          >
+                            <CheckCheckIcon className="size-3" />
+                          </SharedTooltipTrigger>
+                        ) : null}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
@@ -291,45 +576,6 @@ export function PullRequestIntentionTree({
                         />
                       ) : null}
                     </div>
-                  </button>
-
-                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
-                    {reconciled.groups.length > 1 ? (
-                      <SharedTooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            size="icon-micro"
-                            variant={isFocused ? "secondary" : "ghost-muted"}
-                            aria-label={isFocused ? gt`Show all groups` : gt`Focus only this group`}
-                            onClick={() => onToggleFocusGroup(isFocused ? null : group.id)}
-                          />
-                        }
-                        label={isFocused ? gt`Show all groups` : gt`Focus only this group`}
-                        side="left"
-                      >
-                        <FilterIcon className="size-3" />
-                      </SharedTooltipTrigger>
-                    ) : null}
-                    {filesViewedEnabled ? (
-                      <SharedTooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            size="icon-micro"
-                            variant={group.allViewed ? "secondary" : "ghost-muted"}
-                            aria-label={
-                              group.allViewed ? gt`Mark group unviewed` : gt`Mark group viewed`
-                            }
-                            onClick={() => onToggleGroupViewed(group)}
-                          />
-                        }
-                        label={group.allViewed ? gt`Mark group unviewed` : gt`Mark group viewed`}
-                        side="left"
-                      >
-                        <CheckCheckIcon className="size-3" />
-                      </SharedTooltipTrigger>
-                    ) : null}
                   </div>
                 </div>
 
@@ -337,6 +583,7 @@ export function PullRequestIntentionTree({
                   <ul className="mt-0.5 space-y-0.5 pl-5 pr-1 pb-1">
                     {group.files.map((file) => {
                       const { name, dir } = splitPath(file.path);
+                      const status = fileStatusByPath?.get(file.path);
                       return (
                         <li key={file.path}>
                           <button
@@ -344,9 +591,11 @@ export function PullRequestIntentionTree({
                             onClick={() => onSelectFile(file.path)}
                             className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                           >
-                            <FileIcon
-                              aria-hidden
-                              className={cn("size-3 shrink-0", !file.loaded && "opacity-50")}
+                            <PierreEntryIcon
+                              pathValue={file.path}
+                              kind="file"
+                              theme={resolvedTheme}
+                              className={cn("size-3.5 shrink-0", !file.loaded && "opacity-50")}
                             />
                             <SharedTooltipTrigger
                               render={
@@ -356,7 +605,11 @@ export function PullRequestIntentionTree({
                                       "truncate font-mono text-2xs",
                                       file.viewed && !file.stale
                                         ? "text-muted-foreground"
-                                        : "text-foreground",
+                                        : status === "added"
+                                          ? "text-diff-addition-foreground"
+                                          : status === "deleted"
+                                            ? "text-diff-deletion-foreground"
+                                            : "text-foreground",
                                     )}
                                   >
                                     {name}
@@ -421,6 +674,12 @@ export function PullRequestIntentionTree({
                             <CornerDownRightIcon
                               aria-hidden
                               className="size-3 shrink-0 opacity-70"
+                            />
+                            <PierreEntryIcon
+                              pathValue={touch.path}
+                              kind="file"
+                              theme={resolvedTheme}
+                              className="size-3.5 shrink-0 opacity-80"
                             />
                             <SharedTooltipTrigger
                               render={

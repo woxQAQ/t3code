@@ -2,7 +2,11 @@ import type {
   ReconciledIntentionGroup,
   ReconciledIntentionPlan,
 } from "@t3tools/client-runtime/pull-request-intentions";
-import type { PullRequestReviewGuideAttention } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  PullRequestIntentionRun,
+  PullRequestReviewGuideAttention,
+} from "@t3tools/contracts";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   CheckCheckIcon,
@@ -16,6 +20,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -36,11 +41,56 @@ const ATTENTION_LABELS = {
   accessibility: msg("Accessibility call"),
 } as const satisfies Record<PullRequestReviewGuideAttention["kind"], string>;
 
+function computeElapsedSeconds(startedAt: string): number {
+  const parsed = Date.parse(startedAt);
+  if (Number.isNaN(parsed)) return 0;
+  return Math.max(0, Math.floor((Date.now() - parsed) / 1000));
+}
+
+export function useIntentionElapsedSeconds(startedAt: string | null): number {
+  const [tick, setTick] = useState<{ readonly startedAt: string; readonly seconds: number } | null>(
+    null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates elapsed grouping duration once per second while an intention run is active
+  useEffect(() => {
+    if (startedAt === null) return;
+    const update = () => setTick({ startedAt, seconds: computeElapsedSeconds(startedAt) });
+    update();
+    const timer = setInterval(update, 1_000);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  if (startedAt === null) return 0;
+  return tick?.startedAt === startedAt ? tick.seconds : 0;
+}
+
+export function formatIntentionElapsed(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return `${minutes}m ${String(remainder).padStart(2, "0")}s`;
+}
+
+export function formatIntentionStreamSize(chars: number): string {
+  if (chars < 1000) return `${chars} B`;
+  return `${(chars / 1000).toFixed(1)} KB`;
+}
+
+export function formatIntentionModelLabel(selection: ModelSelection | undefined): string | null {
+  if (selection === undefined) return null;
+  const model = selection.model.trim();
+  if (model.length > 0 && model !== "default") return model;
+  const instance = String(selection.instanceId).trim();
+  // Avoid surfacing opaque UUID instance ids when the model is "default".
+  if (instance.length === 0 || /^[0-9a-f-]{20,}$/i.test(instance)) return null;
+  return instance;
+}
+
 export function PullRequestIntentionBar({
   reconciled,
   activeGroup,
   focusedGroupId,
   filesViewedEnabled,
+  run,
   running,
   failure,
   canGenerate,
@@ -54,6 +104,7 @@ export function PullRequestIntentionBar({
   readonly activeGroup: ReconciledIntentionGroup | null;
   readonly focusedGroupId: string | null;
   readonly filesViewedEnabled: boolean;
+  readonly run: PullRequestIntentionRun | null;
   readonly running: boolean;
   readonly failure: string | null;
   readonly canGenerate: boolean;
@@ -65,8 +116,78 @@ export function PullRequestIntentionBar({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const runningRun = running && run?._tag === "Running" ? run : null;
+  const elapsedSeconds = useIntentionElapsedSeconds(runningRun?.startedAt ?? null);
+  const runningModelLabel = formatIntentionModelLabel(runningRun?.modelSelection);
+  const failedModelLabel =
+    run?._tag === "Failed" ? formatIntentionModelLabel(run.modelSelection) : null;
+
+  const runningSummaryLabel = (() => {
+    if (!running) return null;
+    const phase = runningRun?.phase ?? "grouping";
+    if (phase === "reading-diff") return gt`Reading diff...`;
+    if (phase === "finalizing") return gt`Finalizing groups...`;
+    if (runningRun?.streamStage === "thinking") return gt`Thinking...`;
+    if (runningRun?.streamStage === "writing") return gt`Writing groups...`;
+    if (runningRun?.fileCount !== undefined) {
+      return runningRun.incremental === true
+        ? gt`Updating ${plural(
+            { count: runningRun.fileCount },
+            {
+              one: part`${{ count: runningRun.fileCount }} file`,
+              other: part`${{ count: runningRun.fileCount }} files`,
+            },
+          )}...`
+        : gt`Grouping ${plural(
+            { count: runningRun.fileCount },
+            {
+              one: part`${{ count: runningRun.fileCount }} file`,
+              other: part`${{ count: runningRun.fileCount }} files`,
+            },
+          )}...`;
+    }
+    return gt`Grouping...`;
+  })();
+
+  const runningTooltipDetail = (() => {
+    if (!running) return null;
+    const parts: string[] = [];
+    if (runningModelLabel !== null) parts.push(runningModelLabel);
+    if (runningRun?.streamStage === "writing" && (runningRun.streamChars ?? 0) > 0) {
+      parts.push(gt`Received ${{ size: formatIntentionStreamSize(runningRun.streamChars ?? 0) }}`);
+    } else if (runningRun?.streamStage === "thinking" && (runningRun.streamChars ?? 0) > 0) {
+      parts.push(
+        gt`Reasoning (${{ size: formatIntentionStreamSize(runningRun.streamChars ?? 0) }})`,
+      );
+    }
+    return parts.join(" · ");
+  })();
+
   const groupCount = reconciled.groups.length;
-  if (activeGroup === null || groupCount === 0) return null;
+  if (activeGroup === null || groupCount === 0) {
+    if (!running) return null;
+    return (
+      <div
+        data-slot="pr-intention-bar"
+        className="@container flex h-9 min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-4 text-xs text-muted-foreground"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Spinner className="size-3 shrink-0" />
+          <span className="truncate font-medium text-foreground">{runningSummaryLabel}</span>
+          {runningModelLabel !== null ? (
+            <span className="hidden truncate font-mono text-2xs text-muted-foreground @md:inline">
+              {runningModelLabel}
+            </span>
+          ) : null}
+        </span>
+        {elapsedSeconds > 0 ? (
+          <span className="shrink-0 font-mono text-2xs tabular-nums">
+            {formatIntentionElapsed(elapsedSeconds)}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
 
   const isFocused = focusedGroupId === activeGroup.id;
   const staleSha = reconciled.planHeadSha?.slice(0, 7) ?? null;
@@ -268,12 +389,35 @@ export function PullRequestIntentionBar({
         ) : null}
 
         {running ? (
-          <span className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-            <Spinner className="size-3" />
-            <span className="hidden @lg:inline">
-              <T>Grouping...</T>
-            </span>
-          </span>
+          <SharedTooltipTrigger
+            render={
+              <span className="flex items-center gap-1.5 rounded-sm bg-muted/60 px-1.5 py-0.5 text-2xs text-foreground">
+                <Spinner className="size-3 shrink-0" />
+                <span className="max-w-36 truncate">{runningSummaryLabel}</span>
+                {elapsedSeconds > 0 ? (
+                  <span className="shrink-0 font-mono text-3xs text-muted-foreground tabular-nums">
+                    {formatIntentionElapsed(elapsedSeconds)}
+                  </span>
+                ) : null}
+              </span>
+            }
+            label={
+              <span className="block max-w-xs whitespace-normal">
+                <strong className="font-medium">{runningSummaryLabel}</strong>
+                {runningTooltipDetail ? (
+                  <span className="mt-0.5 block font-mono text-2xs text-muted-foreground">
+                    {runningTooltipDetail}
+                  </span>
+                ) : null}
+                {reconciled.source === "heuristic" ? (
+                  <span className="mt-1 block text-muted-foreground">
+                    <T>Showing rule-based groups while AI analyzes this change.</T>
+                  </span>
+                ) : null}
+              </span>
+            }
+            side="bottom"
+          />
         ) : reconciled.stale && canGenerate ? (
           <div className="flex items-center gap-1">
             <SharedTooltipTrigger
@@ -313,20 +457,29 @@ export function PullRequestIntentionBar({
             <SharedTooltipTrigger
               render={
                 <Badge size="sm" variant="secondary">
-                  <T context="heuristic offline grouping">Basic</T>
+                  <T context="rule-based offline grouping">Rules</T>
                 </Badge>
               }
               label={
                 failure !== null
-                  ? gt`Using static fallback grouping. Last AI attempt failed: ${{ detail: failure }}`
-                  : gt`Grouped locally by imports and file types.`
+                  ? gt`Using rule-based grouping. Last AI attempt failed: ${{ detail: failure }}`
+                  : gt`Grouped locally by file rules.`
               }
               side="bottom"
             />
             {failure !== null ? (
               <SharedTooltipTrigger
                 render={<span className="flex items-center text-warning-foreground" />}
-                label={failure}
+                label={
+                  <span className="block max-w-xs whitespace-normal">
+                    {failedModelLabel !== null ? (
+                      <strong className="mb-0.5 block font-mono text-2xs">
+                        {failedModelLabel}
+                      </strong>
+                    ) : null}
+                    {failure}
+                  </span>
+                }
                 side="bottom"
               >
                 <TriangleAlertIcon className="size-3" />
@@ -335,7 +488,7 @@ export function PullRequestIntentionBar({
             {canGenerate ? (
               <Button type="button" size="micro" variant="outline" onClick={onRegenerateIntentions}>
                 <LayersIcon className="size-3" />
-                <span className="hidden @xl:inline">
+                <span className="hidden @md:inline">
                   {failure !== null ? <T>Retry AI grouping</T> : <T>AI group</T>}
                 </span>
               </Button>

@@ -4,9 +4,9 @@ import * as Schema from "effect/Schema";
 
 import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@t3tools/contracts";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
-import { extractJsonObject } from "@t3tools/shared/schemaJson";
+import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { ProviderTextGeneration, TextGenerationProgress } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -39,6 +39,8 @@ export interface Request<S extends Schema.Top> {
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
   /** Bounds the model's answer; a runner that times it itself excludes its provider's startup. */
   readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+  /** Optional streaming progress callback for long-running generations. */
+  readonly onProgress?: ((progress: TextGenerationProgress) => void) | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
   readonly investigate?:
     | {
@@ -88,13 +90,34 @@ export const timeoutResponse =
         );
   };
 
+function fencedJsonCandidates(text: string): ReadonlyArray<string> {
+  const candidates: string[] = [];
+  const pattern = /```(?:json)?\s*\r?\n([\s\S]*?)```/gi;
+  for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+    const inner = match[1]?.trim();
+    if (inner) candidates.push(extractJsonObject(inner));
+  }
+  return candidates.toReversed();
+}
+
 export const decodeJsonReply = <S extends Schema.Top>(
   request: Pick<Request<S>, "operation" | "outputSchema">,
   provider: string,
   text: string,
 ) => {
-  const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema));
-  return decodeOutput(extractJsonObject(text)).pipe(
+  const decodeOutput = Schema.decodeEffect(fromLenientJson(request.outputSchema));
+  const primary = extractJsonObject(text);
+  const fallbacks = fencedJsonCandidates(text).filter((candidate) => candidate !== primary);
+  return decodeOutput(primary).pipe(
+    Effect.catch((primaryCause) => {
+      if (fallbacks.length === 0) return Effect.fail(primaryCause);
+      let attempt: Effect.Effect<S["Type"], typeof primaryCause, S["DecodingServices"]> =
+        Effect.fail(primaryCause);
+      for (const candidate of fallbacks) {
+        attempt = attempt.pipe(Effect.catch(() => decodeOutput(candidate)));
+      }
+      return attempt.pipe(Effect.mapError(() => primaryCause));
+    }),
     Effect.mapError(
       (cause) =>
         new TextGenerationError({
@@ -251,6 +274,7 @@ export function fromRunner(
         operation: "generatePullRequestIntentions",
         cwd: input.cwd,
         modelSelection: input.modelSelection,
+        onProgress: input.onProgress,
         ...buildPullRequestIntentionsPrompt(input),
       });
     });

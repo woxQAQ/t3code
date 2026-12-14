@@ -410,7 +410,7 @@ export function normalizeIntentionGroups(
         : null;
 
     groups.push({
-      id: normalizeSlugId(rawGroup.id, `group-${groups.length + 1}`, usedIds),
+      id: normalizeSlugId(rawGroup.id.trim() || title, `group-${groups.length + 1}`, usedIds),
       title,
       summary: rawGroup.summary.trim(),
       kind: rawGroup.kind,

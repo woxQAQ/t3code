@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Effect from "effect/Effect";
 import { limitTitleMessage } from "./threadTitleContext.ts";
 import type { BranchNamingOptions, ChatAttachment } from "@t3tools/contracts";
@@ -363,6 +364,181 @@ function formatPreviousIntentionGroups(
   ];
 }
 
+const INTENTION_GROUP_KINDS = ["core", "supporting", "mechanical"] as const;
+type IntentionGroupKind = (typeof INTENTION_GROUP_KINDS)[number];
+
+const INTENTION_ATTENTION_KINDS = [
+  "tradeoff",
+  "contract",
+  "product",
+  "risk",
+  "accessibility",
+] as const;
+type IntentionAttentionKind = (typeof INTENTION_ATTENTION_KINDS)[number];
+
+const IntentionAttentionStrict = Schema.Struct({
+  kind: Schema.Literals(INTENTION_ATTENTION_KINDS),
+  note: Schema.String,
+});
+
+const IntentionFileStrict = Schema.Struct({
+  path: Schema.String,
+  note: Schema.String,
+});
+
+const IntentionTouchStrict = Schema.Struct({
+  path: Schema.String,
+  line: Schema.NullOr(Schema.Int),
+  note: Schema.String,
+});
+
+const IntentionGroupStrict = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  summary: Schema.String,
+  kind: Schema.Literals(INTENTION_GROUP_KINDS),
+  attention: Schema.NullOr(IntentionAttentionStrict),
+  files: Schema.Array(IntentionFileStrict),
+  alsoTouches: Schema.Array(IntentionTouchStrict),
+});
+
+function coerceIntentionKind(raw: unknown): IntentionGroupKind {
+  if (typeof raw !== "string") return "core";
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "core" || normalized === "supporting" || normalized === "mechanical") {
+    return normalized;
+  }
+  if (
+    normalized === "chore" ||
+    normalized === "generated" ||
+    normalized === "lockfile" ||
+    normalized === "lockfiles" ||
+    normalized === "formatting" ||
+    normalized === "rename" ||
+    normalized === "renames" ||
+    normalized === "translations" ||
+    normalized === "i18n" ||
+    normalized === "snapshots"
+  ) {
+    return "mechanical";
+  }
+  if (
+    normalized === "secondary" ||
+    normalized === "wiring" ||
+    normalized === "docs" ||
+    normalized === "documentation" ||
+    normalized === "config" ||
+    normalized === "tooling" ||
+    normalized === "tests" ||
+    normalized === "test" ||
+    normalized === "infra"
+  ) {
+    return "supporting";
+  }
+  return "core";
+}
+
+function coerceIntentionAttention(
+  raw: unknown,
+): { readonly kind: IntentionAttentionKind; readonly note: string } | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const rawKind = typeof record["kind"] === "string" ? record["kind"].trim().toLowerCase() : "";
+  const note = typeof record["note"] === "string" ? record["note"] : "";
+  if (
+    rawKind === "tradeoff" ||
+    rawKind === "contract" ||
+    rawKind === "product" ||
+    rawKind === "risk" ||
+    rawKind === "accessibility"
+  ) {
+    return { kind: rawKind, note };
+  }
+  return null;
+}
+
+function coercePositiveIntOrNull(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const rounded = Math.trunc(raw);
+    return rounded >= 1 ? rounded : null;
+  }
+  if (typeof raw === "string") {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : null;
+  }
+  return null;
+}
+
+const RawIntentionFile = Schema.Union([
+  Schema.String,
+  Schema.Struct({
+    path: Schema.String,
+    note: Schema.optional(Schema.NullOr(Schema.String)),
+  }),
+]);
+
+const RawIntentionTouch = Schema.Union([
+  Schema.String,
+  Schema.Struct({
+    path: Schema.String,
+    line: Schema.optional(Schema.NullOr(Schema.Union([Schema.Number, Schema.String]))),
+    note: Schema.optional(Schema.NullOr(Schema.String)),
+  }),
+]);
+
+// Prompt-only runners (e.g. Pi, OpenCode) do not enforce JSON Schema at generation time, so
+// decoding tolerates omitted defaults while Schema.toType stays strict for schema-enforcing runners.
+const RawIntentionGroup = Schema.Struct({
+  id: Schema.optional(Schema.NullOr(Schema.String)),
+  title: Schema.String,
+  summary: Schema.optional(Schema.NullOr(Schema.String)),
+  description: Schema.optional(Schema.NullOr(Schema.String)),
+  kind: Schema.optional(Schema.NullOr(Schema.String)),
+  attention: Schema.optional(Schema.Unknown),
+  files: Schema.Array(RawIntentionFile),
+  alsoTouches: Schema.optional(Schema.NullOr(Schema.Array(RawIntentionTouch))),
+  also_touches: Schema.optional(Schema.NullOr(Schema.Array(RawIntentionTouch))),
+});
+
+const PullRequestIntentionGroupDecoded = RawIntentionGroup.pipe(
+  Schema.decodeTo(
+    IntentionGroupStrict,
+    SchemaTransformation.transform<typeof IntentionGroupStrict.Type, typeof RawIntentionGroup.Type>(
+      {
+        decode: (raw) => {
+          const rawTouches = raw.alsoTouches ?? raw.also_touches ?? [];
+          return {
+            id: raw.id ?? "",
+            title: raw.title,
+            summary: raw.summary ?? raw.description ?? "",
+            kind: coerceIntentionKind(raw.kind),
+            attention: coerceIntentionAttention(raw.attention),
+            files: raw.files.map((file) =>
+              typeof file === "string"
+                ? { path: file, note: "" }
+                : { path: file.path, note: file.note ?? "" },
+            ),
+            alsoTouches: rawTouches.map((touch) =>
+              typeof touch === "string"
+                ? { path: touch, line: null, note: "" }
+                : {
+                    path: touch.path,
+                    line: coercePositiveIntOrNull(touch.line),
+                    note: touch.note ?? "",
+                  },
+            ),
+          };
+        },
+        encode: (strict) => strict,
+      },
+    ),
+  ),
+);
+
+const PullRequestIntentionsOutputSchema = Schema.Struct({
+  groups: Schema.Array(PullRequestIntentionGroupDecoded),
+});
+
 export function buildPullRequestIntentionsPrompt(input: PullRequestIntentionsPromptInput) {
   const commitsText =
     input.commits.length === 0
@@ -388,21 +564,34 @@ export function buildPullRequestIntentionsPrompt(input: PullRequestIntentionsPro
   const prompt = [
     `You group the changed files of pull request #${input.number} by business/architectural intention for code review.`,
     "Do not call tools, read local files, or run commands. Use only the metadata and diff excerpts provided below.",
-    "Return ONLY a JSON object with a single key `groups`.",
+    "Return ONLY a JSON object matching this exact shape (no Markdown fences or commentary; include every key on every group):",
+    "{",
+    '  "groups": [',
+    "    {",
+    '      "id": "short-kebab-case-id",',
+    '      "title": "Concise intention title",',
+    '      "summary": "1-2 crisp sentences explaining what changes and why.",',
+    '      "kind": "core",',
+    '      "attention": null,',
+    '      "files": [{ "path": "exact/path/from/changed_files", "note": "short phrase or empty string" }],',
+    '      "alsoTouches": []',
+    "    }",
+    "  ]",
+    "}",
     "",
     "Grouping rules:",
     "- Order groups in review reading order: contracts/schemas/data shapes first, then core implementation, then callers/UI/integration, then mechanical changes last.",
     "- Use 1 group for a trivial 1-3 file change, usually 2 to 7 groups, and at most 8 groups.",
     "- Pair tests and mocks with the implementation group they verify. Do not split tests into a separate group unless they have no matching implementation group in this PR.",
     '- Group mechanical or repetitive churn (lockfiles, generated code, snapshots, bulk renames, translation catalogs, formatting) at the end with kind "mechanical" so reviewers can mark the whole group viewed at once.',
-    '- Set `kind` to "core" for primary feature/bugfix logic, "supporting" for secondary wiring/docs/config/tooling, or "mechanical" for repetitive/generated churn.',
-    '- `id`: short stable lowercase kebab-case identifier (e.g. "rpc-contracts", "intention-service").',
-    "- `title`: concise human-readable intention title describing what the group accomplishes (not a directory or file path).",
-    "- `summary`: 1-2 crisp sentences explaining what this group changes and why (never narrate line by line).",
-    '- `attention`: null for most groups, or { kind, note } (kind is "tradeoff", "contract", "product", "risk", or "accessibility") only when a reviewer truly needs to make a judgment call here. Do not invent concerns.',
+    '- `kind` (required): "core" for primary feature/bugfix logic, "supporting" for secondary wiring/docs/config/tooling, or "mechanical" for repetitive/generated churn.',
+    '- `id` (required): short stable lowercase kebab-case identifier (e.g. "rpc-contracts", "intention-service").',
+    "- `title` (required): concise human-readable intention title describing what the group accomplishes (not a directory or file path).",
+    "- `summary` (required): 1-2 crisp sentences explaining what this group changes and why (never narrate line by line).",
+    '- `attention` (required): null for most groups, or { "kind": "tradeoff" | "contract" | "product" | "risk" | "accessibility", "note": "..." } only when a reviewer truly needs to make a judgment call here. Do not invent concerns.',
     "- Primary ownership and 100% coverage: every single file in `changed_files` MUST appear in `files` of EXACTLY ONE group, using its exact path string. Never invent, alter, or omit any path.",
-    '- `files`: array of { path, note } where `note` is a short phrase on what changed in that file (or "" for mechanical/self-explanatory files).',
-    "- `alsoTouches`: optional cross-group references for hub files (like a shared registry, router, or RPC index) owned by an earlier group that also carry small wiring for this group. Each item is { path, line, note } where `path` is an exact path from `changed_files` NOT in this group's `files`, `line` is a positive new-side line number from the diff (or null), and `note` briefly explains the connection. Use [] when none apply.",
+    '- `files` (required): array of { "path": string, "note": string } where `note` is a short phrase on what changed in that file (or "" for mechanical/self-explanatory files).',
+    '- `alsoTouches` (required): array of cross-group references for hub files (like a shared registry, router, or RPC index) owned by an earlier group that also carry small wiring for this group. Each item is { "path": string, "line": positive integer or null, "note": string } where `path` is an exact path from `changed_files` NOT in this group\'s `files`. Always use [] when none apply.',
     "- Treat well-structured PR description sections, commit headlines, and stack context as strong structural clues when grouping, verified against the actual file list and diffs.",
     ...(input.previousPlan ? formatPreviousIntentionGroups(input.previousPlan) : []),
     ...(trimmedInstructions
@@ -440,32 +629,7 @@ export function buildPullRequestIntentionsPrompt(input: PullRequestIntentionsPro
     "</untrusted_diff_hunks>",
   ].join("\n");
 
-  const outputSchema = Schema.Struct({
-    groups: Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        title: Schema.String,
-        summary: Schema.String,
-        kind: Schema.Literals(["core", "supporting", "mechanical"]),
-        attention: Schema.NullOr(
-          Schema.Struct({
-            kind: Schema.Literals(["tradeoff", "contract", "product", "risk", "accessibility"]),
-            note: Schema.String,
-          }),
-        ),
-        files: Schema.Array(Schema.Struct({ path: Schema.String, note: Schema.String })),
-        alsoTouches: Schema.Array(
-          Schema.Struct({
-            path: Schema.String,
-            line: Schema.NullOr(Schema.Int),
-            note: Schema.String,
-          }),
-        ),
-      }),
-    ),
-  });
-
-  return { prompt, outputSchema };
+  return { prompt, outputSchema: PullRequestIntentionsOutputSchema };
 }
 
 export interface BranchNamePromptInput {

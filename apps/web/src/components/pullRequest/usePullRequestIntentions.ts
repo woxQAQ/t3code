@@ -8,6 +8,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type {
   EnvironmentId,
   PullRequestIntentionGroup,
+  PullRequestIntentionRun,
   PullRequestOmittedFileStat,
   PullRequestRef,
 } from "@t3tools/contracts";
@@ -30,11 +31,12 @@ import { toastManager } from "../ui/toast";
 import { readableFailure } from "./pullRequestDetail.logic";
 import { pullRequestReviewKey } from "./pullRequestReviewStore";
 
-const POLL_INTERVAL_MS = 2_500;
+const POLL_INTERVAL_MS = 1_500;
 const NO_GROUPS: ReadonlyArray<PullRequestIntentionGroup> = [];
 
 export interface PullRequestIntentionsView {
   readonly reconciled: ReconciledIntentionPlan;
+  readonly run: PullRequestIntentionRun | null;
   readonly running: boolean;
   readonly failure: string | null;
   readonly canGenerate: boolean;
@@ -78,27 +80,44 @@ export function usePullRequestIntentions(options: {
   const generateCommand = useAtomCommand(pullRequestEnvironment.generateIntentions, {
     reportFailure: false,
   });
-  const [starting, setStarting] = useState(false);
+  const [startingRun, setStartingRun] = useState<{
+    readonly scope: string;
+    readonly startedAt: string;
+  } | null>(null);
 
   const data = enabled ? query.data : null;
   const plan = data?.plan ?? null;
   const run = data?.run ?? null;
   // Strictly follow `shownHeadSha` while unseen commits await "Load new commits".
   const effectiveHeadSha = shownHeadSha ?? data?.currentHeadSha ?? null;
-  const running = enabled && (starting || (query.error === null && run?._tag === "Running"));
-  const failure =
-    enabled && run?._tag === "Failed" && run.headSha === effectiveHeadSha ? run.detail : null;
-
   const autoTriggeredKeyRef = useRef<string | null>(null);
   const referenceKey = pullRequestReviewKey(reference);
   const autoTriggerKey = `${environmentId}:${referenceKey}:${effectiveHeadSha ?? ""}`;
+  const starting = startingRun !== null && startingRun.scope === autoTriggerKey;
+  const activeRun: PullRequestIntentionRun | null = !enabled
+    ? null
+    : query.error === null && run?._tag === "Running"
+      ? run
+      : starting
+        ? {
+            _tag: "Running",
+            headSha: effectiveHeadSha ?? "",
+            startedAt: startingRun.startedAt,
+            phase: "reading-diff",
+          }
+        : run;
+  const running = enabled && (starting || (query.error === null && run?._tag === "Running"));
+  const failure =
+    enabled && !starting && run?._tag === "Failed" && run.headSha === effectiveHeadSha
+      ? run.detail
+      : null;
 
   const triggerGenerate = async (generateOptions?: {
     readonly force?: boolean;
     readonly silent?: boolean;
   }) => {
     if (!canGenerate || running) return;
-    setStarting(true);
+    setStartingRun({ scope: autoTriggerKey, startedAt: new Date().toISOString() });
     const result = await generateCommand({
       environmentId,
       input: {
@@ -106,7 +125,7 @@ export function usePullRequestIntentions(options: {
         ...(generateOptions?.force === true ? { force: true } : {}),
       },
     });
-    setStarting(false);
+    setStartingRun(null);
     if (result._tag === "Failure" && generateOptions?.silent !== true) {
       toastManager.add({
         type: "error",
@@ -205,6 +224,7 @@ export function usePullRequestIntentions(options: {
 
   return {
     reconciled,
+    run: activeRun,
     running,
     failure,
     canGenerate,

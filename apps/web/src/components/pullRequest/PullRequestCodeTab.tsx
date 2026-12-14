@@ -1025,6 +1025,9 @@ function PullRequestCodeTab({
     }
     return stat;
   });
+  const fileStatusByPath = new Map(
+    diffFileTreeEntries(loadedFiles).map((entry) => [entry.path, entry.status]),
+  );
   const threadsByPath = reviewThreadsByPath(detail.reviewThreads);
   // File membership does not guarantee a rendered hunk for the thread.
   const placedThreadIds = (() => {
@@ -2811,6 +2814,7 @@ function PullRequestCodeTab({
           activeGroup={activeIntentionGroup}
           focusedGroupId={focusedGroupId}
           filesViewedEnabled={filesViewedEnabled}
+          run={intentions.run}
           running={intentions.running}
           failure={intentions.failure}
           canGenerate={intentions.canGenerate}
@@ -2943,6 +2947,11 @@ function PullRequestCodeTab({
                 focusedGroupId={focusedGroupId}
                 filesViewedEnabled={filesViewedEnabled}
                 scopeKey={scopeKey}
+                fileStatusByPath={fileStatusByPath}
+                run={intentions.run}
+                running={intentions.running}
+                failure={intentions.failure}
+                canGenerate={intentions.canGenerate}
                 onSelectGroup={selectIntentionGroup}
                 onToggleFocusGroup={setFocusedGroupId}
                 onToggleGroupViewed={toggleIntentionGroupViewed}
@@ -2953,6 +2962,7 @@ function PullRequestCodeTab({
                     exitFocusIfNeeded: true,
                   })
                 }
+                onRegenerateIntentions={() => void intentions.generate({ force: true })}
                 footer={
                   nextCursor === null ? null : (
                     <div className="shrink-0 border-t border-border/60 p-2">

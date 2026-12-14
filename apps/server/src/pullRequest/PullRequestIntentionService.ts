@@ -15,12 +15,13 @@ import {
   PullRequestOperationError,
   type GeneratePullRequestIntentionsInput,
   type GeneratePullRequestIntentionsResult,
+  type ModelSelection,
   type PullRequestDetail,
   type PullRequestDiffResult,
   type PullRequestIntentionPlan,
   type PullRequestIntentionResult,
+  type PullRequestIntentionRun,
   type PullRequestRef,
-  type PullRequestReviewGuideRun,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -45,9 +46,12 @@ const MAX_DIFF_PAGES = 20;
 const MAX_INCREMENTAL_COMMIT_READS = 5;
 
 interface ActiveRun {
-  readonly run: PullRequestReviewGuideRun;
+  readonly token: symbol;
+  readonly run: PullRequestIntentionRun;
   fiber: Fiber.Fiber<void, never> | null;
 }
+
+type RunningIntentionRun = Extract<PullRequestIntentionRun, { readonly _tag: "Running" }>;
 
 export class PullRequestIntentionService extends Context.Service<
   PullRequestIntentionService,
@@ -228,6 +232,10 @@ const make = Effect.gen(function* () {
     headSha: string,
     previousPlan: PullRequestIntentionPlan | null,
     owns: Effect.Effect<boolean>,
+    updateRunning: (
+      patch: (current: RunningIntentionRun) => RunningIntentionRun,
+    ) => Effect.Effect<void>,
+    onResolvedModelSelection: (selection: ModelSelection) => void,
   ) {
     const [activity, settings, providers, stack, diffSlices] = yield* Effect.all(
       [
@@ -254,6 +262,7 @@ const make = Effect.gen(function* () {
       providers,
       input.projectId,
     );
+    onResolvedModelSelection(modelSelection);
 
     const anchorPlan =
       input.force === true || previousPlan === null || previousPlan.headSha === headSha
@@ -274,6 +283,15 @@ const make = Effect.gen(function* () {
       changedPathsSincePrevious,
     });
 
+    yield* updateRunning((current) => ({
+      ...current,
+      phase: "grouping",
+      incremental: anchorPlan !== null,
+      fileCount: parsedFiles.length,
+      modelSelection,
+    }));
+
+    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     const generated = yield* textGeneration.generatePullRequestIntentions({
       cwd: workspaceRoot,
       number: detail.number,
@@ -312,9 +330,23 @@ const make = Effect.gen(function* () {
             },
           }),
       instructions: projectSettings.reviewGuideInstructions,
+      onProgress: ({ stage, chars }) => {
+        runSync(
+          updateRunning((current) => ({
+            ...current,
+            streamStage: stage,
+            streamChars: Math.max(0, Math.trunc(chars)),
+          })),
+        );
+      },
       modelSelection,
       projectId: input.projectId,
     });
+
+    yield* updateRunning((current) => ({
+      ...current,
+      phase: "finalizing",
+    }));
 
     const groups = normalizeIntentionGroups(generated, parsedFiles);
     const plan: PullRequestIntentionPlan = {
@@ -372,20 +404,34 @@ const make = Effect.gen(function* () {
       };
     }
 
-    const running: PullRequestReviewGuideRun = {
+    const running: RunningIntentionRun = {
       _tag: "Running",
       headSha: currentHeadSha,
       startedAt: yield* nowIso,
+      phase: "reading-diff",
+      incremental: bestPlan !== null && bestPlan.headSha !== currentHeadSha && input.force !== true,
     };
-    const claimEntry: ActiveRun = { run: running, fiber: null };
+    const token = Symbol("intention-run");
+    const claimEntry: ActiveRun = { token, run: running, fiber: null };
+    let resolvedModelSelection: ModelSelection | undefined;
 
-    const owns = Ref.get(runs).pipe(Effect.map((current) => current.get(runKey) === claimEntry));
-    const finish = (next: PullRequestReviewGuideRun | null) =>
+    const owns = Ref.get(runs).pipe(Effect.map((current) => current.get(runKey)?.token === token));
+    const updateRunning = (patch: (current: RunningIntentionRun) => RunningIntentionRun) =>
       Ref.update(runs, (current) => {
-        if (current.get(runKey) !== claimEntry) return current;
+        const entry = current.get(runKey);
+        if (entry === undefined || entry.token !== token || entry.run._tag !== "Running") {
+          return current;
+        }
+        const updated = new Map(current);
+        updated.set(runKey, { ...entry, run: patch(entry.run) });
+        return updated;
+      });
+    const finish = (next: PullRequestIntentionRun | null) =>
+      Ref.update(runs, (current) => {
+        if (current.get(runKey)?.token !== token) return current;
         const updated = new Map(current);
         if (next === null) updated.delete(runKey);
-        else updated.set(runKey, { run: next, fiber: null });
+        else updated.set(runKey, { token, run: next, fiber: null });
         return updated;
       });
 
@@ -422,6 +468,10 @@ const make = Effect.gen(function* () {
           currentHeadSha,
           bestPlan,
           owns,
+          updateRunning,
+          (selection) => {
+            resolvedModelSelection = selection;
+          },
         ).pipe(
           Effect.andThen(finish(null)),
           Effect.catchCause((cause) =>
@@ -438,13 +488,22 @@ const make = Effect.gen(function* () {
                       headSha: currentHeadSha,
                       failedAt,
                       detail: failureDetail(cause),
+                      ...(resolvedModelSelection === undefined
+                        ? {}
+                        : { modelSelection: resolvedModelSelection }),
                     }),
                   ),
                 ),
           ),
           Effect.forkIn(serviceScope),
         );
-        claimEntry.fiber = fiber;
+        yield* Ref.update(runs, (current) => {
+          const entry = current.get(runKey);
+          if (entry === undefined || entry.token !== token) return current;
+          const updated = new Map(current);
+          updated.set(runKey, { ...entry, fiber });
+          return updated;
+        });
         return { claimed, supersededFiber } as const;
       }),
     );
