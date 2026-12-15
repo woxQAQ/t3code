@@ -5,6 +5,7 @@ import {
   PullRequestActivity,
   PullRequestDetail as PullRequestDetailSchema,
   PullRequestPreview,
+  PullRequestFileAnnotationsResult,
   PullRequestIntentionResult,
   PullRequestReviewGuideResult,
   PullRequestStack,
@@ -1478,6 +1479,7 @@ export interface PullRequestAnswerHandlers {
   readonly checks?: QueryAnswerHandler<PullRequestRef, PullRequestChecks | null>;
   readonly reviewGuide?: QueryAnswerHandler<PullRequestRef, PullRequestReviewGuideResult>;
   readonly intentions?: QueryAnswerHandler<PullRequestRef, PullRequestIntentionResult>;
+  readonly fileAnnotations?: QueryAnswerHandler<PullRequestRef, PullRequestFileAnnotationsResult>;
   /** Once per action reply, after the loaded readers show it; unscoped references only. */
   readonly actionReply?: QueryAnswerHandler<PullRequestRef, PullRequestSummary>;
   readonly acceptedEdit?: QueryAnswerHandler<PullRequestRef, PullRequestPendingEdit>;
@@ -1803,6 +1805,17 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       staleTimeMs: 60_000,
       refreshTrigger: refRefreshTrigger,
       ...(onAnswer.intentions === undefined ? {} : { onAnswer: onAnswer.intentions }),
+    }),
+  );
+  const fileAnnotations = writableQueryFamily(
+    createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:pull-requests:file-annotations",
+      persistence: persistQuery(PullRequestFileAnnotationsResult),
+      tag: WS_METHODS.pullRequestsFileAnnotations,
+      execute: (input) => routedRequest(WS_METHODS.pullRequestsFileAnnotations, input),
+      staleTimeMs: 60_000,
+      refreshTrigger: refRefreshTrigger,
+      ...(onAnswer.fileAnnotations === undefined ? {} : { onAnswer: onAnswer.fileAnnotations }),
     }),
   );
   const reviewerCandidates = writableQueryFamily(
@@ -2310,6 +2323,34 @@ export function createPullRequestEnvironmentAtoms<R, E>(
               input: pullRequestReference(target.input),
             }),
             () => intentionResult,
+            true,
+          );
+        }),
+    }),
+    fileAnnotations,
+    annotateFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pull-requests:annotate-file",
+      tag: WS_METHODS.pullRequestsAnnotateFile,
+      execute: (input) => routedRequest(WS_METHODS.pullRequestsAnnotateFile, input),
+      onSuccess: (target, registry, result) =>
+        Effect.sync(() => {
+          updateCached(
+            registry,
+            fileAnnotations({
+              environmentId: target.environmentId,
+              input: pullRequestReference(target.input),
+            }),
+            (current) => {
+              const previousFiles = current?.files ?? [];
+              const nextFiles = [
+                ...previousFiles.filter((entry) => entry.path !== result.file.path),
+                result.file,
+              ].sort((left, right) => left.path.localeCompare(right.path));
+              return {
+                files: nextFiles,
+                currentHeadSha: current?.currentHeadSha ?? result.file.headSha,
+              };
+            },
             true,
           );
         }),

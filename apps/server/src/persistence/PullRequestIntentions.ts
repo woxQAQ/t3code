@@ -7,7 +7,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { PullRequestIntentionPlan, ThreadPullRequestKey } from "@t3tools/contracts";
+import {
+  PullRequestFileAnnotationSet,
+  PullRequestIntentionPlan,
+  ThreadPullRequestKey,
+} from "@t3tools/contracts";
 
 import {
   PersistenceDecodeError,
@@ -17,6 +21,10 @@ import {
 
 const PlanRow = Schema.Struct({
   plan: Schema.fromJsonString(PullRequestIntentionPlan),
+});
+
+const FileAnnotationRow = Schema.Struct({
+  annotation: Schema.fromJsonString(PullRequestFileAnnotationSet),
 });
 
 export class PullRequestIntentionRepository extends Context.Service<
@@ -31,6 +39,16 @@ export class PullRequestIntentionRepository extends Context.Service<
     readonly put: (
       key: ThreadPullRequestKey,
       plan: PullRequestIntentionPlan,
+    ) => Effect.Effect<void, PullRequestIntentionRepositoryError>;
+    readonly listFileAnnotations: (
+      key: ThreadPullRequestKey,
+    ) => Effect.Effect<
+      ReadonlyArray<PullRequestFileAnnotationSet>,
+      PullRequestIntentionRepositoryError
+    >;
+    readonly putFileAnnotation: (
+      key: ThreadPullRequestKey,
+      annotationSet: PullRequestFileAnnotationSet,
     ) => Effect.Effect<void, PullRequestIntentionRepositoryError>;
   }
 >()("t3/persistence/PullRequestIntentions/PullRequestIntentionRepository") {}
@@ -49,6 +67,21 @@ const make = Effect.gen(function* () {
       `,
   });
   const encodePlan = Schema.encodeEffect(Schema.fromJsonString(PullRequestIntentionPlan));
+
+  const findFileAnnotations = SqlSchema.findAll({
+    Request: ThreadPullRequestKey,
+    Result: FileAnnotationRow,
+    execute: ({ host, repository, number }) =>
+      sql`
+        SELECT annotation_json AS "annotation"
+        FROM pull_request_file_annotations
+        WHERE host = ${host} AND repository = ${repository} AND number = ${number}
+        ORDER BY path ASC
+      `,
+  });
+  const encodeFileAnnotation = Schema.encodeEffect(
+    Schema.fromJsonString(PullRequestFileAnnotationSet),
+  );
 
   return PullRequestIntentionRepository.of({
     get: Effect.fn("PullRequestIntentionRepository.get")(function (key) {
@@ -82,6 +115,41 @@ const make = Effect.gen(function* () {
         Effect.asVoid,
       );
     }),
+    listFileAnnotations: Effect.fn("PullRequestIntentionRepository.listFileAnnotations")(
+      function (key) {
+        return findFileAnnotations(key).pipe(
+          NodeSqliteClient.readOnly,
+          Effect.map((rows) => rows.map((row) => row.annotation)),
+          Effect.mapError((cause) =>
+            Schema.isSchemaError(cause)
+              ? PersistenceDecodeError.fromSchemaError("PullRequestFileAnnotationSet", cause)
+              : new PersistenceSqlError({ operation: "listPullRequestFileAnnotations", cause }),
+          ),
+        );
+      },
+    ),
+    putFileAnnotation: Effect.fn("PullRequestIntentionRepository.putFileAnnotation")(
+      function (key, annotationSet) {
+        return encodeFileAnnotation(annotationSet).pipe(
+          Effect.mapError((cause) =>
+            PersistenceDecodeError.fromSchemaError("PullRequestFileAnnotationSet", cause),
+          ),
+          Effect.flatMap((annotationJson) =>
+            sql`
+            INSERT INTO pull_request_file_annotations (host, repository, number, path, annotation_json)
+            VALUES (${key.host}, ${key.repository}, ${key.number}, ${annotationSet.path}, ${annotationJson})
+            ON CONFLICT (host, repository, number, path) DO UPDATE SET annotation_json = excluded.annotation_json
+          `.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new PersistenceSqlError({ operation: "putPullRequestFileAnnotation", cause }),
+              ),
+            ),
+          ),
+          Effect.asVoid,
+        );
+      },
+    ),
   });
 });
 

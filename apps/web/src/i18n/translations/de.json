@@ -14350,6 +14350,8 @@
   "01ab7000b556f3e5": "Nach Absicht gruppieren (wechselt zu Alle Commits)",
   "c4e6610982dd7794": "Gesehene Dateien ausblenden",
   "a66e08aae1c0df14": "Gesehene Dateien anzeigen",
+  "d6ad34cc340cfbeb": "KI-Anmerkungen anzeigen",
+  "30e81d57a6c54724": "KI-Anmerkungen ausblenden",
   "d87bf77ba3b436a9": "Gruppenseitenleiste ausblenden",
   "51b10b6cd579adb2": "Gruppenseitenleiste anzeigen",
   "e6aa7d6cb8c10fb1": [
@@ -14427,6 +14429,7 @@
   "d9bb5198dee0cfb9": "Leerzeichenänderungen ausblenden",
   "c6f9bb1c747cc0f0": "Zeilen umbrechen",
   "122132ae4e0f0399": "Gesehene Dateien ausblenden",
+  "261396b15ad3aa4d": "KI-Anmerkungen ausblenden",
   "36d8ebc408962ce5": "Nach Verzeichnis gruppieren",
   "0c8d232759c5f3af": "Nach Absicht gruppieren",
   "cc988b75573bfe24": "Untereinander",
@@ -14948,6 +14951,41 @@
       "v": "v"
     }
   ],
+  "5e258cadc58568b4": "Warum",
+  "b200989c5d63b3d6": "Vertrag",
+  "71afb70242b2766b": "Risiko",
+  "51f9a3f5a1c7cb26": "Ablauf",
+  "f8c94ca8d35adc76": "Diese Anmerkung ausblenden",
+  "0e969ad92d5cf439": "Wichtige Zeilen in dieser Datei kommentieren",
+  "143ca6ce57222a9c": "Anmerkungen aus einem früheren Commit. Zum Neu-Generieren klicken.",
+  "674dae13543b58ed": "Anmerkungen in deiner aktuellen Sprache neu generieren",
+  "5ae481350db92ef7": "Dateianmerkungen neu generieren",
+  "6b4d09e2353f05a4": "KI-Anmerkungen sind in der Symbolleiste ausgeblendet",
+  "5d27ee7b7db8ab29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Anmerkung"],
+        "other": [["count"], " Anmerkungen"]
+      }
+    ],
+    " ausblenden"
+  ],
+  "a40991f916c08901": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Anmerkung"],
+        "other": [["count"], " Anmerkungen"]
+      }
+    ],
+    " anzeigen"
+  ],
+  "29636b7836cfe1b0": "Wird kommentiert...",
+  "90eb4aff0dc2ddd6": "Kommentieren",
+  "0e6d4162b502346c": "Keine wichtigen Hinweise",
   "ed94b223bff0eb75": "Technische Details",
   "9e3dc1ceb802ad3d": "Pull Requests werden geladen",
   "48cc5f346d634d9b": [
@@ -16177,8 +16215,9 @@
       }
     ]
   ],
-  "aa8c730b9cdff981": "Pull Request konnte nicht nach Absicht gruppiert werden",
+  "4f69b02df6904df9": "Diese Datei konnte nicht kommentiert werden",
   "007e24a2b501aacc": "Prüfe dein Textgenerierungsmodell unter Einstellungen → Anbieter.",
+  "aa8c730b9cdff981": "Pull Request konnte nicht nach Absicht gruppiert werden",
   "095a31bac63ac346": "Der Pull Request des Threads kann nicht aktualisiert werden",
   "8ea93270a64cab1d": "Projektinhalte durchsuchen…",
   "3a69e037cacc240b": ["Dateiinhalte in ", ["project"], " durchsuchen"],

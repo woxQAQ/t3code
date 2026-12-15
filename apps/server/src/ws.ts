@@ -3828,6 +3828,10 @@ export const layerWsRpc = (
           withPullRequestViewer(input, pullRequestIntentions.get(input)),
         [WS_METHODS.pullRequestsGenerateIntentions]: (input) =>
           withPullRequestViewer(input, pullRequestIntentions.generate(input)),
+        [WS_METHODS.pullRequestsFileAnnotations]: (input) =>
+          withPullRequestViewer(input, pullRequestIntentions.getFileAnnotations(input)),
+        [WS_METHODS.pullRequestsAnnotateFile]: (input) =>
+          withPullRequestViewer(input, pullRequestIntentions.annotateFile(input)),
         [WS_METHODS.pullRequestsThreadComments]: (input) =>
           withPullRequestViewer(input, pullRequests.threadComments(input)),
         [WS_METHODS.pullRequestsDiffFileContents]: (input) =>

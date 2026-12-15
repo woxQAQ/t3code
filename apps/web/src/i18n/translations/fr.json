@@ -14295,6 +14295,8 @@
   "01ab7000b556f3e5": "Regrouper par intention (bascule sur Tous les commits)",
   "c4e6610982dd7794": "Masquer les fichiers vus",
   "a66e08aae1c0df14": "Afficher les fichiers vus",
+  "d6ad34cc340cfbeb": "Afficher les annotations IA",
+  "30e81d57a6c54724": "Masquer les annotations IA",
   "d87bf77ba3b436a9": "Masquer la barre latérale des groupes",
   "51b10b6cd579adb2": "Afficher la barre latérale des groupes",
   "e6aa7d6cb8c10fb1": [
@@ -14379,6 +14381,7 @@
   "d9bb5198dee0cfb9": "Masquer les modifications d’espaces",
   "c6f9bb1c747cc0f0": "Retour à la ligne",
   "122132ae4e0f0399": "Masquer les fichiers vus",
+  "261396b15ad3aa4d": "Masquer les annotations IA",
   "36d8ebc408962ce5": "Regrouper par dossier",
   "0c8d232759c5f3af": "Regrouper par intention",
   "cc988b75573bfe24": "Empilé",
@@ -14938,6 +14941,41 @@
       "v": "v"
     }
   ],
+  "5e258cadc58568b4": "Pourquoi",
+  "b200989c5d63b3d6": "Contrat",
+  "71afb70242b2766b": "Risque",
+  "51f9a3f5a1c7cb26": "Flux",
+  "f8c94ca8d35adc76": "Masquer cette annotation",
+  "0e969ad92d5cf439": "Annoter les lignes clés de ce fichier",
+  "143ca6ce57222a9c": "Annotations d'un commit précédent. Cliquez pour régénérer.",
+  "674dae13543b58ed": "Régénérer les annotations dans votre langue actuelle",
+  "5ae481350db92ef7": "Régénérer les annotations du fichier",
+  "6b4d09e2353f05a4": "Les annotations IA sont masquées dans la barre d'outils",
+  "5d27ee7b7db8ab29": [
+    "Masquer ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " annotation"],
+        "other": [["count"], " annotations"]
+      }
+    ]
+  ],
+  "a40991f916c08901": [
+    "Afficher ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " annotation"],
+        "other": [["count"], " annotations"]
+      }
+    ]
+  ],
+  "29636b7836cfe1b0": "Annotation...",
+  "90eb4aff0dc2ddd6": "Annoter",
+  "0e6d4162b502346c": "Aucune note clé",
   "ed94b223bff0eb75": "Détails techniques",
   "9e3dc1ceb802ad3d": "Chargement des pull requests",
   "48cc5f346d634d9b": [
@@ -16187,8 +16225,9 @@
       }
     ]
   ],
-  "aa8c730b9cdff981": "Impossible de regrouper la pull request par intention",
+  "4f69b02df6904df9": "Impossible d'annoter ce fichier",
   "007e24a2b501aacc": "Vérifiez votre modèle de génération de texte dans Paramètres → Fournisseurs.",
+  "aa8c730b9cdff981": "Impossible de regrouper la pull request par intention",
   "095a31bac63ac346": "Impossible de mettre à jour la pull request du fil",
   "8ea93270a64cab1d": "Rechercher dans le contenu du projet…",
   "3a69e037cacc240b": ["Rechercher dans le contenu des fichiers de ", ["project"]],

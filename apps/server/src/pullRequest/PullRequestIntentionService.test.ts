@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
@@ -111,8 +112,10 @@ const makeGuide = (
 const makeTestLayer = (options: {
   readonly headShaRef: Ref.Ref<string>;
   readonly diff?: PullRequestDiffResult;
+  readonly diffEffect?: Effect.Effect<PullRequestDiffResult>;
   readonly activity?: PullRequestActivity;
   readonly generateIntentions: TextGeneration.TextGeneration["Service"]["generatePullRequestIntentions"];
+  readonly generateFileAnnotations?: TextGeneration.TextGeneration["Service"]["generatePullRequestFileAnnotations"];
   readonly onStored?: Deferred.Deferred<void>;
 }) => {
   const sqlite = SqlitePersistence.layerMemory;
@@ -131,6 +134,8 @@ const makeTestLayer = (options: {
                 inner
                   .put(key, plan)
                   .pipe(Effect.tap(() => Deferred.succeed(options.onStored!, undefined))),
+              listFileAnnotations: inner.listFileAnnotations,
+              putFileAnnotation: inner.putFileAnnotation,
             });
           }),
         ).pipe(Layer.provide(rawIntentionsRepo));
@@ -148,6 +153,7 @@ const makeTestLayer = (options: {
                 makeActivity([{ oid: "sha-a", messageHeadline: "feat: initial commit" }]),
             ),
           diff: () =>
+            options.diffEffect ??
             Effect.succeed(
               options.diff ?? {
                 patch: samplePatch,
@@ -177,6 +183,8 @@ const makeTestLayer = (options: {
             generateReviewGuide: () => Effect.die("unused"),
             generateTranscriptionPostProcessing: () => Effect.die("unused"),
             generatePullRequestIntentions: options.generateIntentions,
+            generatePullRequestFileAnnotations:
+              options.generateFileAnnotations ?? (() => Effect.succeed({ annotations: [] })),
           }),
         ),
         NodeServices.layer,
@@ -402,6 +410,8 @@ it.effect(
                   Deferred.succeed(count === 1 ? firstStored : secondStored, undefined),
                 ),
               ),
+            listFileAnnotations: inner.listFileAnnotations,
+            putFileAnnotation: inner.putFileAnnotation,
           });
         }),
       ).pipe(Layer.provide(rawIntentionsRepo));
@@ -459,6 +469,7 @@ it.effect(
                       ],
                     }),
                   ),
+                generatePullRequestFileAnnotations: () => Effect.succeed({ annotations: [] }),
               }),
             ),
             NodeServices.layer,
@@ -500,5 +511,160 @@ it.effect(
         assert.equal(jaCached.plan?.groups[0]?.title, "コア契約とサービス");
         assert.deepEqual(yield* Ref.get(capturedLocales), ["zh", "ja"]);
       }).pipe(Effect.provide(testLayer));
+    }),
+);
+
+it.effect(
+  "annotates a single file on demand, caches by patchHash across headSha bumps, and regenerates on locale change or force",
+  () =>
+    Effect.gen(function* () {
+      const headShaRef = yield* Ref.make("sha-a");
+      const capturedInputs = yield* Ref.make<
+        ReadonlyArray<TextGeneration.PullRequestFileAnnotationsGenerationInput>
+      >([]);
+      const gate = yield* Deferred.make<void>();
+      const started = yield* Deferred.make<void>();
+      const callCount = yield* Ref.make(0);
+
+      yield* Effect.gen(function* () {
+        const intentionsRepo = yield* PullRequestIntentions.PullRequestIntentionRepository;
+        const service = yield* PullRequestIntentionService.PullRequestIntentionService;
+
+        // Seed a stored intention plan so annotateFile passes groupContext into the prompt.
+        yield* intentionsRepo.put(
+          { host: "github.com", repository: "external/other-repo", number: 42 },
+          {
+            headSha: "sha-a",
+            generatedAt: "2026-12-15T00:00:00.000Z",
+            source: "fast",
+            locale: "zh",
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-mini" },
+            groups: [
+              {
+                id: "server-core",
+                title: "服务端核心",
+                summary: "新增服务端实现。",
+                kind: "core",
+                attention: null,
+                files: [{ path: "apps/server/src/b.ts", note: "导出常量 b" }],
+                alsoTouches: [],
+              },
+            ],
+          },
+        );
+
+        // Two concurrent calls for the same file must share one LLM invocation.
+        const fiber1 = yield* Effect.forkChild(
+          service.annotateFile({ ...reference, path: "apps/server/src/b.ts", locale: "zh" }),
+        );
+        yield* Deferred.await(started);
+        const fiber2 = yield* Effect.forkChild(
+          service.annotateFile({ ...reference, path: "apps/server/src/b.ts", locale: "zh" }),
+        );
+        yield* Deferred.succeed(gate, undefined);
+
+        const [first, second] = yield* Effect.all([Fiber.join(fiber1), Fiber.join(fiber2)]);
+        assert.equal(first.cached, false);
+        assert.equal(second.cached, true);
+        assert.equal(yield* Ref.get(callCount), 1);
+        // Hallucinated line 999 must be dropped while valid line 1 is kept.
+        assert.deepEqual(first.file.annotations, [
+          {
+            side: "new",
+            line: 1,
+            kind: "why",
+            title: "核心常量定义",
+            body: "供下游模块消费。",
+          },
+        ]);
+        assert.equal(first.file.locale, "zh");
+
+        const listed = yield* service.getFileAnnotations(reference);
+        assert.equal(listed.files.length, 1);
+        assert.equal(listed.files[0]?.path, "apps/server/src/b.ts");
+
+        // Moving headSha without changing this file's patch reuses the cached annotation set.
+        yield* Ref.set(headShaRef, "sha-b");
+        const cachedHit = yield* service.annotateFile({
+          ...reference,
+          path: "apps/server/src/b.ts",
+          locale: "zh",
+        });
+        assert.equal(cachedHit.cached, true);
+        assert.equal(yield* Ref.get(callCount), 1);
+
+        // Switching locale or forcing regeneration invokes the model again and updates storage.
+        const localeRefresh = yield* service.annotateFile({
+          ...reference,
+          path: "apps/server/src/b.ts",
+          locale: "en",
+        });
+        assert.equal(localeRefresh.cached, false);
+        assert.equal(localeRefresh.file.locale, "en");
+        assert.equal(localeRefresh.file.headSha, "sha-b");
+        assert.equal(yield* Ref.get(callCount), 2);
+
+        const forced = yield* service.annotateFile({
+          ...reference,
+          path: "apps/server/src/b.ts",
+          locale: "en",
+          force: true,
+        });
+        assert.equal(forced.cached, false);
+        assert.equal(yield* Ref.get(callCount), 3);
+
+        const inputs = yield* Ref.get(capturedInputs);
+        assert.deepEqual(inputs[0]?.groupContext, {
+          title: "服务端核心",
+          summary: "新增服务端实现。",
+          fileNote: "导出常量 b",
+        });
+      }).pipe(
+        Effect.provide(
+          makeTestLayer({
+            headShaRef,
+            generateIntentions: () => Effect.succeed({ groups: [] }),
+            generateFileAnnotations: (input) =>
+              Ref.modify(callCount, (n) => [n + 1, n + 1] as const).pipe(
+                Effect.tap(() => Ref.update(capturedInputs, (list) => [...list, input])),
+                Effect.flatMap((call) =>
+                  call === 1
+                    ? Deferred.succeed(started, undefined).pipe(
+                        Effect.andThen(Deferred.await(gate)),
+                        Effect.as({
+                          annotations: [
+                            {
+                              side: "new" as const,
+                              line: 1,
+                              kind: "why" as const,
+                              title: "核心常量定义",
+                              body: "供下游模块消费。",
+                            },
+                            {
+                              side: "new" as const,
+                              line: 999,
+                              kind: "risk" as const,
+                              title: "Hallucinated",
+                              body: "Outside diff.",
+                            },
+                          ],
+                        }),
+                      )
+                    : Effect.succeed({
+                        annotations: [
+                          {
+                            side: "new" as const,
+                            line: 1,
+                            kind: "why" as const,
+                            title: "Core constant export",
+                            body: "Consumed by downstream callers.",
+                          },
+                        ],
+                      }),
+                ),
+              ),
+          }),
+        ),
+      );
     }),
 );

@@ -241,6 +241,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generatePullRequestIntentions(input),
         v2: v2.generatePullRequestIntentions(input),
       }),
+    generatePullRequestFileAnnotations: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generatePullRequestFileAnnotations(input),
+        v2: v2.generatePullRequestFileAnnotations(input),
+      }),
     generateTranscriptionPostProcessing: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateTranscriptionPostProcessing(input),

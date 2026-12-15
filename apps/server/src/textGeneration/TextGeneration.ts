@@ -29,6 +29,8 @@ export type {
   CommitMessageGenerationResult,
   PrContentGenerationInput,
   PrContentGenerationResult,
+  PullRequestFileAnnotationsGenerationInput,
+  PullRequestFileAnnotationsGenerationResult,
   PullRequestIntentionsGenerationInput,
   PullRequestIntentionsGenerationResult,
   ReviewGuideGenerationInput,
@@ -50,6 +52,7 @@ type TextGenerationOp =
   | "generateThreadTitle"
   | "generateReviewGuide"
   | "generatePullRequestIntentions"
+  | "generatePullRequestFileAnnotations"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -220,6 +223,17 @@ export const make = Effect.gen(function* () {
         );
       },
     ),
+    generatePullRequestFileAnnotations: Effect.fn(
+      "TextGeneration.generatePullRequestFileAnnotations",
+    )(function (input) {
+      return generate(
+        "generatePullRequestFileAnnotations",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) =>
+          service.generatePullRequestFileAnnotations({ ...input, modelSelection }),
+      );
+    }),
     generateTranscriptionPostProcessing: Effect.fn(
       "TextGeneration.generateTranscriptionPostProcessing",
     )(function (input) {

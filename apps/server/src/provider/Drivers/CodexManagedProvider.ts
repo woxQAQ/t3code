@@ -294,6 +294,11 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         "generatePullRequestIntentions",
         nativeGeneration.generatePullRequestIntentions(value),
       ),
+    generatePullRequestFileAnnotations: (value) =>
+      protect(
+        "generatePullRequestFileAnnotations",
+        nativeGeneration.generatePullRequestFileAnnotations(value),
+      ),
     generateTranscriptionPostProcessing: (value) =>
       protect(
         "generateTranscriptionPostProcessing",

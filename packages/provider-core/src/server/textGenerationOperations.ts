@@ -11,6 +11,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildPullRequestFileAnnotationsPrompt,
   buildPullRequestIntentionsPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
@@ -279,6 +280,16 @@ export function fromRunner(
       });
     });
 
+  const generatePullRequestFileAnnotations: ProviderTextGeneration["generatePullRequestFileAnnotations"] =
+    Effect.fn(`${name}.generatePullRequestFileAnnotations`)(function* (input) {
+      return yield* run({
+        operation: "generatePullRequestFileAnnotations",
+        cwd: input.cwd,
+        modelSelection: input.modelSelection,
+        ...buildPullRequestFileAnnotationsPrompt(input),
+      });
+    });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -286,6 +297,7 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generatePullRequestIntentions,
+    generatePullRequestFileAnnotations,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }

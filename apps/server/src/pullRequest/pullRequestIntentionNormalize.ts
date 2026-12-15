@@ -1,10 +1,12 @@
 import type {
+  PullRequestDiffAnnotation,
   PullRequestDiffResult,
   PullRequestIntentionFile,
   PullRequestIntentionGroup,
   PullRequestIntentionTouch,
 } from "@t3tools/contracts";
 import type {
+  PullRequestFileAnnotationsGenerationResult,
   PullRequestIntentionFileInput,
   PullRequestIntentionsGenerationResult,
 } from "@t3tools/provider-core/server/textGeneration";
@@ -450,4 +452,173 @@ export function normalizeIntentionGroups(
   }
 
   return groups;
+}
+
+const MAX_FILE_ANNOTATION_DIFF_CHARS = 32_000;
+const MAX_FILE_DIFF_ANNOTATIONS = 5;
+
+function hashPatchSection(patchSection: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < patchSection.length; i += 1) {
+    const code = patchSection.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+export interface PreparedNumberedFileDiff {
+  readonly numberedDiff: string;
+  readonly patchHash: string;
+  readonly validNewLines: ReadonlySet<number>;
+  readonly validOldLines: ReadonlySet<number>;
+  readonly changedNewLines: ReadonlySet<number>;
+  readonly changedOldLines: ReadonlySet<number>;
+}
+
+/**
+ * Prefixes every hunk line with its exact `[new:L<n>]` / `[old:L<n>]` coordinates so the model
+ * never has to compute line offsets manually, and records the valid anchor sets for validation.
+ */
+export function prepareNumberedDiffForAnnotations(
+  patchSection: string,
+  maxChars = MAX_FILE_ANNOTATION_DIFF_CHARS,
+): PreparedNumberedFileDiff {
+  const validNewLines = new Set<number>();
+  const validOldLines = new Set<number>();
+  const changedNewLines = new Set<number>();
+  const changedOldLines = new Set<number>();
+  const outputLines: string[] = [];
+  let usedChars = 0;
+  let truncated = false;
+  let inHunks = false;
+  let oldLine = 0;
+  let newLine = 0;
+
+  const pushOutput = (text: string): boolean => {
+    const nextLength = usedChars + text.length + 1;
+    if (nextLength > maxChars) {
+      truncated = true;
+      return false;
+    }
+    outputLines.push(text);
+    usedChars = nextLength;
+    return true;
+  };
+
+  for (const line of patchSection.split(/\r?\n/)) {
+    if (line.startsWith("@@")) {
+      const match = HUNK_HEADER.exec(line);
+      if (match === null) continue;
+      inHunks = true;
+      oldLine = Number(match[1]);
+      newLine = Number(match[3]);
+      if (!pushOutput(line)) break;
+      continue;
+    }
+    if (!inHunks) continue;
+
+    if (line.startsWith("+") && !line.startsWith("+++ ")) {
+      const formatted = `[new:L${newLine}] ${line}`;
+      if (!pushOutput(formatted)) break;
+      validNewLines.add(newLine);
+      changedNewLines.add(newLine);
+      newLine += 1;
+    } else if (line.startsWith("-") && !line.startsWith("--- ")) {
+      const formatted = `[old:L${oldLine}] ${line}`;
+      if (!pushOutput(formatted)) break;
+      validOldLines.add(oldLine);
+      changedOldLines.add(oldLine);
+      oldLine += 1;
+    } else if (line.startsWith(" ")) {
+      const formatted = `[old:L${oldLine} new:L${newLine}] ${line}`;
+      if (!pushOutput(formatted)) break;
+      validOldLines.add(oldLine);
+      validNewLines.add(newLine);
+      oldLine += 1;
+      newLine += 1;
+    } else if (line.startsWith("\\")) {
+      if (!pushOutput(line)) break;
+    }
+  }
+
+  if (truncated) {
+    outputLines.push("... [remaining hunks truncated for annotation budget]");
+  }
+
+  return {
+    numberedDiff: outputLines.join("\n"),
+    patchHash: hashPatchSection(patchSection),
+    validNewLines,
+    validOldLines,
+    changedNewLines,
+    changedOldLines,
+  };
+}
+
+/**
+ * Drops out-of-hunk or hallucinated line anchors, deduplicates per line, caps density, and sorts
+ * annotations in top-to-bottom reading order.
+ */
+export function normalizeFileDiffAnnotations(
+  generated: PullRequestFileAnnotationsGenerationResult,
+  prepared: Pick<
+    PreparedNumberedFileDiff,
+    "validNewLines" | "validOldLines" | "changedNewLines" | "changedOldLines"
+  >,
+  fileStatus: ParsedIntentionDiffFile["status"],
+): ReadonlyArray<PullRequestDiffAnnotation> {
+  const seen = new Set<string>();
+  const normalized: PullRequestDiffAnnotation[] = [];
+
+  for (const raw of generated.annotations) {
+    if (normalized.length >= MAX_FILE_DIFF_ANNOTATIONS) break;
+    const title = raw.title.trim();
+    if (title.length === 0 || !Number.isInteger(raw.line) || raw.line < 1) continue;
+
+    let side: PullRequestDiffAnnotation["side"] | null = null;
+    if (raw.side === "new" && prepared.validNewLines.has(raw.line)) {
+      side = "new";
+    } else if (raw.side === "old" && prepared.validOldLines.has(raw.line)) {
+      side = "old";
+    } else if (
+      raw.side === "new" &&
+      (fileStatus === "deleted" || prepared.changedOldLines.has(raw.line)) &&
+      prepared.validOldLines.has(raw.line)
+    ) {
+      side = "old";
+    } else if (
+      raw.side === "old" &&
+      prepared.changedNewLines.has(raw.line) &&
+      prepared.validNewLines.has(raw.line)
+    ) {
+      side = "new";
+    }
+    if (side === null) continue;
+
+    const anchorKey = `${side}:${raw.line}`;
+    if (seen.has(anchorKey)) continue;
+    seen.add(anchorKey);
+
+    normalized.push({
+      side,
+      line: raw.line,
+      kind: raw.kind,
+      title,
+      body: raw.body.trim(),
+    });
+  }
+
+  return normalized.toSorted((left, right) =>
+    left.line !== right.line
+      ? left.line - right.line
+      : left.side === right.side
+        ? 0
+        : left.side === "old"
+          ? -1
+          : 1,
+  );
 }

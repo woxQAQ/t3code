@@ -5,6 +5,7 @@ import {
   SourceControlProviderKind,
   type PullRequestDetailView,
   type PullRequestDiffResult,
+  type PullRequestFileAnnotationsResult,
   type PullRequestIntentionResult,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
@@ -109,6 +110,10 @@ const diffAtoms = await vi.hoisted(async () => {
       Atom.make(() => AsyncResult.success(mocks.intentionsResult)),
     ),
     canGenerateIntentionsAtom: Atom.make(true),
+    fileAnnotationsAtom: Atom.family((_version: number) =>
+      Atom.make(() => AsyncResult.success(mocks.fileAnnotationsResult)),
+    ),
+    canAnnotateFilesAtom: Atom.make(true),
     pagedDiffAtom,
   };
 });
@@ -121,6 +126,8 @@ const {
   intentionDiffAtom,
   intentionsAtom,
   canGenerateIntentionsAtom,
+  fileAnnotationsAtom,
+  canAnnotateFilesAtom,
   pagedDiffAtom,
 } = diffAtoms;
 
@@ -143,6 +150,11 @@ const mocks = vi.hoisted(() => ({
     run: null,
     currentHeadSha: "head-sha-1",
   } as PullRequestIntentionResult,
+  fileAnnotationsVersion: 0,
+  fileAnnotationsResult: {
+    files: [],
+    currentHeadSha: "head-sha-1",
+  } as PullRequestFileAnnotationsResult,
 }));
 
 function deliverViewedPaths(paths: ReadonlySet<string> | null) {
@@ -204,6 +216,11 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
       generateIntentions: {
         ...actual.pullRequestEnvironment.generateIntentions,
         permissionAtom: (() => canGenerateIntentionsAtom) as never,
+      } as never,
+      fileAnnotations: (() => fileAnnotationsAtom(mocks.fileAnnotationsVersion)) as never,
+      annotateFile: {
+        ...actual.pullRequestEnvironment.annotateFile,
+        permissionAtom: (() => canAnnotateFilesAtom) as never,
       } as never,
     },
   };
@@ -267,6 +284,7 @@ function setup({ paged }: { paged: boolean }) {
   window.localStorage.removeItem("t3code.diffHideTestFiles");
   window.localStorage.removeItem("t3code.pullRequestCodeGroupBy");
   window.localStorage.removeItem("t3code.pullRequestFileTreeOpen");
+  window.localStorage.removeItem("t3code.pullRequestHideAiAnnotations");
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   mocks.paged = paged;
   mocks.shortPages = false;
@@ -283,6 +301,11 @@ function setup({ paged }: { paged: boolean }) {
   mocks.intentionsResult = {
     plan: null,
     run: null,
+    currentHeadSha: "head-sha-1",
+  };
+  mocks.fileAnnotationsVersion += 1;
+  mocks.fileAnnotationsResult = {
+    files: [],
     currentHeadSha: "head-sha-1",
   };
   // The tab remembers folds and scroll per pull request for the session; each test starts fresh.
@@ -897,5 +920,106 @@ it("sends the active UI locale when auto-generating or refreshing mismatched-lan
         }),
       }),
     ]);
+  });
+});
+
+it("triggers on-demand per-file diff annotations from expanded headers and supports dismiss and hide toggles", async () => {
+  const { tab } = setup({ paged: false });
+  mocks.withIntentionFiles = true;
+  mocks.viewedPaths = new Set();
+  mocks.fileAnnotationsVersion += 1;
+  mocks.fileAnnotationsResult = {
+    currentHeadSha: "head-sha-1",
+    files: [
+      {
+        path: "internal/sandbox/reconcile_warm_pool.go",
+        headSha: "head-sha-1",
+        patchHash: "abc123",
+        generatedAt: "2026-12-15T00:00:00.000Z",
+        locale: "en",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5-mini",
+        },
+        annotations: [
+          {
+            side: "old",
+            line: 1,
+            kind: "contract",
+            title: "Removes legacy fallback branch",
+            body: "Old path allowed warm pools without workload freezer support.",
+          },
+          {
+            side: "new",
+            line: 1,
+            kind: "risk",
+            title: "Verify caller retries on skipped pool",
+            body: "Ensure cold boot triggers when every warm entry is filtered out.",
+          },
+        ],
+      },
+    ],
+  };
+
+  const container = document.createElement("div");
+  container.className = "flex h-[760px] w-[1120px] bg-background text-foreground";
+  await using screen = await render(<SharedTooltipProvider>{tab(0)}</SharedTooltipProvider>, {
+    container,
+  });
+
+  // Collapsed files never clutter headers with per-file annotation controls.
+  expect(container.querySelector("[data-file-annotate-control]")).toBeNull();
+  expect(container.querySelector("[data-ai-diff-annotation]")).toBeNull();
+
+  // Expanding files reveals cached inline annotations and on-demand Annotate buttons for unannotated files.
+  await userEvent.click(screen.getByRole("button", { name: "Expand all files" }));
+  await expect.element(screen.getByText("Removes legacy fallback branch")).toBeVisible();
+  await expect.element(screen.getByText("Verify caller retries on skipped pool")).toBeVisible();
+  expect(container.querySelectorAll("[data-ai-diff-annotation]")).toHaveLength(2);
+
+  // Clicking Annotate on an unannotated file sends path + UI locale without collapsing the file.
+  await userEvent.click(screen.getByRole("button", { name: "Annotate" }).first());
+  await vi.waitFor(() => {
+    expect(mocks.commandCalls).toEqual([
+      expect.objectContaining({
+        input: expect.objectContaining({
+          repository: "owner/repo",
+          number: 1,
+          path: "early-0.ts",
+          locale: "en",
+        }),
+      }),
+    ]);
+  });
+
+  // Dismissing a single annotation hides only that card and updates the file's counter to 1/2.
+  await userEvent.click(screen.getByRole("button", { name: "Hide this annotation" }).first());
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("[data-ai-diff-annotation]")).toHaveLength(1);
+  });
+  await expect.element(screen.getByRole("button", { name: "Show 2 annotations" })).toBeVisible();
+
+  // Clicking the file counter restores the dismissed annotation, and clicking again hides the file's annotations.
+  await userEvent.click(screen.getByRole("button", { name: "Show 2 annotations" }));
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("[data-ai-diff-annotation]")).toHaveLength(2);
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Hide 2 annotations" }));
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("[data-ai-diff-annotation]")).toHaveLength(0);
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Show 2 annotations" }));
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("[data-ai-diff-annotation]")).toHaveLength(2);
+  });
+
+  // The global toolbar toggle hides and restores all AI diff annotations.
+  await userEvent.click(screen.getByRole("button", { name: "Hide AI annotations" }));
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("[data-ai-diff-annotation]")).toHaveLength(0);
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Show AI annotations" }));
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("[data-ai-diff-annotation]")).toHaveLength(2);
   });
 });

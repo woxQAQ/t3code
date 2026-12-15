@@ -14024,6 +14024,8 @@
   "01ab7000b556f3e5": "Group by intention (switches to All commits)",
   "c4e6610982dd7794": "Hide viewed files",
   "a66e08aae1c0df14": "Show viewed files",
+  "d6ad34cc340cfbeb": "Show AI annotations",
+  "30e81d57a6c54724": "Hide AI annotations",
   "d87bf77ba3b436a9": "Hide group sidebar",
   "51b10b6cd579adb2": "Show group sidebar",
   "e6aa7d6cb8c10fb1": [
@@ -14108,6 +14110,7 @@
   "d9bb5198dee0cfb9": "Hide whitespace changes",
   "c6f9bb1c747cc0f0": "Wrap lines",
   "122132ae4e0f0399": "Hide viewed files",
+  "261396b15ad3aa4d": "Hide AI annotations",
   "36d8ebc408962ce5": "Group by directory",
   "0c8d232759c5f3af": "Group by intention",
   "cc988b75573bfe24": "Stacked",
@@ -14673,6 +14676,41 @@
       "v": "v"
     }
   ],
+  "5e258cadc58568b4": "Why",
+  "b200989c5d63b3d6": "Contract",
+  "71afb70242b2766b": "Risk",
+  "51f9a3f5a1c7cb26": "Flow",
+  "f8c94ca8d35adc76": "Hide this annotation",
+  "0e969ad92d5cf439": "Annotate key lines in this file",
+  "143ca6ce57222a9c": "Annotations from an earlier commit. Click to regenerate.",
+  "674dae13543b58ed": "Regenerate annotations in your current language",
+  "5ae481350db92ef7": "Regenerate file annotations",
+  "6b4d09e2353f05a4": "AI annotations are hidden in the toolbar",
+  "5d27ee7b7db8ab29": [
+    "Hide ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " annotation"],
+        "other": [["count"], " annotations"]
+      }
+    ]
+  ],
+  "a40991f916c08901": [
+    "Show ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " annotation"],
+        "other": [["count"], " annotations"]
+      }
+    ]
+  ],
+  "29636b7836cfe1b0": "Annotating...",
+  "90eb4aff0dc2ddd6": "Annotate",
+  "0e6d4162b502346c": "No key notes",
   "ed94b223bff0eb75": "Technical details",
   "9e3dc1ceb802ad3d": "Loading pull requests",
   "48cc5f346d634d9b": [
@@ -15917,8 +15955,9 @@
       }
     ]
   ],
-  "aa8c730b9cdff981": "Could not group pull request by intention",
+  "4f69b02df6904df9": "Could not annotate this file",
   "007e24a2b501aacc": "Check your text generation model in Settings → Providers.",
+  "aa8c730b9cdff981": "Could not group pull request by intention",
   "095a31bac63ac346": "Unable to update the thread pull request",
   "8ea93270a64cab1d": "Search project contents…",
   "3a69e037cacc240b": ["Search file contents in ", ["project"]],

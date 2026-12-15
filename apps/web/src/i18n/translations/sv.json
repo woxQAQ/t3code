@@ -14155,6 +14155,8 @@
   "01ab7000b556f3e5": "Gruppera efter syfte (byter till Alla commits)",
   "c4e6610982dd7794": "Dölj visade filer",
   "a66e08aae1c0df14": "Visa visade filer",
+  "d6ad34cc340cfbeb": "Visa AI-kommentarer",
+  "30e81d57a6c54724": "Dölj AI-kommentarer",
   "d87bf77ba3b436a9": "Dölj gruppsidopanel",
   "51b10b6cd579adb2": "Visa gruppsidopanel",
   "e6aa7d6cb8c10fb1": [
@@ -14239,6 +14241,7 @@
   "d9bb5198dee0cfb9": "Dölj ändringar av blanksteg",
   "c6f9bb1c747cc0f0": "Bryt rader",
   "122132ae4e0f0399": "Dölj visade filer",
+  "261396b15ad3aa4d": "Dölj AI-kommentarer",
   "36d8ebc408962ce5": "Gruppera efter katalog",
   "0c8d232759c5f3af": "Gruppera efter syfte",
   "cc988b75573bfe24": "Staplad",
@@ -14796,6 +14799,41 @@
       "v": "v"
     }
   ],
+  "5e258cadc58568b4": "Varför",
+  "b200989c5d63b3d6": "Kontrakt",
+  "71afb70242b2766b": "Risk",
+  "51f9a3f5a1c7cb26": "Flöde",
+  "f8c94ca8d35adc76": "Dölj den här kommentaren",
+  "0e969ad92d5cf439": "Kommentera viktiga rader i den här filen",
+  "143ca6ce57222a9c": "Kommentarer från en tidigare commit. Klicka för att generera om.",
+  "674dae13543b58ed": "Generera om kommentarer på ditt aktuella språk",
+  "5ae481350db92ef7": "Generera om filkommentarer",
+  "6b4d09e2353f05a4": "AI-kommentarer är dolda i verktygsfältet",
+  "5d27ee7b7db8ab29": [
+    "Dölj ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommentar"],
+        "other": [["count"], " kommentarer"]
+      }
+    ]
+  ],
+  "a40991f916c08901": [
+    "Visa ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommentar"],
+        "other": [["count"], " kommentarer"]
+      }
+    ]
+  ],
+  "29636b7836cfe1b0": "Kommenterar...",
+  "90eb4aff0dc2ddd6": "Kommentera",
+  "0e6d4162b502346c": "Inga viktiga anteckningar",
   "ed94b223bff0eb75": "Tekniska detaljer",
   "9e3dc1ceb802ad3d": "Läser in pull requests",
   "48cc5f346d634d9b": [
@@ -16043,8 +16081,9 @@
       }
     ]
   ],
-  "aa8c730b9cdff981": "Kunde inte gruppera pull request efter syfte",
+  "4f69b02df6904df9": "Kunde inte kommentera den här filen",
   "007e24a2b501aacc": "Kontrollera din textgenereringsmodell i Inställningar → Leverantörer.",
+  "aa8c730b9cdff981": "Kunde inte gruppera pull request efter syfte",
   "095a31bac63ac346": "Det gick inte att uppdatera trådens pull request",
   "8ea93270a64cab1d": "Sök i projektets innehåll…",
   "3a69e037cacc240b": ["Sök i filinnehåll i ", ["project"]],
