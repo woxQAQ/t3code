@@ -225,32 +225,6 @@ function withoutToolSelectionArgs(args: ReadonlyArray<string>): ReadonlyArray<st
   return filtered;
 }
 
-function withoutContextFileArgs(args: ReadonlyArray<string>): ReadonlyArray<string> {
-  const filtered: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === undefined) continue;
-    if (arg === "--skill" || arg === "--prompt-template") {
-      index += 1;
-      continue;
-    }
-    if (
-      arg === "--no-context-files" ||
-      arg === "-nc" ||
-      arg === "--no-skills" ||
-      arg === "-ns" ||
-      arg === "--no-prompt-templates" ||
-      arg === "-np" ||
-      arg.startsWith("--skill=") ||
-      arg.startsWith("--prompt-template=")
-    ) {
-      continue;
-    }
-    filtered.push(arg);
-  }
-  return filtered;
-}
-
 function piT3McpExtensionDestPath(cacheDir: string): string {
   return `${cacheDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
 }
@@ -289,10 +263,6 @@ export function buildPiRpcLaunch(input: {
   readonly shortLived?: boolean;
   readonly disableExtensions?: boolean;
   readonly disableTools?: boolean;
-  /** Restricts Pi to an explicit read-only built-in tool allowlist (e.g. ["read", "grep", "find", "ls"]). */
-  readonly readOnlyTools?: ReadonlyArray<string> | undefined;
-  readonly disableMcp?: boolean;
-  readonly disableContextFiles?: boolean;
   readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 }): {
   readonly args: ReadonlyArray<string>;
@@ -304,12 +274,8 @@ export function buildPiRpcLaunch(input: {
     input.disableExtensions === true
       ? withoutExplicitExtensions(input.launchArgs)
       : input.launchArgs;
-  const toolSafeArgs =
-    input.disableTools === true || input.readOnlyTools !== undefined
-      ? withoutToolSelectionArgs(extensionSafeArgs)
-      : extensionSafeArgs;
   const launchArgs =
-    input.disableContextFiles === true ? withoutContextFileArgs(toolSafeArgs) : toolSafeArgs;
+    input.disableTools === true ? withoutToolSelectionArgs(extensionSafeArgs) : extensionSafeArgs;
   const args = [
     "--mode",
     "rpc",
@@ -322,15 +288,7 @@ export function buildPiRpcLaunch(input: {
     ...(input.shortLived === true && !launchArgs.includes("--offline") ? ["--offline"] : []),
     // Restrictions must follow launch args so user flags cannot re-enable unattended tools/extensions.
     ...(input.disableExtensions === true ? ["--no-extensions"] : []),
-    ...(input.disableMcp === true ? ["--no-mcp"] : []),
-    ...(input.disableContextFiles === true
-      ? ["--no-context-files", "--no-skills", "--no-prompt-templates"]
-      : []),
-    ...(input.disableTools === true
-      ? ["--no-tools"]
-      : input.readOnlyTools !== undefined
-        ? ["--tools", input.readOnlyTools.join(",")]
-        : []),
+    ...(input.disableTools === true ? ["--no-tools"] : []),
   ];
   if (
     hasT3Extension &&

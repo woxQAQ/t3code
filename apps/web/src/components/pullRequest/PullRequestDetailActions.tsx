@@ -537,6 +537,11 @@ export function PullRequestApproveAction({
               <span className="@max-[30rem]/pr-header:sr-only">
                 <T>Finish review</T>
               </span>
+              {pendingComments.length > 0 ? (
+                <span aria-hidden className="tabular-nums opacity-80">
+                  {pendingComments.length}
+                </span>
+              ) : null}
             </Button>
           </span>
         }

@@ -221,7 +221,6 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
             ),
       orchestrationAdapter,
       textGeneration,
-      investigatesFiles: true,
     } satisfies ProviderInstance;
   }),
 };

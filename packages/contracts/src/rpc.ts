@@ -251,11 +251,8 @@ import {
   GuestShareCreateResult,
 } from "./guestShare.ts";
 import {
-  AnnotatePullRequestFileInput,
-  AnnotatePullRequestFileResult,
   GeneratePullRequestIntentionsInput,
   GeneratePullRequestIntentionsResult,
-  PullRequestFileAnnotationsResult,
   PullRequestIntentionResult,
 } from "./pullRequestIntention.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
@@ -732,8 +729,6 @@ export const WS_METHODS = {
   pullRequestsGenerateReviewGuide: "pullRequests.generateReviewGuide",
   pullRequestsIntentions: "pullRequests.intentions",
   pullRequestsGenerateIntentions: "pullRequests.generateIntentions",
-  pullRequestsFileAnnotations: "pullRequests.fileAnnotations",
-  pullRequestsAnnotateFile: "pullRequests.annotateFile",
   pullRequestsThreadComments: "pullRequests.threadComments",
   pullRequestsDiffFileContents: "pullRequests.diffFileContents",
   pullRequestsFilesViewed: "pullRequests.filesViewed",
@@ -1460,18 +1455,6 @@ const WsPullRequestsIntentionsRpc = Rpc.make(WS_METHODS.pullRequestsIntentions, 
 const WsPullRequestsGenerateIntentionsRpc = Rpc.make(WS_METHODS.pullRequestsGenerateIntentions, {
   payload: GeneratePullRequestIntentionsInput,
   success: GeneratePullRequestIntentionsResult,
-  error: PullRequestRpcError,
-});
-
-const WsPullRequestsFileAnnotationsRpc = Rpc.make(WS_METHODS.pullRequestsFileAnnotations, {
-  payload: PullRequestRef,
-  success: PullRequestFileAnnotationsResult,
-  error: PullRequestRpcError,
-});
-
-const WsPullRequestsAnnotateFileRpc = Rpc.make(WS_METHODS.pullRequestsAnnotateFile, {
-  payload: AnnotatePullRequestFileInput,
-  success: AnnotatePullRequestFileResult,
   error: PullRequestRpcError,
 });
 
@@ -2869,8 +2852,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsGenerateReviewGuideRpc,
   WsPullRequestsIntentionsRpc,
   WsPullRequestsGenerateIntentionsRpc,
-  WsPullRequestsFileAnnotationsRpc,
-  WsPullRequestsAnnotateFileRpc,
   WsPullRequestsThreadCommentsRpc,
   WsPullRequestsDiffFileContentsRpc,
   WsPullRequestsFilesViewedRpc,

@@ -14216,6 +14216,16 @@
   "0e7b7ed3ae845fce": "Este recuento solo cubre parte del cambio",
   "c9ad21889a59a7f5": "Parte de este diff no se mostró",
   "8a52f98a7c002b34": "Los comentarios de línea se escriben sobre el cambio completo",
+  "58531a05c2977b9e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario de línea pendiente"],
+        "other": [["count"], " comentarios de línea pendientes"]
+      }
+    ]
+  ],
   "e92e5e418cebaf3e": "Opciones del diff",
   "5a4a6d7853f5c09d": "Agrupar archivos por",
   "75073f82ae5c9841": "Agrupar por directorio",
@@ -14223,8 +14233,6 @@
   "01ab7000b556f3e5": "Agrupar por intención (cambia a Todos los commits)",
   "c4e6610982dd7794": "Ocultar archivos vistos",
   "a66e08aae1c0df14": "Mostrar archivos vistos",
-  "d6ad34cc340cfbeb": "Mostrar anotaciones de IA",
-  "30e81d57a6c54724": "Ocultar anotaciones de IA",
   "d87bf77ba3b436a9": "Ocultar barra lateral de grupos",
   "51b10b6cd579adb2": "Mostrar barra lateral de grupos",
   "e6aa7d6cb8c10fb1": [
@@ -14309,7 +14317,6 @@
   "d9bb5198dee0cfb9": "Ocultar cambios de espacios en blanco",
   "c6f9bb1c747cc0f0": "Ajustar líneas",
   "122132ae4e0f0399": "Ocultar archivos vistos",
-  "261396b15ad3aa4d": "Ocultar anotaciones de IA",
   "36d8ebc408962ce5": "Agrupar por directorio",
   "0c8d232759c5f3af": "Agrupar por intención",
   "cc988b75573bfe24": "Apilado",
@@ -14871,42 +14878,6 @@
       "v": "v"
     }
   ],
-  "5e258cadc58568b4": "Motivo",
-  "b200989c5d63b3d6": "Contrato",
-  "71afb70242b2766b": "Riesgo",
-  "51f9a3f5a1c7cb26": "Flujo",
-  "f8c94ca8d35adc76": "Ocultar esta anotación",
-  "0e969ad92d5cf439": "Anotar las líneas clave de este archivo",
-  "143ca6ce57222a9c": "Anotaciones de un commit anterior. Haz clic para regenerar.",
-  "674dae13543b58ed": "Regenerar anotaciones en tu idioma actual",
-  "9df28381b1fe1116": "Generado solo a partir del diff. Haz clic para regenerar.",
-  "5ae481350db92ef7": "Regenerar anotaciones del archivo",
-  "6b4d09e2353f05a4": "Las anotaciones de IA están ocultas en la barra de herramientas",
-  "5d27ee7b7db8ab29": [
-    "Ocultar ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " anotación"],
-        "other": [["count"], " anotaciones"]
-      }
-    ]
-  ],
-  "a40991f916c08901": [
-    "Mostrar ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " anotación"],
-        "other": [["count"], " anotaciones"]
-      }
-    ]
-  ],
-  "29636b7836cfe1b0": "Anotando...",
-  "90eb4aff0dc2ddd6": "Anotar",
-  "0e6d4162b502346c": "Sin notas clave",
   "ed94b223bff0eb75": "Detalles técnicos",
   "9e3dc1ceb802ad3d": "Cargando pull requests",
   "48cc5f346d634d9b": [
@@ -15247,6 +15218,7 @@
   "0a1e46afca4b6be6": "Marcar como no resuelta",
   "fa70d2a49fb3a393": "Resolver",
   "80b5e637e4e2b99b": "Los comentarios deben estar vinculados a una línea dentro del diff.",
+  "5c9d185d1bf7a872": "Editar comentario",
   "704006c1c712ddb9": "Descartar este comentario",
   "7df673527a70fc21": [
     [
@@ -15260,7 +15232,6 @@
   ],
   "1968340fef77df87": "Resuelta",
   "4100e38c3ee5783a": "Abierta",
-  "5c9d185d1bf7a872": "Editar comentario",
   "a56008a20d8b5b26": "Cargar más comentarios",
   "6437de1d2ec3e1ec": "Responder",
   "e5cfa2ed817ba430": "Responder a esta conversación",
@@ -15274,6 +15245,8 @@
   "58b486c702e22919": "Resume tu revisión (opcional)",
   "6cbed79da5c82edb": "Resume tu revisión (obligatorio para solicitar cambios)",
   "177da5784383d339": "Resume tu revisión o añade comentarios de línea",
+  "9209d92a79f4cc4b": "Comentarios de línea pendientes",
+  "f46bf9b5ddda22ff": ["Ir a ", ["path"], " ", ["range"]],
   "fa14a558fc13996b": "Resumen de la revisión",
   "f0ca7f4a753eb8c2": "Veredicto de la revisión",
   "befbccd4c77e201f": "Enviar revisión",
@@ -16154,9 +16127,8 @@
       }
     ]
   ],
-  "4f69b02df6904df9": "No se pudo anotar este archivo",
-  "007e24a2b501aacc": "Revisa tu modelo de generación de texto en Configuración → Proveedores.",
   "aa8c730b9cdff981": "No se pudo agrupar el pull request por intención",
+  "007e24a2b501aacc": "Revisa tu modelo de generación de texto en Configuración → Proveedores.",
   "095a31bac63ac346": "No se puede actualizar la pull request del hilo",
   "8ea93270a64cab1d": "Buscar en el contenido del proyecto…",
   "3a69e037cacc240b": ["Buscar en el contenido de los archivos de ", ["project"]],

@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
@@ -22,7 +23,9 @@ import {
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import type { ReviewGuideStackLayer } from "@t3tools/provider-core/server/textGeneration";
+import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
 import * as ServerConfig from "../config.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
@@ -33,14 +36,11 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
 import * as PullRequestService from "./PullRequestService.ts";
-import {
-  addDetachedPullRequestWorktree,
-  fetchPullRequestCommit,
-  findPullRequestRemote,
-} from "./pullRequestHeadCheckout.ts";
 import { ownPullRequestRepositories, pullRequestSyncKey } from "./pullRequestSyncKey.ts";
 import { reviewGuideInputFromPullRequest } from "./pullRequestReviewGuideInput.ts";
 import { normalizeReviewGuide, parseReviewGuideChange } from "./pullRequestReviewGuideNormalize.ts";
+
+const COMMIT_HASH_PATTERN = /^[0-9a-f]{7,64}$/;
 
 export class PullRequestReviewGuideService extends Context.Service<
   PullRequestReviewGuideService,
@@ -148,7 +148,46 @@ const make = Effect.gen(function* () {
     stack: PullRequestStack | null,
     runId: string,
   ) {
-    const remote = yield* findPullRequestRemote(git, workspaceRoot, locator, "generateReviewGuide");
+    // Identity names can be stale; the identity keeps a remote's URL before or after insteadOf.
+    const names = yield* git
+      .execute({
+        operation: "PullRequestReviewGuideService.listRemotes",
+        cwd: workspaceRoot,
+        args: ["remote"],
+      })
+      .pipe(Effect.map((result) => result.stdout.split("\n").filter((name) => name.length > 0)));
+    const remote = yield* Effect.findFirst(
+      [locator.remoteName, ...names.filter((name) => name !== locator.remoteName)],
+      (name) =>
+        Effect.forEach(
+          [
+            ["remote", "get-url", "--", name],
+            ["config", "--get-all", `remote.${name}.url`],
+          ],
+          (args) =>
+            git
+              .execute({
+                operation: "PullRequestReviewGuideService.remoteUrl",
+                cwd: workspaceRoot,
+                args,
+              })
+              .pipe(
+                Effect.map(
+                  (result) =>
+                    withoutRemoteUrlCredentials(result.stdout.split("\n")[0]?.trim() ?? "") ===
+                    locator.remoteUrl,
+                ),
+                Effect.orElseSucceed(() => false),
+              ),
+          { concurrency: "unbounded" },
+        ).pipe(Effect.map((matches) => matches.includes(true))),
+    ).pipe(Effect.map(Option.getOrUndefined));
+    if (remote === undefined) {
+      return yield* new PullRequestOperationError({
+        operation: "generateReviewGuide",
+        detail: "This project's checkout no longer has a remote for the pull request's repository.",
+      });
+    }
     const fetch = (args: ReadonlyArray<string>) =>
       git.execute({
         operation: "PullRequestReviewGuideService.fetch",
@@ -187,16 +226,59 @@ const make = Effect.gen(function* () {
     );
     yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
     const baseTip = yield* git.resolveCommit({ cwd: workspaceRoot, revision: baseRef });
-    const fetchHead = (number: number, reportedSha: string, branch: string) =>
-      fetchPullRequestCommit(git, {
-        workspaceRoot,
-        remote,
-        provider: detail.provider,
-        number,
-        reportedSha,
-        branch,
-        operation: "generateReviewGuide",
+    const fetchHead = Effect.fn("PullRequestReviewGuideService.fetchHead")(function* (
+      number: number,
+      reportedSha: string,
+      branch: string,
+    ) {
+      const sha = reportedSha.toLowerCase();
+      if (!COMMIT_HASH_PATTERN.test(sha)) {
+        return yield* new PullRequestOperationError({
+          operation: "generateReviewGuide",
+          detail: `The host reported a head for #${number} that is not a commit hash.`,
+        });
+      }
+      // rev-parse prefers same-named branches/tags over short hashes.
+      const resolveHead = git.resolveCommit({ cwd: workspaceRoot, revision: sha }).pipe(
+        Effect.filterOrFail(
+          ({ commitSha }) => commitSha.startsWith(sha),
+          ({ commitSha }) =>
+            new PullRequestOperationError({
+              operation: "generateReviewGuide",
+              detail: `${sha} names ${commitSha} here, a branch or tag rather than the commit.`,
+            }),
+        ),
+      );
+      const fetchAndResolve = (ref: string) => fetch([ref]).pipe(Effect.andThen(resolveHead));
+      const headRef = sourceControlDefinitions.get(detail.provider).changeRequestHeadRef?.(number);
+      const branchRef = `refs/heads/${branch}`;
+      const checkBranch = git.execute({
+        operation: "PullRequestReviewGuideService.checkHeadBranch",
+        cwd: workspaceRoot,
+        args: ["check-ref-format", branchRef],
       });
+      const sources = [
+        { source: "local objects", head: resolveHead },
+        ...(sha.length === 40 || sha.length === 64
+          ? [{ source: "the commit", head: fetchAndResolve(sha) }]
+          : []),
+        {
+          source: `branch ${branch}`,
+          head: checkBranch.pipe(Effect.andThen(fetchAndResolve(branchRef))),
+        },
+        ...(headRef === undefined ? [] : [{ source: headRef, head: fetchAndResolve(headRef) }]),
+      ];
+      const failures: Array<string> = [];
+      for (const { source, head } of sources) {
+        const result = yield* Effect.result(head);
+        if (Result.isSuccess(result)) return result.success;
+        failures.push(`${source}: ${result.failure.detail}`);
+      }
+      return yield* new PullRequestOperationError({
+        operation: "generateReviewGuide",
+        detail: `Could not find head ${sha} of #${number}. ${failures.join(" ")}`,
+      });
+    });
     const resolvedHead = yield* fetchHead(detail.number, headSha, detail.headBranch);
     const layers: ReadonlyArray<ReviewGuideStackLayer> = yield* Effect.forEach(
       stack?.layers ?? [],
@@ -217,13 +299,32 @@ const make = Effect.gen(function* () {
       },
       { concurrency: 4 },
     );
-    const path = yield* addDetachedPullRequestWorktree(git, fileSystem, {
-      workspaceRoot,
-      worktreesDir: config.worktreesDir,
+    const directory = yield* fileSystem.makeTempDirectoryScoped({
+      directory: config.worktreesDir,
       prefix: "review-guide-",
-      commitSha: resolvedHead.commitSha,
-      operation: "PullRequestReviewGuideService",
     });
+    const path = `${directory}/checkout`;
+    yield* git.execute({
+      operation: "PullRequestReviewGuideService.addWorktree",
+      cwd: workspaceRoot,
+      // Scratch checkout for reading the change: repository hooks (installs, LFS) only slow or fail it.
+      args: [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "worktree",
+        "add",
+        "--detach",
+        "--quiet",
+        path,
+        resolvedHead.commitSha,
+      ],
+      timeoutMs: 5 * 60_000,
+    });
+    yield* Effect.addFinalizer(() =>
+      git
+        .removeWorktree({ cwd: workspaceRoot, path, force: true })
+        .pipe(Effect.ignore({ log: true })),
+    );
     const mergeBase = yield* git.execute({
       operation: "PullRequestReviewGuideService.mergeBase",
       cwd: path,

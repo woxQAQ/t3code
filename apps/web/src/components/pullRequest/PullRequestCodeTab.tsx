@@ -25,7 +25,6 @@ import type { CodeViewAnnotationArgs, CodeViewDiffItem, CodeViewHandle } from "@
 import type {
   EnvironmentId,
   PullRequestDetailView,
-  PullRequestDiffAnnotation,
   PullRequestDiffSide,
   PullRequestDiffResult,
   PullRequestOmittedFileStat,
@@ -45,6 +44,7 @@ import {
   FolderTreeIcon,
   InfoIcon,
   LayersIcon,
+  MessageSquareIcon,
   MessageSquareOffIcon,
   PilcrowIcon,
   Rows3Icon,
@@ -174,14 +174,6 @@ import { PullRequestDiffUnavailableState } from "./PullRequestDiffUnavailableSta
 import { PullRequestIntentionBar } from "./PullRequestIntentionBar";
 import { PullRequestIntentionTree } from "./PullRequestIntentionTree";
 import {
-  FileDiffAnnotationsHeaderControl,
-  PullRequestDiffAnnotationCard,
-} from "./PullRequestDiffAnnotationCard";
-import {
-  usePullRequestFileAnnotations,
-  type PullRequestFileAnnotationsView,
-} from "./usePullRequestFileAnnotations";
-import {
   setActivePullRequestCodeState,
   subscribePullRequestCodeAction,
 } from "./pullRequestCodeActionBus";
@@ -204,7 +196,6 @@ import { TooltipPath } from "../ui/tooltip";
 interface ReviewAnnotationGroup {
   readonly threads: ReadonlyArray<PullRequestReviewThread>;
   readonly pending: ReadonlyArray<PendingReviewComment>;
-  readonly aiAnnotations?: ReadonlyArray<PullRequestDiffAnnotation>;
   readonly draft: boolean;
   readonly intentionNote?: string;
   readonly image?: { readonly url: string; readonly path: string };
@@ -244,7 +235,6 @@ const COMMIT_PAGE_SIZE = 10;
 const PULL_REQUEST_FILE_TREE_STORAGE_KEY = "t3code.pullRequestFileTreeOpen";
 const PULL_REQUEST_INTENTION_TREE_STORAGE_KEY = "t3code.pullRequestIntentionTreeOpen";
 const PULL_REQUEST_GROUP_BY_STORAGE_KEY = "t3code.pullRequestCodeGroupBy";
-const PULL_REQUEST_HIDE_AI_ANNOTATIONS_STORAGE_KEY = "t3code.pullRequestHideAiAnnotations";
 const PullRequestCodeGroupBy = Schema.Literals(["directory", "intention"]);
 
 interface DiffSlice {
@@ -448,48 +438,11 @@ function FileViewedToggle({
   );
 }
 
-interface FileDiffAnnotationsContextValue {
-  readonly enabled: boolean;
-  readonly currentHeadSha: string | null;
-  readonly globallyHidden: boolean;
-  readonly view: PullRequestFileAnnotationsView;
-}
-
-// Context updates per-file annotation controls without invalidating memoized header portals.
-const FileDiffAnnotationsContext = createContext<FileDiffAnnotationsContextValue | null>(null);
-
-function FileHeaderAnnotationsSlot({
-  path,
-  collapsed,
-  hasHunks,
-}: {
-  readonly path: string;
-  readonly collapsed: boolean;
-  readonly hasHunks: boolean;
-}) {
-  const ctx = use(FileDiffAnnotationsContext);
-  if (ctx === null || !ctx.enabled || collapsed || !hasHunks) return null;
-  return (
-    <FileDiffAnnotationsHeaderControl
-      annotationSet={ctx.view.byPath.get(path)}
-      currentHeadSha={ctx.currentHeadSha}
-      annotating={ctx.view.isAnnotating(path)}
-      canAnnotate={ctx.view.canAnnotate}
-      globallyHidden={ctx.globallyHidden}
-      visibleCount={ctx.view.visibleCountForFile(path)}
-      onAnnotate={() => void ctx.view.annotate(path)}
-      onRegenerate={() => void ctx.view.annotate(path, { force: true })}
-      onToggleVisible={() => ctx.view.toggleFileVisible(path)}
-    />
-  );
-}
-
 interface MutableAnnotationGroup {
   readonly side: PullRequestDiffSide;
   readonly line: number;
   readonly threads: PullRequestReviewThread[];
   readonly pending: PendingReviewComment[];
-  readonly aiAnnotations: PullRequestDiffAnnotation[];
   draft: boolean;
 }
 
@@ -586,6 +539,7 @@ function PullRequestCodeTab({
   onFixFinding,
   onAddToChat,
   onAddToAgentSelection,
+  onOpenReview,
   onRefresh,
   refreshToken = 0,
   backgroundRefreshToken = 0,
@@ -610,13 +564,18 @@ function PullRequestCodeTab({
   /** Absent where there is no composer beside the panel to add a conversation to. */
   onAddToChat?: (subject: PullRequestChatSubject) => void;
   onAddToAgentSelection?: (input: PullRequestAgentSelectionInput) => void;
+  onOpenReview?: (() => void) | undefined;
   onRefresh: () => void;
   refreshToken?: number;
   backgroundRefreshToken?: number;
   /** A clicked link to a file or line range, until onRevealSettled reports it shown. */
   revealUrl?: string | undefined;
   onRevealSettled?: ((revealUrl: string) => void) | undefined;
-  revealRequest?: { readonly path: string; readonly nonce: number } | null;
+  revealRequest?: {
+    readonly path: string;
+    readonly range?: SelectedLineRange | undefined;
+    readonly nonce: number;
+  } | null;
   intentionRevealRequest?: {
     readonly groupId?: string | undefined;
     readonly path?: string | undefined;
@@ -663,11 +622,6 @@ function PullRequestCodeTab({
     PULL_REQUEST_GROUP_BY_STORAGE_KEY,
     "directory",
     PullRequestCodeGroupBy,
-  );
-  const [hideAiAnnotations, setHideAiAnnotations] = useLocalStorage(
-    PULL_REQUEST_HIDE_AI_ANNOTATIONS_STORAGE_KEY,
-    false,
-    Schema.Boolean,
   );
   const [hideViewedFiles, setHideViewedFiles] = useState(false);
   const [activeGroupState, setActiveGroupState] = useState<{
@@ -809,6 +763,7 @@ function PullRequestCodeTab({
   const reviewKey = referenceKey;
   const pendingComments = usePendingReviewComments(reference);
   const addComment = usePullRequestReviewStore((store) => store.addComment);
+  const updatePendingComment = usePullRequestReviewStore((store) => store.updateComment);
   const removeComment = usePullRequestReviewStore((store) => store.removeComment);
   const replyToThread = useAtomCommand(pullRequestEnvironment.replyToThread, {
     reportFailure: false,
@@ -1025,12 +980,11 @@ function PullRequestCodeTab({
     canShowIntentionGrouping && commit === null && groupBy === "intention"
       ? ("intention" as const)
       : ("directory" as const);
-  const currentHeadSha = shownHeadSha ?? detail.headSha ?? null;
   const intentions = usePullRequestIntentions({
     environmentId,
     reference,
     enabled: effectiveGroupBy === "intention",
-    shownHeadSha: currentHeadSha,
+    shownHeadSha: shownHeadSha ?? detail.headSha ?? null,
     hasUnseenCommits,
     loadedFiles: filesAfterTestFilter,
     totalLoadedFileCount: loadedFiles.length,
@@ -1040,12 +994,6 @@ function PullRequestCodeTab({
     isPathHidden: hideTestFiles ? isHiddenTestFile : undefined,
     isFileViewed,
     isFileViewedStale,
-  });
-  const fileAnnotationsEnabled = commit === null;
-  const fileAnnotations = usePullRequestFileAnnotations({
-    environmentId,
-    reference,
-    enabled: fileAnnotationsEnabled,
   });
   const requestedActiveGroupId =
     activeGroupState.scope === scopeKey ? activeGroupState.groupId : null;
@@ -1181,7 +1129,6 @@ function PullRequestCodeTab({
         line,
         threads: [],
         pending: [],
-        aiAnnotations: [],
         draft: false,
       };
       groups.set(key, created);
@@ -1197,15 +1144,6 @@ function PullRequestCodeTab({
         if (comment.path !== path) continue;
         const anchor = getReviewPositionAnchor(comment.position);
         groupAt(anchor.side, anchor.line).pending.push(comment);
-      }
-      if (!hideAiAnnotations && !fileAnnotations.isFileHidden(path)) {
-        const aiSet = fileAnnotations.byPath.get(path);
-        for (const annotation of aiSet?.annotations ?? []) {
-          if (fileAnnotations.isDismissed(path, annotation.side, annotation.line)) continue;
-          const anchorSide: PullRequestDiffSide = annotation.side === "old" ? "left" : "right";
-          if (!isLineInFileDiff(fileDiff, anchorSide, annotation.line)) continue;
-          groupAt(anchorSide, annotation.line).aiAnnotations.push(annotation);
-        }
       }
     }
     if (draft !== null && draftFileKey === fileKey) {
@@ -1242,12 +1180,7 @@ function PullRequestCodeTab({
       : [...groups.values()].map((group) => ({
           side: toViewerSide(group.side),
           lineNumber: group.line,
-          metadata: {
-            threads: group.threads,
-            pending: group.pending,
-            ...(group.aiAnnotations.length === 0 ? {} : { aiAnnotations: group.aiAnnotations }),
-            draft: group.draft,
-          },
+          metadata: { threads: group.threads, pending: group.pending, draft: group.draft },
         }));
     const imageUrl = markdownPreview ? null : imagePreviewUrl(fileDiff, path);
     if (imageUrl !== null) {
@@ -1308,13 +1241,7 @@ function PullRequestCodeTab({
         `${markdownPreview ? `md:${totalFileComments}` : ""}|${annotations
           .map(
             ({ side, lineNumber, metadata }) =>
-              `${side}:${lineNumber}:${metadata.intentionNote ?? ""}:${(
-                metadata.aiAnnotations ?? []
-              )
-                .map((note) => `${note.side}:${note.line}:${note.kind}:${note.title}:${note.body}`)
-                .join(
-                  ",",
-                )}:${metadata.image?.url ?? ""}:${metadata.withheld?.status ?? ""}:${metadata.draft ? "d" : ""}:${metadata.pending
+              `${side}:${lineNumber}:${metadata.intentionNote ?? ""}:${metadata.image?.url ?? ""}:${metadata.withheld?.status ?? ""}:${metadata.draft ? "d" : ""}:${metadata.pending
                 .map((comment) => `${comment.id}:${comment.body}`)
                 .join(",")}:${metadata.threads
                 .map(
@@ -1394,29 +1321,11 @@ function PullRequestCodeTab({
         effectiveGroupBy !== "intention" || activeIntentionGroup === null
           ? ""
           : `g${activeIntentionGroup.index}:${activeIntentionGroup.id}:${intentionFileNote}`;
-      const itemAnnotations = collapsed
-        ? annotations.flatMap((annotation) => {
-            if (annotation.metadata.aiAnnotations === undefined) return [annotation];
-            const { aiAnnotations: _omitted, ...rest } = annotation.metadata;
-            if (
-              rest.threads.length === 0 &&
-              rest.pending.length === 0 &&
-              !rest.draft &&
-              rest.intentionNote === undefined &&
-              rest.image === undefined &&
-              rest.withheld === undefined &&
-              rest.markdownPreview === undefined
-            ) {
-              return [];
-            }
-            return [{ ...annotation, metadata: rest }];
-          })
-        : annotations;
       return {
         id: fileKey,
         type: "diff" as const,
         fileDiff: displayFileDiff,
-        annotations: itemAnnotations,
+        annotations,
         collapsed,
         version: fnv1a32(
           `${collapsed ? "1" : "0"}:${viewedMark}:${intentionMark}:${annotationsVersion}`,
@@ -1509,6 +1418,9 @@ function PullRequestCodeTab({
     setFoldChoices(path, (current) =>
       withFileDiffFold(current, buildFileDiffFoldKey(item.fileDiff), false),
     );
+    if (range !== undefined && annotatedFilesByKey.get(item.id)?.markdownPreview) {
+      setFileMarkdownPreview(item.id, false);
+    }
     if (range) setSelectedLines({ id: item.id, range });
     codeViewReveal.request(item.id, range);
   };
@@ -1743,8 +1655,7 @@ function PullRequestCodeTab({
 
   const renderHeaderMetadata = (item: CodeViewItem<ReviewAnnotationGroup>) => {
     if (item.type !== "diff") return null;
-    const entry = annotatedFilesByKey.get(item.id);
-    const originalFileDiff = entry?.fileDiff ?? item.fileDiff;
+    const originalFileDiff = annotatedFilesByKey.get(item.id)?.fileDiff ?? item.fileDiff;
     let { additions, deletions } =
       sourceFileStats.get(item.id) ?? getDiffLineStat([originalFileDiff]);
     const path = resolveFileDiffPath(originalFileDiff);
@@ -1753,24 +1664,17 @@ function PullRequestCodeTab({
       if (withheld) ({ additions, deletions } = withheld);
     }
     return (
-      <span className="flex items-center gap-2.5">
-        <FileHeaderAnnotationsSlot
-          path={path}
-          collapsed={item.collapsed === true}
-          hasHunks={originalFileDiff.hunks.length > 0 && entry?.markdownPreview !== true}
-        />
-        <FileViewedToggle
-          fileKey={item.id}
-          path={path}
-          stat={
-            <PullRequestDiffStat
-              additions={additions}
-              deletions={deletions}
-              className="font-mono text-2xs"
-            />
-          }
-        />
-      </span>
+      <FileViewedToggle
+        fileKey={item.id}
+        path={path}
+        stat={
+          <PullRequestDiffStat
+            additions={additions}
+            deletions={deletions}
+            className="font-mono text-2xs"
+          />
+        }
+      />
     );
   };
 
@@ -1919,13 +1823,10 @@ function PullRequestCodeTab({
   const renderAnnotation = (
     ...[annotation, _fileDiff, item]: CodeViewAnnotationArgs<ReviewAnnotationGroup>
   ) => {
-    const filePath = annotatedFilesByKey.get(item.id)?.path;
-    const aiAnnotations = annotation.metadata.aiAnnotations ?? [];
     const hasBodyContent =
       annotation.metadata.markdownPreview !== undefined ||
       annotation.metadata.image !== undefined ||
       annotation.metadata.withheld !== undefined ||
-      aiAnnotations.length > 0 ||
       annotation.metadata.threads.length > 0 ||
       annotation.metadata.pending.length > 0 ||
       annotation.metadata.draft;
@@ -1945,17 +1846,6 @@ function PullRequestCodeTab({
             </p>
           </div>
         ) : null}
-        {aiAnnotations.map((note) => (
-          <PullRequestDiffAnnotationCard
-            key={`${note.side}:${note.line}:${note.title}`}
-            annotation={note}
-            onDismiss={() => {
-              if (filePath !== undefined) {
-                fileAnnotations.dismiss(filePath, note.side, note.line);
-              }
-            }}
-          />
-        ))}
         {annotation.metadata.markdownPreview ? (
           <MarkdownDiffPreview
             fileDiff={annotation.metadata.markdownPreview.originalFileDiff}
@@ -2005,6 +1895,10 @@ function PullRequestCodeTab({
           <PendingReviewCommentCard
             key={comment.id}
             comment={comment}
+            completionScope={canCommentOnLines ? completionScope : null}
+            environmentId={environmentId}
+            projectId={reference.projectId}
+            onEdit={(body) => updatePendingComment(reviewKey, comment.id, body)}
             onRemove={() => removeComment(reviewKey, comment.id)}
             onHighlightRange={
               draft === null
@@ -2352,6 +2246,36 @@ function PullRequestCodeTab({
         </PullRequestMetaLine>
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        {pendingComments.length > 0 && onOpenReview !== undefined ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-pending-comments-trigger
+                aria-label={gt`${plural(
+                  { count: pendingComments.length },
+                  {
+                    one: part`${{ count: pendingComments.length }} pending line comment`,
+                    other: part`${{ count: pendingComments.length }} pending line comments`,
+                  },
+                )}`}
+                onClick={onOpenReview}
+              >
+                <MessageSquareIcon aria-hidden className="size-3.5" />
+                <span className="tabular-nums">{pendingComments.length}</span>
+              </Button>
+            }
+            label={gt`${plural(
+              { count: pendingComments.length },
+              {
+                one: part`${{ count: pendingComments.length }} pending line comment`,
+                other: part`${{ count: pendingComments.length }} pending line comments`,
+              },
+            )}`}
+          />
+        ) : null}
         <DropdownMenu>
           <SharedTooltipTrigger
             render={
@@ -2388,14 +2312,6 @@ function PullRequestCodeTab({
                 onCheckedChange={(checked) => setHideViewedFiles(Boolean(checked))}
               >
                 <T>Hide viewed files</T>
-              </DropdownMenuCheckboxItem>
-            ) : null}
-            {fileAnnotationsEnabled && fileAnnotations.totalAnnotations > 0 ? (
-              <DropdownMenuCheckboxItem
-                checked={hideAiAnnotations}
-                onCheckedChange={(checked) => setHideAiAnnotations(Boolean(checked))}
-              >
-                <T>Hide AI annotations</T>
               </DropdownMenuCheckboxItem>
             ) : null}
             {canShowIntentionGrouping ? (
@@ -2574,22 +2490,6 @@ function PullRequestCodeTab({
             <FlaskConicalOffIcon className="size-3.5" />
           </SharedTooltipTrigger>
         ) : null}
-        {fileAnnotationsEnabled && fileAnnotations.totalAnnotations > 0 ? (
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={hideAiAnnotations ? gt`Show AI annotations` : gt`Hide AI annotations`}
-                variant="ghost"
-                size="sm"
-                pressed={hideAiAnnotations}
-                onPressedChange={(pressed) => setHideAiAnnotations(Boolean(pressed))}
-              />
-            }
-            label={hideAiAnnotations ? gt`Show AI annotations` : gt`Hide AI annotations`}
-          >
-            <MessageSquareOffIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        ) : null}
         {fileKeys.length > 0 ||
         (effectiveGroupBy === "intention" && intentions.reconciled.groups.length > 0) ? (
           <SharedTooltipTrigger
@@ -2651,7 +2551,7 @@ function PullRequestCodeTab({
         if (canLoadNextSlice) loadNextSlice();
       } else {
         answeredRevealNonce.current = revealRequest.nonce;
-        revealFile(revealRequest.path);
+        revealFile(revealRequest.path, revealRequest.range);
       }
     }
     if (internalReveal !== null && answeredInternalRevealNonce.current !== internalReveal.nonce) {
@@ -3166,37 +3066,28 @@ function PullRequestCodeTab({
             </div>
           ) : (
             /* The viewer must own its scroll element to position virtual rows within it. */
-            <FileDiffAnnotationsContext
-              value={{
-                enabled: fileAnnotationsEnabled,
-                currentHeadSha,
-                globallyHidden: hideAiAnnotations,
-                view: fileAnnotations,
-              }}
-            >
-              <FileViewedToggleContext value={fileViewedToggle}>
-                <StyledDiffCodeView<ReviewAnnotationGroup>
-                  className="@container h-full overflow-auto [scrollbar-gutter:stable]"
-                  containerRef={(node) => {
-                    // Pierre sets tabIndex -1 on this root and forwards no data attributes.
-                    node?.setAttribute("data-workspace-focus-default", "");
-                    scrollerRef(node);
-                  }}
-                  viewerRef={attachCodeView}
-                  onScroll={handleCodeViewScroll}
-                  items={items}
-                  selectedLines={selectedLines}
-                  onSelectedLinesChange={setSelectedLines}
-                  options={diffViewOptions}
-                  renderCodeViewFooter={renderCodeViewFooter}
-                  renderHeaderPrefix={renderHeaderPrefix}
-                  renderHeaderFilenameSuffix={renderHeaderFilenameSuffix}
-                  renderHeaderMetadata={renderHeaderMetadata}
-                  renderAnnotation={renderAnnotation}
-                  unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${FILE_INTENTION_HEADER_CSS}\n${CUT_LINES_CSS}`}
-                />
-              </FileViewedToggleContext>
-            </FileDiffAnnotationsContext>
+            <FileViewedToggleContext value={fileViewedToggle}>
+              <StyledDiffCodeView<ReviewAnnotationGroup>
+                className="@container h-full overflow-auto [scrollbar-gutter:stable]"
+                containerRef={(node) => {
+                  // Pierre sets tabIndex -1 on this root and forwards no data attributes.
+                  node?.setAttribute("data-workspace-focus-default", "");
+                  scrollerRef(node);
+                }}
+                viewerRef={attachCodeView}
+                onScroll={handleCodeViewScroll}
+                items={items}
+                selectedLines={selectedLines}
+                onSelectedLinesChange={setSelectedLines}
+                options={diffViewOptions}
+                renderCodeViewFooter={renderCodeViewFooter}
+                renderHeaderPrefix={renderHeaderPrefix}
+                renderHeaderFilenameSuffix={renderHeaderFilenameSuffix}
+                renderHeaderMetadata={renderHeaderMetadata}
+                renderAnnotation={renderAnnotation}
+                unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${FILE_INTENTION_HEADER_CSS}\n${CUT_LINES_CSS}`}
+              />
+            </FileViewedToggleContext>
           )}
         </div>
         {effectiveGroupBy === "directory" && fileTreeOpen ? (

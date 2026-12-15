@@ -14,7 +14,6 @@ import {
   PullRequestMergeMethod,
   PullRequestReviewVerdict,
   PullRequestReviewDecision,
-  PullRequestFileAnnotationSet,
   PullRequestIntentionLocale,
   PullRequestIntentionPlan,
   PullRequestIntentionRun,
@@ -575,13 +574,6 @@ export const GeneratePullRequestIntentionsToolResult = Schema.Struct({
 export type GeneratePullRequestIntentionsToolResult =
   typeof GeneratePullRequestIntentionsToolResult.Type;
 
-export const AnnotatePullRequestFileToolResult = Schema.Struct({
-  ...PullRequestIdentity,
-  file: PullRequestFileAnnotationSet,
-  cached: Schema.Boolean,
-});
-export type AnnotatePullRequestFileToolResult = typeof AnnotatePullRequestFileToolResult.Type;
-
 const WritePullRequestGuidesTool = Tool.make("write_pull_request_guides", {
   description:
     "Write review guides for up to 20 PRs (the tour in the PR Guide tab). Returns once runs start. Each run takes minutes in a temporary checkout. A run for the same head is joined. Read with `read_pull_request_guide`. Fails while guides are off.",
@@ -647,26 +639,6 @@ const GeneratePullRequestIntentionsTool = Tool.make("generate_pull_request_inten
   dependencies: intentionDependencies,
 })
   .annotate(Tool.Title, "Generate PR intention groups")
-  .annotate(Tool.Readonly, false)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, true);
-
-const AnnotatePullRequestFileTool = Tool.make("annotate_pull_request_file", {
-  description:
-    "Annotate key lines of one changed file in a PR diff (why, contract, risk, flow). Reuses cached annotations for unchanged patches unless `force` is true.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    ...GuideTarget.fields,
-    path: TrimmedNonEmptyString,
-    force: Schema.optional(Schema.Boolean),
-    locale: Schema.optional(PullRequestIntentionLocale),
-  }),
-  success: AnnotatePullRequestFileToolResult,
-  failure: PullRequestToolError,
-  dependencies: intentionDependencies,
-})
-  .annotate(Tool.Title, "Annotate PR diff file")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
@@ -1074,7 +1046,6 @@ export const PullRequestsToolkit = Toolkit.make(
   ReadPullRequestGuideTool,
   ReadPullRequestIntentionsTool,
   GeneratePullRequestIntentionsTool,
-  AnnotatePullRequestFileTool,
   ReadPullRequestTool,
   ListPullRequestsTool,
   CreatePullRequestTool,

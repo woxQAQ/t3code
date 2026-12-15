@@ -148,6 +148,8 @@ export function GuideFileDiff({
                 <PendingReviewCommentCard
                   key={comment.id}
                   comment={comment}
+                  completionScope={commenting?.completionScope ?? null}
+                  onEdit={commenting ? (body) => commenting.onEdit(comment.id, body) : undefined}
                   onRemove={() => commenting?.onRemove(comment.id)}
                   onHighlightRange={draft === null ? setHoveredRange : undefined}
                 />

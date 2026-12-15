@@ -1,10 +1,19 @@
-import { EnvironmentId, ProjectId, type PullRequestReviewThread } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  SourceControlProviderKind,
+  type PullRequestDetailView,
+  type PullRequestReviewThread,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { act, render } from "../../../test/render";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
+import { PullRequestComposer } from "./PullRequestComposer";
 import { PendingReviewCommentCard, ReviewThreadCard } from "./PullRequestReviewAnnotation";
+import { pullRequestReviewKey, usePullRequestReviewStore } from "./pullRequestReviewStore";
 
 const thread: PullRequestReviewThread = {
   id: "thread",
@@ -132,4 +141,162 @@ it("keeps the indentation of a reply that opens with indented code", async () =>
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
   // Four leading spaces open an indented code block on the host.
   expect(onReply).toHaveBeenCalledExactlyOnceWith("    const name = user.name;\n    return name;");
+});
+
+it("edits a pending review comment inline and keeps Escape from leaving the page", async () => {
+  const onEdit = vi.fn();
+  await using screen = await render(
+    <PendingReviewCommentCard
+      comment={{
+        id: "pending-1",
+        body: "Original note",
+        path: "src/app.ts",
+        position: { kind: "added", newLine: 12 },
+      }}
+      onEdit={onEdit}
+      onRemove={() => {}}
+    />,
+  );
+  const heard: Array<{ key: string; consumed: boolean }> = [];
+  using _observer = {
+    [Symbol.dispose]: registerCommands(
+      {},
+      { observe: (event, consumed) => heard.push({ key: event.key, consumed }) },
+    ),
+  };
+
+  await screen.getByRole("button", { name: "Edit comment" }).click();
+  const editor = screen.getByRole("textbox", { name: "Edit comment" });
+  await expect.element(editor).toHaveValue("Original note");
+  await editor.fill("Discarded edit");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(editor).not.toBeInTheDocument();
+  expect(onEdit).not.toHaveBeenCalled();
+  expect(heard).toEqual([]);
+
+  await screen.getByRole("button", { name: "Edit comment" }).click();
+  await editor.fill("Updated note");
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith("Updated note");
+  await expect.element(editor).not.toBeInTheDocument();
+});
+
+it("lists, edits, discards, and jumps to pending review comments in the review composer", async () => {
+  const reference = {
+    projectId: ProjectId.make("project"),
+    repository: "owner/repo",
+    number: 7,
+  };
+  const reviewKey = pullRequestReviewKey(reference);
+  usePullRequestReviewStore.setState({
+    drafts: {
+      [reviewKey]: [
+        {
+          id: "draft-1",
+          path: "src/auth/session.ts",
+          position: { kind: "added", newLine: 42 },
+          body: "Check expiry before refreshing.",
+        },
+        {
+          id: "draft-2",
+          path: "src/api/client.ts",
+          startPosition: { kind: "added", newLine: 10 },
+          position: { kind: "added", newLine: 14 },
+          body: "Retry transient 502 responses.",
+        },
+      ],
+    },
+    summaries: {},
+    commentBodies: {},
+  });
+  const detail = {
+    provider: SourceControlProviderKind.make("github"),
+    projectId: reference.projectId,
+    workspaceRoot: "/workspace",
+    repository: reference.repository,
+    number: reference.number,
+    url: "https://github.com/owner/repo/pull/7",
+    title: "Harden auth refresh",
+    body: "",
+    state: "open",
+    isDraft: false,
+    author: { login: "alice", name: "Alice", avatarUrl: null },
+    baseBranch: "main",
+    headBranch: "fix/auth",
+    headSha: "abc1234",
+    createdAt: "2026-09-01T00:00:00Z",
+    updatedAt: "2026-09-01T00:00:00Z",
+    capabilities: {
+      actions: [],
+      comment: true,
+      review: {
+        inlineComment: true,
+        rangeComment: true,
+        verdicts: ["comment", "approve", "request-changes"],
+      },
+    },
+    viewerPermissions: {
+      actions: [],
+      comment: true,
+      verdicts: ["comment", "approve", "request-changes"],
+    },
+  } as unknown as PullRequestDetailView;
+  const onOpenComment = vi.fn();
+
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <PullRequestComposer
+        environmentId={EnvironmentId.make("environment")}
+        reference={reference}
+        detail={detail}
+        shownHeadSha="abc1234"
+        actionPending={false}
+        onCommentAction={async () => ({ commentPosted: false })}
+        onCommented={() => {}}
+        onReviewSubmitted={() => {}}
+        onOpenComment={onOpenComment}
+      />
+    </SharedTooltipProvider>,
+  );
+
+  await screen.getByRole("button", { name: /2 comments pending/ }).click();
+  await expect.element(page.getByText("2 pending line comments")).toBeVisible();
+  await expect.element(page.getByText("Check expiry before refreshing.")).toBeVisible();
+  await expect.element(page.getByText("Retry transient 502 responses.")).toBeVisible();
+
+  // Escape cancels an inline edit in the list without closing the review composer popover.
+  await page.getByRole("button", { name: "Edit comment" }).first().click();
+  const editor = page.getByRole("textbox", { name: "Edit comment" });
+  await expect.element(editor).toHaveValue("Check expiry before refreshing.");
+  await editor.fill("Temporary text");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(editor).not.toBeInTheDocument();
+  await expect.element(page.getByText("2 pending line comments")).toBeVisible();
+  await expect.element(page.getByText("Check expiry before refreshing.")).toBeVisible();
+
+  // Saving an inline edit updates the store and list immediately.
+  await page.getByRole("button", { name: "Edit comment" }).first().click();
+  await editor.fill("Verify expiry before refreshing.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(page.getByText("Verify expiry before refreshing.")).toBeVisible();
+  expect(usePullRequestReviewStore.getState().drafts[reviewKey]?.[0]?.body).toBe(
+    "Verify expiry before refreshing.",
+  );
+
+  // Discarding one item removes only that draft comment.
+  await page.getByRole("button", { name: "Discard this comment" }).nth(1).click();
+  await expect.element(page.getByText("1 pending line comment")).toBeVisible();
+  await expect.element(page.getByText("Retry transient 502 responses.")).not.toBeInTheDocument();
+
+  // Clicking a pending comment's location jumps to its file and line and closes the popover.
+  await page.getByRole("button", { name: "Jump to src/auth/session.ts +42" }).click();
+  expect(onOpenComment).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      id: "draft-1",
+      path: "src/auth/session.ts",
+      body: "Verify expiry before refreshing.",
+    }),
+  );
+  await expect.element(page.getByText("1 pending line comment")).not.toBeVisible();
+  usePullRequestReviewStore.setState({ drafts: {}, summaries: {}, commentBodies: {} });
 });

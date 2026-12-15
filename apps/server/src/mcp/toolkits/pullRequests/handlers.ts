@@ -1295,49 +1295,6 @@ const make = Effect.gen(function* () {
         };
       }),
     ),
-    annotate_pull_request_file: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const [entry] = yield* locateAll([input]);
-        if (entry !== undefined && entry.target === null) {
-          return yield* new PullRequestGuideFailedError({ detail: entry.failure ?? "" });
-        }
-        const project = entry?.project ?? entry?.callerProject;
-        if (entry === undefined || entry.target === null || project === undefined) {
-          return yield* new PullRequestProjectNotFoundError({
-            repository: entry?.target.repository ?? input.repository ?? "",
-          });
-        }
-        const target = entry.target;
-        const result = yield* pullRequestIntentions
-          .annotateFile({
-            ...guideReference(project, target),
-            path: input.path,
-            ...(input.force === undefined ? {} : { force: input.force }),
-            ...(input.locale === undefined ? {} : { locale: input.locale }),
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              entry.project === undefined &&
-              error._tag === "PullRequestUnavailableError" &&
-              (error.reason === "provider-unsupported" ||
-                error.reason === "repository-without-project")
-                ? new PullRequestProjectNotFoundError({ repository: target.repository })
-                : new PullRequestGuideFailedError({
-                    detail: guideFailureDetail(error),
-                    cause: error,
-                  }),
-            ),
-          );
-        return {
-          host: target.host,
-          repository: target.repository,
-          number: target.number,
-          url: target.url,
-          file: result.file,
-          cached: result.cached,
-        };
-      }),
-    ),
     pull_request_read: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const cursor =

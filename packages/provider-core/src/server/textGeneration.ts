@@ -3,8 +3,6 @@ import type {
   ChatAttachment,
   ModelSelection,
   ProjectId,
-  PullRequestDiffAnnotationKind,
-  PullRequestDiffAnnotationSide,
   PullRequestIntentionGroupKind,
   PullRequestReviewGuide,
   PullRequestReviewGuideAttention,
@@ -179,46 +177,6 @@ export interface PullRequestIntentionsGenerationResult {
   readonly groups: ReadonlyArray<PullRequestIntentionsGenerationGroup>;
 }
 
-export interface PullRequestFileAnnotationsGenerationInput {
-  cwd: string;
-  /** Present when cwd is a verified read-only checkout of the PR head commit; enables read-only codebase tools. */
-  projectCwd?: string | undefined;
-  number: number;
-  title: string;
-  description: string;
-  path: string;
-  previousPath?: string | null | undefined;
-  status: "added" | "modified" | "deleted" | "renamed";
-  additions: number;
-  deletions: number;
-  numberedDiff: string;
-  relatedPrFiles?: ReadonlyArray<string> | undefined;
-  groupContext?:
-    | {
-        readonly title: string;
-        readonly summary: string;
-        readonly fileNote?: string | undefined;
-      }
-    | undefined;
-  instructions?: string | undefined;
-  locale?: string | undefined;
-  modelSelection: ModelSelection;
-  projectId?: ProjectId | null | undefined;
-}
-
-export interface PullRequestFileAnnotationsGenerationItem {
-  readonly side: PullRequestDiffAnnotationSide;
-  readonly line: number;
-  readonly kind: PullRequestDiffAnnotationKind;
-  readonly title: string;
-  readonly body: string;
-}
-
-export interface PullRequestFileAnnotationsGenerationResult {
-  readonly annotations: ReadonlyArray<PullRequestFileAnnotationsGenerationItem>;
-  readonly mode?: "investigated" | "diff-only" | undefined;
-}
-
 export interface TranscriptionPostProcessingInput {
   cwd: string;
   prompt: string;
@@ -257,8 +215,4 @@ export interface ProviderTextGeneration {
   readonly generatePullRequestIntentions: (
     input: PullRequestIntentionsGenerationInput,
   ) => Effect.Effect<PullRequestIntentionsGenerationResult, TextGenerationError>;
-
-  readonly generatePullRequestFileAnnotations: (
-    input: PullRequestFileAnnotationsGenerationInput,
-  ) => Effect.Effect<PullRequestFileAnnotationsGenerationResult, TextGenerationError>;
 }

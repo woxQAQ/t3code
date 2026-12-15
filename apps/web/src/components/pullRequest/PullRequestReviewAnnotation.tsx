@@ -1,6 +1,7 @@
 import type { SelectedLineRange } from "@pierre/diffs";
 import type {
   EnvironmentId,
+  ProjectId,
   PullRequestActor,
   PullRequestDiffSide,
   PullRequestRef,
@@ -13,12 +14,13 @@ import {
   HammerIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
+  PencilIcon,
   Trash2Icon,
   CircleCheckIcon,
   CircleIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
-import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 import { RelativeTime } from "~/components/RelativeTime";
@@ -31,6 +33,7 @@ import {
   SpeechTextField,
   TextFieldDictationCover,
   TextFieldSpeechControls,
+  type TextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
 
 import { Button } from "../ui/button";
@@ -147,6 +150,17 @@ export function getPendingCommentSelectedRange(
   };
 }
 
+export function getPendingCommentRevealRange(comment: PendingReviewComment): SelectedLineRange {
+  const multi = getPendingCommentSelectedRange(comment);
+  if (multi !== null) return multi;
+  const anchor = getReviewPositionAnchor(comment.position);
+  return {
+    start: anchor.line,
+    end: anchor.line,
+    side: toViewerSide(anchor.side),
+  };
+}
+
 export function getReviewThreadSelectedRange(
   thread: PullRequestReviewThread,
 ): SelectedLineRange | null {
@@ -174,17 +188,147 @@ function formatThreadRangeLabel(thread: PullRequestReviewThread): string | null 
   return `${startPrefix}${thread.startLine} to ${endPrefix}${thread.line}`;
 }
 
+export function PendingReviewCommentEditor({
+  initialBody,
+  completionScope = null,
+  environmentId,
+  projectId,
+  ownerKey,
+  rows = 3,
+  disabled = false,
+  onSave,
+  onCancel,
+}: {
+  readonly initialBody: string;
+  readonly completionScope?: PullRequestCompletionScope | null;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly ownerKey?: string | undefined;
+  readonly rows?: number | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onSave: (body: string) => void;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState(initialBody);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the edit textarea at the end of the draft once mounted inside a diff annotation or popover
+  useLayoutEffect(() => {
+    const view = textareaRef.current?.ownerDocument.defaultView ?? window;
+    const frame = view.requestAnimationFrame(() => {
+      const element = textareaRef.current;
+      if (element === null) return;
+      element.focus({ preventScroll: true });
+      const end = element.value.length;
+      element.setSelectionRange(end, end);
+    });
+    return () => view.cancelAnimationFrame(frame);
+  }, []);
+
+  const empty = draft.trim().length === 0;
+  const commit = (text: string) => {
+    const trimmed = trimCommentBody(text);
+    if (disabled || trimmed.trim().length === 0) return;
+    onSave(trimmed);
+  };
+
+  const renderForm = (speech?: TextFieldSpeech) => (
+    <div
+      className="mt-2 caret-foreground selection:bg-primary selection:text-primary-foreground"
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) {
+          event.stopPropagation();
+          return;
+        }
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (speech && speech.state.phase !== "idle") speech.cancel();
+        else onCancel();
+      }}
+    >
+      <TextFieldDictationCover speech={speech}>
+        <PullRequestMarkdownTextarea
+          ref={textareaRef}
+          readOnly={speech?.freezesEditor}
+          disabled={disabled}
+          size="sm"
+          rows={rows}
+          completionScope={completionScope}
+          value={draft}
+          dir={markdownProseDirection(draft)}
+          placeholder={gt`Edit comment`}
+          aria-label={gt`Edit comment`}
+          onValueChange={setDraft}
+          onKeyDown={submitKeys({
+            value: draft,
+            pending: disabled || Boolean(speech?.preparing),
+            allowEmpty: speech?.blocksSubmission ?? false,
+            onSubmit: () =>
+              speech ? speech.submitAfterDictation((text) => commit(text)) : commit(draft),
+            onCancel: () => {
+              if (speech && speech.state.phase !== "idle") speech.cancel();
+              else onCancel();
+            },
+          })}
+        />
+      </TextFieldDictationCover>
+      <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
+        {speech ? <TextFieldSpeechControls speech={speech} disabled={disabled} /> : null}
+        <Button size="xs" variant="ghost" disabled={disabled} onClick={onCancel}>
+          <T>Cancel</T>
+        </Button>
+        <Button
+          size="xs"
+          disabled={disabled || Boolean(speech?.preparing) || (!speech?.blocksSubmission && empty)}
+          onClick={() =>
+            speech ? speech.submitAfterDictation((text) => commit(text)) : commit(draft)
+          }
+        >
+          <T>Save</T>
+        </Button>
+      </div>
+    </div>
+  );
+
+  return environmentId ? (
+    <SpeechTextField
+      environmentId={environmentId}
+      projectId={projectId}
+      ownerKey={ownerKey ?? "pr-pending-edit"}
+      text={draft}
+      textareaRef={textareaRef}
+      onTextChange={setDraft}
+      disabled={disabled}
+    >
+      {(speech) => renderForm(speech)}
+    </SpeechTextField>
+  ) : (
+    renderForm()
+  );
+}
+
 export function PendingReviewCommentCard({
   comment,
+  completionScope = null,
+  environmentId,
+  projectId,
+  onEdit,
   onRemove,
   onHighlightRange,
 }: {
   comment: PendingReviewComment;
+  completionScope?: PullRequestCompletionScope | null;
+  environmentId?: EnvironmentId | undefined;
+  projectId?: ProjectId | null | undefined;
+  onEdit?: ((body: string) => void) | undefined;
   onRemove: () => void;
   onHighlightRange?: ((range: SelectedLineRange | null) => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const [editing, setEditing] = useState(false);
   const range = getPendingCommentSelectedRange(comment);
   const rangeLabel =
     comment.startPosition !== undefined
@@ -205,7 +349,7 @@ export function PendingReviewCommentCard({
       onMouseLeave={range && onHighlightRange ? () => onHighlightRange(null) : undefined}
     >
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <MessageSquareIcon className="size-3.5" />
+        <MessageSquareIcon className="size-3.5 shrink-0" />
         {rangeLabel ? (
           <span
             data-review-comment-range
@@ -214,25 +358,53 @@ export function PendingReviewCommentCard({
             {rangeLabel}
           </span>
         ) : null}
-        <span>
+        <span className="min-w-0 truncate">
           <T>Pending. Sent when you submit the review</T>
         </span>
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          className="ml-auto"
-          aria-label={gt`Discard this comment`}
-          onClick={onRemove}
-        >
-          <Trash2Icon className="size-3.5" />
-        </Button>
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {onEdit && !editing ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Edit comment`}
+              title={gt`Edit comment`}
+              onClick={() => setEditing(true)}
+            >
+              <PencilIcon className="size-3.5" />
+            </Button>
+          ) : null}
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Discard this comment`}
+            title={gt`Discard this comment`}
+            onClick={onRemove}
+          >
+            <Trash2Icon className="size-3.5" />
+          </Button>
+        </div>
       </div>
-      <p
-        className="mt-2 whitespace-pre-wrap leading-relaxed"
-        dir={markdownProseDirection(comment.body)}
-      >
-        {comment.body}
-      </p>
+      {editing && onEdit ? (
+        <PendingReviewCommentEditor
+          initialBody={comment.body}
+          completionScope={completionScope}
+          environmentId={environmentId}
+          projectId={projectId}
+          ownerKey={`pr-pending-edit:${comment.id}`}
+          onSave={(body) => {
+            onEdit(body);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <p
+          className="mt-2 whitespace-pre-wrap leading-relaxed"
+          dir={markdownProseDirection(comment.body)}
+        >
+          {comment.body}
+        </p>
+      )}
     </div>
   );
 }

@@ -11,7 +11,6 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
-  buildPullRequestFileAnnotationsPrompt,
   buildPullRequestIntentionsPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
@@ -48,14 +47,11 @@ export interface Request<S extends Schema.Top> {
         readonly timeoutMs: number;
         /** cwd holds the content under review; paths the user configured resolve here instead. */
         readonly projectCwd: string;
-        /** "files" needs only read-only file/search tools; "full" (default) also expects git CLI access. */
-        readonly scope?: "full" | "files" | undefined;
       }
     | undefined;
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
-const FILE_INVESTIGATION_TIMEOUT_MS = 5 * 60_000;
 
 export const investigationUnsupported = (operation: Operation, provider: string) =>
   new TextGenerationError({
@@ -71,13 +67,6 @@ export const withoutInvestigation =
   (provider: string, run: Runner): Runner =>
   (request) =>
     request.investigate
-      ? Effect.fail(investigationUnsupported(request.operation, provider))
-      : run(request);
-
-export const withFileInvestigationOnly =
-  (provider: string, run: Runner): Runner =>
-  (request) =>
-    request.investigate && request.investigate.scope !== "files"
       ? Effect.fail(investigationUnsupported(request.operation, provider))
       : run(request);
 
@@ -290,32 +279,6 @@ export function fromRunner(
       });
     });
 
-  const generatePullRequestFileAnnotations: ProviderTextGeneration["generatePullRequestFileAnnotations"] =
-    Effect.fn(`${name}.generatePullRequestFileAnnotations`)(function* (input) {
-      const investigate =
-        input.projectCwd !== undefined
-          ? {
-              timeoutMs: FILE_INVESTIGATION_TIMEOUT_MS,
-              projectCwd: input.projectCwd,
-              scope: "files" as const,
-            }
-          : undefined;
-      const generated = yield* run({
-        operation: "generatePullRequestFileAnnotations",
-        cwd: input.cwd,
-        modelSelection: input.modelSelection,
-        ...(investigate === undefined ? {} : { investigate }),
-        ...buildPullRequestFileAnnotationsPrompt({
-          ...input,
-          investigate: investigate !== undefined,
-        }),
-      });
-      return {
-        ...generated,
-        mode: investigate !== undefined ? ("investigated" as const) : ("diff-only" as const),
-      };
-    });
-
   return {
     generateCommitMessage,
     generatePrContent,
@@ -323,7 +286,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generatePullRequestIntentions,
-    generatePullRequestFileAnnotations,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }

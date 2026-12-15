@@ -75,10 +75,8 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
-  /** Its text generation can investigate a checkout read-only (including git CLI), which review guides need. */
+  /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
-  /** Its text generation can investigate checked-out files read-only (read/grep/find/ls); implied by investigatesCheckout. */
-  readonly investigatesFiles?: boolean;
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

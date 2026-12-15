@@ -15364,6 +15364,18 @@
   "0e7b7ed3ae845fce": "Ten licznik obejmuje tylko część zmiany",
   "c9ad21889a59a7f5": "Część tych różnic nie została pokazana",
   "8a52f98a7c002b34": "Komentarze do wierszy są zapisywane z całej zmiany",
+  "58531a05c2977b9e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " oczekujące komentarze w wierszach"],
+        "many": [["count"], " oczekujących komentarzy w wierszach"],
+        "one": [["count"], " komentarz w wierszu oczekuje"],
+        "other": [["count"], " oczekujących komentarzy w wierszach"]
+      }
+    ]
+  ],
   "e92e5e418cebaf3e": "Opcje różnic",
   "5a4a6d7853f5c09d": "Grupuj pliki według",
   "75073f82ae5c9841": "Grupuj według katalogów",
@@ -15371,8 +15383,6 @@
   "01ab7000b556f3e5": "Grupuj według intencji (przełącza na Wszystkie commity)",
   "c4e6610982dd7794": "Ukryj przejrzane pliki",
   "a66e08aae1c0df14": "Pokaż przejrzane pliki",
-  "d6ad34cc340cfbeb": "Pokaż adnotacje AI",
-  "30e81d57a6c54724": "Ukryj adnotacje AI",
   "d87bf77ba3b436a9": "Ukryj pasek boczny grup",
   "51b10b6cd579adb2": "Pokaż pasek boczny grup",
   "e6aa7d6cb8c10fb1": [
@@ -15459,7 +15469,6 @@
   "d9bb5198dee0cfb9": "Ukryj zmiany białych znaków",
   "c6f9bb1c747cc0f0": "Zawijaj wiersze",
   "122132ae4e0f0399": "Ukryj przejrzane pliki",
-  "261396b15ad3aa4d": "Ukryj adnotacje AI",
   "36d8ebc408962ce5": "Grupuj według katalogów",
   "0c8d232759c5f3af": "Grupuj według intencji",
   "cc988b75573bfe24": "Jeden pod drugim",
@@ -16055,46 +16064,6 @@
       "v": "v"
     }
   ],
-  "5e258cadc58568b4": "Dlaczego",
-  "b200989c5d63b3d6": "Kontrakt",
-  "71afb70242b2766b": "Ryzyko",
-  "51f9a3f5a1c7cb26": "Przepływ",
-  "f8c94ca8d35adc76": "Ukryj tę adnotację",
-  "0e969ad92d5cf439": "Dodaj adnotacje do kluczowych linii w tym pliku",
-  "143ca6ce57222a9c": "Adnotacje z wcześniejszego commita. Kliknij, aby wygenerować ponownie.",
-  "674dae13543b58ed": "Wygeneruj adnotacje ponownie w bieżącym języku",
-  "9df28381b1fe1116": "Wygenerowano tylko na podstawie diffa. Kliknij, aby wygenerować ponownie.",
-  "5ae481350db92ef7": "Wygeneruj ponownie adnotacje pliku",
-  "6b4d09e2353f05a4": "Adnotacje AI są ukryte na pasku narzędzi",
-  "5d27ee7b7db8ab29": [
-    "Ukryj ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " adnotację"],
-        "few": [["count"], " adnotacje"],
-        "many": [["count"], " adnotacji"],
-        "other": [["count"], " adnotacji"]
-      }
-    ]
-  ],
-  "a40991f916c08901": [
-    "Pokaż ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " adnotację"],
-        "few": [["count"], " adnotacje"],
-        "many": [["count"], " adnotacji"],
-        "other": [["count"], " adnotacji"]
-      }
-    ]
-  ],
-  "29636b7836cfe1b0": "Dodawanie adnotacji...",
-  "90eb4aff0dc2ddd6": "Adnotuj",
-  "0e6d4162b502346c": "Brak kluczowych uwag",
   "ed94b223bff0eb75": "Szczegóły techniczne",
   "9e3dc1ceb802ad3d": "Wczytywanie pull requestów",
   "48cc5f346d634d9b": [
@@ -16446,6 +16415,7 @@
   "0a1e46afca4b6be6": "Cofnij rozwiązanie",
   "fa70d2a49fb3a393": "Rozwiąż",
   "80b5e637e4e2b99b": "Komentarze muszą być przypisane do wiersza w diffie.",
+  "5c9d185d1bf7a872": "Edytuj komentarz",
   "704006c1c712ddb9": "Odrzuć ten komentarz",
   "7df673527a70fc21": [
     [
@@ -16462,7 +16432,6 @@
   ],
   "1968340fef77df87": "Rozwiązano",
   "4100e38c3ee5783a": "Otwarte",
-  "5c9d185d1bf7a872": "Edytuj komentarz",
   "a56008a20d8b5b26": "Wczytaj więcej komentarzy",
   "6437de1d2ec3e1ec": "Odpowiedz",
   "e5cfa2ed817ba430": "Odpowiedz na tę rozmowę",
@@ -16476,6 +16445,8 @@
   "58b486c702e22919": "Podsumuj swój przegląd (opcjonalne)",
   "6cbed79da5c82edb": "Podsumuj swój przegląd (wymagane przy żądaniu zmian)",
   "177da5784383d339": "Podsumuj swój przegląd albo dodaj komentarze do wierszy",
+  "9209d92a79f4cc4b": "Oczekujące komentarze w wierszach",
+  "f46bf9b5ddda22ff": ["Przejdź do ", ["path"], " ", ["range"]],
   "fa14a558fc13996b": "Podsumowanie przeglądu",
   "f0ca7f4a753eb8c2": "Werdykt przeglądu",
   "befbccd4c77e201f": "Prześlij przegląd",
@@ -17494,9 +17465,8 @@
       }
     ]
   ],
-  "4f69b02df6904df9": "Nie udało się dodać adnotacji do tego pliku",
-  "007e24a2b501aacc": "Sprawdź model generowania tekstu w Ustawienia → Dostawcy.",
   "aa8c730b9cdff981": "Nie udało się pogrupować pull requesta według intencji",
+  "007e24a2b501aacc": "Sprawdź model generowania tekstu w Ustawienia → Dostawcy.",
   "095a31bac63ac346": "Nie można zaktualizować pull requestu wątku",
   "8ea93270a64cab1d": "Szukaj w zawartości projektu…",
   "3a69e037cacc240b": ["Szukaj w zawartości plików w ", ["project"]],

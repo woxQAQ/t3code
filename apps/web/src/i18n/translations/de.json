@@ -14343,6 +14343,16 @@
   "0e7b7ed3ae845fce": "Diese Zahl umfasst nur einen Teil der Änderung",
   "c9ad21889a59a7f5": "Ein Teil dieses Diffs wurde nicht angezeigt",
   "8a52f98a7c002b34": "Zeilenkommentare werden zur gesamten Änderung geschrieben",
+  "58531a05c2977b9e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ausstehender Zeilenkommentar"],
+        "other": [["count"], " ausstehende Zeilenkommentare"]
+      }
+    ]
+  ],
   "e92e5e418cebaf3e": "Diff-Optionen",
   "5a4a6d7853f5c09d": "Dateien gruppieren nach",
   "75073f82ae5c9841": "Nach Verzeichnis gruppieren",
@@ -14350,8 +14360,6 @@
   "01ab7000b556f3e5": "Nach Absicht gruppieren (wechselt zu Alle Commits)",
   "c4e6610982dd7794": "Gesehene Dateien ausblenden",
   "a66e08aae1c0df14": "Gesehene Dateien anzeigen",
-  "d6ad34cc340cfbeb": "KI-Anmerkungen anzeigen",
-  "30e81d57a6c54724": "KI-Anmerkungen ausblenden",
   "d87bf77ba3b436a9": "Gruppenseitenleiste ausblenden",
   "51b10b6cd579adb2": "Gruppenseitenleiste anzeigen",
   "e6aa7d6cb8c10fb1": [
@@ -14429,7 +14437,6 @@
   "d9bb5198dee0cfb9": "Leerzeichenänderungen ausblenden",
   "c6f9bb1c747cc0f0": "Zeilen umbrechen",
   "122132ae4e0f0399": "Gesehene Dateien ausblenden",
-  "261396b15ad3aa4d": "KI-Anmerkungen ausblenden",
   "36d8ebc408962ce5": "Nach Verzeichnis gruppieren",
   "0c8d232759c5f3af": "Nach Absicht gruppieren",
   "cc988b75573bfe24": "Untereinander",
@@ -14951,42 +14958,6 @@
       "v": "v"
     }
   ],
-  "5e258cadc58568b4": "Warum",
-  "b200989c5d63b3d6": "Vertrag",
-  "71afb70242b2766b": "Risiko",
-  "51f9a3f5a1c7cb26": "Ablauf",
-  "f8c94ca8d35adc76": "Diese Anmerkung ausblenden",
-  "0e969ad92d5cf439": "Wichtige Zeilen in dieser Datei kommentieren",
-  "143ca6ce57222a9c": "Anmerkungen aus einem früheren Commit. Zum Neu-Generieren klicken.",
-  "674dae13543b58ed": "Anmerkungen in deiner aktuellen Sprache neu generieren",
-  "9df28381b1fe1116": "Nur aus dem Diff generiert. Zum Neu-Generieren klicken.",
-  "5ae481350db92ef7": "Dateianmerkungen neu generieren",
-  "6b4d09e2353f05a4": "KI-Anmerkungen sind in der Symbolleiste ausgeblendet",
-  "5d27ee7b7db8ab29": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Anmerkung"],
-        "other": [["count"], " Anmerkungen"]
-      }
-    ],
-    " ausblenden"
-  ],
-  "a40991f916c08901": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Anmerkung"],
-        "other": [["count"], " Anmerkungen"]
-      }
-    ],
-    " anzeigen"
-  ],
-  "29636b7836cfe1b0": "Wird kommentiert...",
-  "90eb4aff0dc2ddd6": "Kommentieren",
-  "0e6d4162b502346c": "Keine wichtigen Hinweise",
   "ed94b223bff0eb75": "Technische Details",
   "9e3dc1ceb802ad3d": "Pull Requests werden geladen",
   "48cc5f346d634d9b": [
@@ -15325,6 +15296,7 @@
   "0a1e46afca4b6be6": "Wieder öffnen",
   "fa70d2a49fb3a393": "Auflösen",
   "80b5e637e4e2b99b": "Kommentare müssen an einer Zeile innerhalb des Diffs verankert sein.",
+  "5c9d185d1bf7a872": "Kommentar bearbeiten",
   "704006c1c712ddb9": "Diesen Kommentar verwerfen",
   "7df673527a70fc21": [
     [
@@ -15338,7 +15310,6 @@
   ],
   "1968340fef77df87": "Aufgelöst",
   "4100e38c3ee5783a": "Offen",
-  "5c9d185d1bf7a872": "Kommentar bearbeiten",
   "a56008a20d8b5b26": "Weitere Kommentare laden",
   "6437de1d2ec3e1ec": "Antwort",
   "e5cfa2ed817ba430": "Auf diese Unterhaltung antworten",
@@ -15352,6 +15323,8 @@
   "58b486c702e22919": "Fasse dein Review zusammen (optional)",
   "6cbed79da5c82edb": "Fasse dein Review zusammen (erforderlich, um Änderungen anzufordern)",
   "177da5784383d339": "Fasse dein Review zusammen oder füge Zeilenkommentare hinzu",
+  "9209d92a79f4cc4b": "Ausstehende Zeilenkommentare",
+  "f46bf9b5ddda22ff": ["Zu ", ["path"], " ", ["range"], " springen"],
   "fa14a558fc13996b": "Review-Zusammenfassung",
   "f0ca7f4a753eb8c2": "Review-Urteil",
   "befbccd4c77e201f": "Review abschicken",
@@ -16216,9 +16189,8 @@
       }
     ]
   ],
-  "4f69b02df6904df9": "Diese Datei konnte nicht kommentiert werden",
-  "007e24a2b501aacc": "Prüfe dein Textgenerierungsmodell unter Einstellungen → Anbieter.",
   "aa8c730b9cdff981": "Pull Request konnte nicht nach Absicht gruppiert werden",
+  "007e24a2b501aacc": "Prüfe dein Textgenerierungsmodell unter Einstellungen → Anbieter.",
   "095a31bac63ac346": "Der Pull Request des Threads kann nicht aktualisiert werden",
   "8ea93270a64cab1d": "Projektinhalte durchsuchen…",
   "3a69e037cacc240b": ["Dateiinhalte in ", ["project"], " durchsuchen"],

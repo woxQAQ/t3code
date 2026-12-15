@@ -2,10 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildIntentionPromptPayload,
-  normalizeFileDiffAnnotations,
   normalizeIntentionGroups,
   parsePullRequestDiffForIntentions,
-  prepareNumberedDiffForAnnotations,
 } from "./pullRequestIntentionNormalize.ts";
 
 describe("pullRequestIntentionNormalize", () => {
@@ -163,128 +161,5 @@ describe("pullRequestIntentionNormalize", () => {
     // Omitted lockfile deterministically bucketed at tail.
     expect(normalized[2]!.kind).toBe("mechanical");
     expect(normalized[2]!.files.map((file) => file.path)).toEqual(["pnpm-lock.yaml"]);
-  });
-
-  it("prefixes diff hunks with explicit line coordinates and drops hallucinated annotation lines", () => {
-    const patchSection = [
-      "diff --git a/src/cache.ts b/src/cache.ts",
-      "--- a/src/cache.ts",
-      "+++ b/src/cache.ts",
-      "@@ -10,4 +10,5 @@ export function readCache() {",
-      " const key = makeKey();",
-      "-if (!key) return null;",
-      "+if (!key) return undefined;",
-      "+metrics.inc('miss');",
-      " return store.get(key);",
-      " }",
-    ].join("\n");
-
-    const prepared = prepareNumberedDiffForAnnotations(patchSection);
-    expect(prepared.numberedDiff).toContain("[old:L10 new:L10]  const key = makeKey();");
-    expect(prepared.numberedDiff).toContain("[old:L11] -if (!key) return null;");
-    expect(prepared.numberedDiff).toContain("[new:L11] +if (!key) return undefined;");
-    expect(prepared.numberedDiff).toContain("[new:L12] +metrics.inc('miss');");
-    expect(prepared.numberedDiff).toContain("[old:L12 new:L13]  return store.get(key);");
-    expect(prepared.patchHash).toMatch(/^[0-9a-f]{16}$/);
-
-    const annotations = normalizeFileDiffAnnotations(
-      {
-        annotations: [
-          {
-            side: "new",
-            line: 12,
-            kind: "flow",
-            title: "Records cache miss metric",
-            body: "Tracks misses after the guard.",
-          },
-          // Duplicate line on same side should be dropped.
-          {
-            side: "new",
-            line: 12,
-            kind: "why",
-            title: "Duplicate anchor",
-            body: "Should not appear.",
-          },
-          // Out-of-hunk line must be dropped rather than snapped.
-          {
-            side: "new",
-            line: 999,
-            kind: "risk",
-            title: "Hallucinated line",
-            body: "Outside diff hunks.",
-          },
-          // Earlier line should sort before line 12.
-          {
-            side: "old",
-            line: 11,
-            kind: "contract",
-            title: "Return value changed from null to undefined",
-            body: "Callers checking === null need adjustment.",
-          },
-          // Blank title must be dropped.
-          {
-            side: "new",
-            line: 11,
-            kind: "why",
-            title: "   ",
-            body: "Empty title",
-          },
-        ],
-      },
-      prepared,
-      "modified",
-    );
-
-    expect(annotations).toEqual([
-      {
-        side: "old",
-        line: 11,
-        kind: "contract",
-        title: "Return value changed from null to undefined",
-        body: "Callers checking === null need adjustment.",
-      },
-      {
-        side: "new",
-        line: 12,
-        kind: "flow",
-        title: "Records cache miss metric",
-        body: "Tracks misses after the guard.",
-      },
-    ]);
-  });
-
-  it("caps file annotations at 5 and maps deleted-file anchors to the old side", () => {
-    const deletedPatch = [
-      "diff --git a/src/legacy.ts b/src/legacy.ts",
-      "deleted file mode 100644",
-      "--- a/src/legacy.ts",
-      "+++ /dev/null",
-      "@@ -1,6 +1,0 @@",
-      "-line1();",
-      "-line2();",
-      "-line3();",
-      "-line4();",
-      "-line5();",
-      "-line6();",
-    ].join("\n");
-
-    const prepared = prepareNumberedDiffForAnnotations(deletedPatch);
-    const annotations = normalizeFileDiffAnnotations(
-      {
-        annotations: [1, 2, 3, 4, 5, 6].map((line) => ({
-          side: "new" as const,
-          line,
-          kind: "why" as const,
-          title: `Note ${line}`,
-          body: `Removed step ${line}.`,
-        })),
-      },
-      prepared,
-      "deleted",
-    );
-
-    expect(annotations).toHaveLength(5);
-    expect(annotations.every((entry) => entry.side === "old")).toBe(true);
-    expect(annotations.map((entry) => entry.line)).toEqual([1, 2, 3, 4, 5]);
   });
 });

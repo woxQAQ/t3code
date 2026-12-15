@@ -14148,6 +14148,16 @@
   "0e7b7ed3ae845fce": "Det här antalet täcker bara en del av ändringen",
   "c9ad21889a59a7f5": "En del av den här diffen visades inte",
   "8a52f98a7c002b34": "Radkommentarer skrivs utifrån hela ändringen",
+  "58531a05c2977b9e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " väntande radkommentar"],
+        "other": [["count"], " väntande radkommentarer"]
+      }
+    ]
+  ],
   "e92e5e418cebaf3e": "Diff-alternativ",
   "5a4a6d7853f5c09d": "Gruppera filer efter",
   "75073f82ae5c9841": "Gruppera efter katalog",
@@ -14155,8 +14165,6 @@
   "01ab7000b556f3e5": "Gruppera efter syfte (byter till Alla commits)",
   "c4e6610982dd7794": "Dölj visade filer",
   "a66e08aae1c0df14": "Visa visade filer",
-  "d6ad34cc340cfbeb": "Visa AI-kommentarer",
-  "30e81d57a6c54724": "Dölj AI-kommentarer",
   "d87bf77ba3b436a9": "Dölj gruppsidopanel",
   "51b10b6cd579adb2": "Visa gruppsidopanel",
   "e6aa7d6cb8c10fb1": [
@@ -14241,7 +14249,6 @@
   "d9bb5198dee0cfb9": "Dölj ändringar av blanksteg",
   "c6f9bb1c747cc0f0": "Bryt rader",
   "122132ae4e0f0399": "Dölj visade filer",
-  "261396b15ad3aa4d": "Dölj AI-kommentarer",
   "36d8ebc408962ce5": "Gruppera efter katalog",
   "0c8d232759c5f3af": "Gruppera efter syfte",
   "cc988b75573bfe24": "Staplad",
@@ -14799,42 +14806,6 @@
       "v": "v"
     }
   ],
-  "5e258cadc58568b4": "Varför",
-  "b200989c5d63b3d6": "Kontrakt",
-  "71afb70242b2766b": "Risk",
-  "51f9a3f5a1c7cb26": "Flöde",
-  "f8c94ca8d35adc76": "Dölj den här kommentaren",
-  "0e969ad92d5cf439": "Kommentera viktiga rader i den här filen",
-  "143ca6ce57222a9c": "Kommentarer från en tidigare commit. Klicka för att generera om.",
-  "674dae13543b58ed": "Generera om kommentarer på ditt aktuella språk",
-  "9df28381b1fe1116": "Genererat enbart från diffen. Klicka för att generera om.",
-  "5ae481350db92ef7": "Generera om filkommentarer",
-  "6b4d09e2353f05a4": "AI-kommentarer är dolda i verktygsfältet",
-  "5d27ee7b7db8ab29": [
-    "Dölj ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " kommentar"],
-        "other": [["count"], " kommentarer"]
-      }
-    ]
-  ],
-  "a40991f916c08901": [
-    "Visa ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " kommentar"],
-        "other": [["count"], " kommentarer"]
-      }
-    ]
-  ],
-  "29636b7836cfe1b0": "Kommenterar...",
-  "90eb4aff0dc2ddd6": "Kommentera",
-  "0e6d4162b502346c": "Inga viktiga anteckningar",
   "ed94b223bff0eb75": "Tekniska detaljer",
   "9e3dc1ceb802ad3d": "Läser in pull requests",
   "48cc5f346d634d9b": [
@@ -15176,6 +15147,7 @@
   "0a1e46afca4b6be6": "Markera som olöst",
   "fa70d2a49fb3a393": "Markera som löst",
   "80b5e637e4e2b99b": "Kommentarer måste förankras på en rad i diffen.",
+  "5c9d185d1bf7a872": "Redigera kommentar",
   "704006c1c712ddb9": "Kasta den här kommentaren",
   "7df673527a70fc21": [
     [
@@ -15189,7 +15161,6 @@
   ],
   "1968340fef77df87": "Löst",
   "4100e38c3ee5783a": "Öppen",
-  "5c9d185d1bf7a872": "Redigera kommentar",
   "a56008a20d8b5b26": "Läs in fler kommentarer",
   "6437de1d2ec3e1ec": "Svar",
   "e5cfa2ed817ba430": "Svara i den här konversationen",
@@ -15203,6 +15174,8 @@
   "58b486c702e22919": "Sammanfatta din granskning (valfritt)",
   "6cbed79da5c82edb": "Sammanfatta din granskning (krävs för att begära ändringar)",
   "177da5784383d339": "Sammanfatta din granskning eller lägg till radkommentarer",
+  "9209d92a79f4cc4b": "Väntande radkommentarer",
+  "f46bf9b5ddda22ff": ["Hoppa till ", ["path"], " ", ["range"]],
   "fa14a558fc13996b": "Granskningssammanfattning",
   "f0ca7f4a753eb8c2": "Granskningsbeslut",
   "befbccd4c77e201f": "Skicka granskning",
@@ -16082,9 +16055,8 @@
       }
     ]
   ],
-  "4f69b02df6904df9": "Kunde inte kommentera den här filen",
-  "007e24a2b501aacc": "Kontrollera din textgenereringsmodell i Inställningar → Leverantörer.",
   "aa8c730b9cdff981": "Kunde inte gruppera pull request efter syfte",
+  "007e24a2b501aacc": "Kontrollera din textgenereringsmodell i Inställningar → Leverantörer.",
   "095a31bac63ac346": "Det gick inte att uppdatera trådens pull request",
   "8ea93270a64cab1d": "Sök i projektets innehåll…",
   "3a69e037cacc240b": ["Sök i filinnehåll i ", ["project"]],

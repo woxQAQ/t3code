@@ -316,7 +316,6 @@ function createTextGeneration(
       }),
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
     generatePullRequestIntentions: () => Effect.succeed({ groups: [] }),
-    generatePullRequestFileAnnotations: () => Effect.succeed({ annotations: [] }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
     ...overrides,
@@ -369,8 +368,6 @@ function createTextGeneration(
       ),
     generateReviewGuide: (input) => implementation.generateReviewGuide(input),
     generatePullRequestIntentions: (input) => implementation.generatePullRequestIntentions(input),
-    generatePullRequestFileAnnotations: (input) =>
-      implementation.generatePullRequestFileAnnotations(input),
     generateTranscriptionPostProcessing: (input) =>
       implementation.generateTranscriptionPostProcessing(input),
   };

@@ -33,7 +33,6 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
-  buildPullRequestFileAnnotationsPrompt,
   buildPullRequestIntentionsPrompt,
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
@@ -407,14 +406,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
-  const generatePullRequestFileAnnotations: ProviderTextGeneration["generatePullRequestFileAnnotations"] =
-    Effect.fn("MuseTextGeneration.generatePullRequestFileAnnotations")(function* (input) {
-      return yield* runMuseJson({
-        operation: "generatePullRequestFileAnnotations",
-        ...buildPullRequestFileAnnotationsPrompt(input),
-        modelSelection: input.modelSelection,
-      });
-    });
   return {
     generateCommitMessage,
     generatePrContent,
@@ -422,7 +413,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateThreadTitle,
     generateReviewGuide,
     generatePullRequestIntentions,
-    generatePullRequestFileAnnotations,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 });

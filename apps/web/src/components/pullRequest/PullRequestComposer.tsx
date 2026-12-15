@@ -11,6 +11,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { PullRequestCommentForm } from "./PullRequestCommentForm";
 import { PullRequestReviewForm } from "./PullRequestReviewForm";
 import {
+  type PendingReviewComment,
   pullRequestReviewKey,
   usePendingReviewComments,
   usePullRequestReviewStore,
@@ -28,6 +29,7 @@ export function PullRequestComposer({
   onCommentAction,
   onCommented,
   onReviewSubmitted,
+  onOpenComment,
   openReviewRequest,
 }: {
   environmentId: EnvironmentId;
@@ -42,6 +44,7 @@ export function PullRequestComposer({
   ) => Promise<{ readonly commentPosted: boolean }>;
   onCommented: () => void;
   onReviewSubmitted: () => void;
+  onOpenComment?: ((comment: PendingReviewComment) => void) | undefined;
   openReviewRequest?: number | undefined;
 }) {
   const gt = useGT();
@@ -77,7 +80,10 @@ export function PullRequestComposer({
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
+      onOpenChange={(next, details) => {
+        if (!next && details.reason === "escape-key" && details.event?.defaultPrevented) {
+          return;
+        }
         if (next) setRequestedMode(reviewStarted ? "review" : "comment");
         setOpen(next);
       }}
@@ -232,6 +238,14 @@ export function PullRequestComposer({
               textareaRef={reviewRef}
               pending={reviewPending}
               onPendingChange={setReviewPending}
+              onOpenComment={
+                onOpenComment
+                  ? (comment) => {
+                      setOpen(false);
+                      onOpenComment(comment);
+                    }
+                  : undefined
+              }
               onSubmitted={() => {
                 setOpen(false);
                 onReviewSubmitted();

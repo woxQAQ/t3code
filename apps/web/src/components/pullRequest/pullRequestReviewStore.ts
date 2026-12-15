@@ -6,6 +6,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { subscribeLocalStorageKey } from "../../hooks/useLocalStorage";
 import { resolveStorage } from "../../lib/storage";
 import { randomUUID } from "../../lib/utils";
+import { trimCommentBody } from "./pullRequestDetail.logic";
 
 export type PendingReviewComment = PullRequestReviewCommentDraft & { readonly id: string };
 
@@ -28,8 +29,12 @@ interface PullRequestReviewStoreState {
   readonly commentBodies: Readonly<Record<string, string>>;
   readonly summaries: Readonly<Record<string, string>>;
   readonly addComment: (key: string, comment: PendingReviewComment) => void;
+  readonly updateComment: (key: string, commentId: string, body: string) => void;
   readonly removeComment: (key: string, commentId: string) => void;
-  readonly removeComments: (key: string, commentIds: ReadonlyArray<string>) => void;
+  readonly removeComments: (
+    key: string,
+    submitted: ReadonlyArray<string | Pick<PendingReviewComment, "id" | "body">>,
+  ) => void;
   readonly clear: (key: string) => void;
   readonly setCommentBody: (key: string, body: string) => void;
   readonly clearCommentBody: (key: string, submittedBody: string) => void;
@@ -76,6 +81,19 @@ export const usePullRequestReviewStore = create<PullRequestReviewStoreState>()(
         set((state) => ({
           drafts: { ...state.drafts, [key]: [...(state.drafts[key] ?? EMPTY), comment] },
         })),
+      updateComment: (key, commentId, body) =>
+        set((state) => {
+          const trimmed = trimCommentBody(body);
+          if (trimmed.trim().length === 0) return state;
+          const existing = state.drafts[key];
+          if (existing === undefined) return state;
+          const index = existing.findIndex((entry) => entry.id === commentId);
+          if (index === -1 || existing[index]?.body === trimmed) return state;
+          const next = existing.map((entry) =>
+            entry.id === commentId ? { ...entry, body: trimmed } : entry,
+          );
+          return { drafts: { ...state.drafts, [key]: next } };
+        }),
       removeComment: (key, commentId) =>
         set((state) => {
           const remaining = (state.drafts[key] ?? EMPTY).filter((entry) => entry.id !== commentId);
@@ -83,12 +101,19 @@ export const usePullRequestReviewStore = create<PullRequestReviewStoreState>()(
           const { [key]: _removed, ...rest } = state.drafts;
           return { drafts: rest };
         }),
-      removeComments: (key, commentIds) =>
+      removeComments: (key, submitted) =>
         set((state) => {
-          const submitted = new Set(commentIds);
-          const remaining = (state.drafts[key] ?? EMPTY).filter(
-            (entry) => !submitted.has(entry.id),
-          );
+          const submittedBodies = new Map<string, string | null>();
+          for (const entry of submitted) {
+            if (typeof entry === "string") submittedBodies.set(entry, null);
+            else submittedBodies.set(entry.id, entry.body);
+          }
+          const remaining = (state.drafts[key] ?? EMPTY).filter((entry) => {
+            if (!submittedBodies.has(entry.id)) return true;
+            const submittedBody = submittedBodies.get(entry.id);
+            // Preserve edits made to a draft comment while submission was in flight.
+            return submittedBody !== null && submittedBody !== entry.body;
+          });
           if (remaining.length > 0) return { drafts: { ...state.drafts, [key]: remaining } };
           const { [key]: _removed, ...rest } = state.drafts;
           return { drafts: rest };

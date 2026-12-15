@@ -29,8 +29,6 @@ export type {
   CommitMessageGenerationResult,
   PrContentGenerationInput,
   PrContentGenerationResult,
-  PullRequestFileAnnotationsGenerationInput,
-  PullRequestFileAnnotationsGenerationResult,
   PullRequestIntentionsGenerationInput,
   PullRequestIntentionsGenerationResult,
   ReviewGuideGenerationInput,
@@ -52,7 +50,6 @@ type TextGenerationOp =
   | "generateThreadTitle"
   | "generateReviewGuide"
   | "generatePullRequestIntentions"
-  | "generatePullRequestFileAnnotations"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -87,22 +84,14 @@ export const make = Effect.gen(function* () {
     invoke: (
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
-      context: { readonly canInvestigateFiles: boolean },
     ) => Effect.Effect<A, TextGenerationError>,
-    options?: { readonly preferFileInvestigation?: boolean },
   ) {
-    const preferFileInvestigation = options?.preferFileInvestigation === true;
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
-    if (
-      textGenerator !== undefined &&
-      operation !== "generateReviewGuide" &&
-      !preferFileInvestigation
-    ) {
+    if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       return yield* invoke(
         TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
         selection,
-        { canInvestigateFiles: false },
       );
     }
     const instances = yield* registry.listInstances;
@@ -110,12 +99,6 @@ export const make = Effect.gen(function* () {
     const investigates = (instanceId: string) =>
       instances.some(
         (instance) => instance.instanceId === instanceId && instance.investigatesCheckout === true,
-      );
-    const investigatesFiles = (instanceId: string) =>
-      instances.some(
-        (instance) =>
-          instance.instanceId === instanceId &&
-          (instance.investigatesCheckout === true || instance.investigatesFiles === true),
       );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
@@ -125,12 +108,9 @@ export const make = Effect.gen(function* () {
       operation === "generateReviewGuide" &&
       (textGenerator !== undefined ||
         (selected !== undefined && !investigates(selected.instanceId)));
-    const cannotInvestigateFiles =
-      preferFileInvestigation &&
-      (textGenerator !== undefined ||
-        (selected !== undefined && !investigatesFiles(selected.instanceId)));
     // Only a failed probe counts: a pending one is also not installed yet.
-    const baseUnusable =
+    const unusable =
+      cannotInvestigate ||
       selectedDisabled ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
@@ -138,7 +118,6 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    const unusable = cannotInvestigate || cannotInvestigateFiles || baseUnusable;
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
@@ -151,10 +130,7 @@ export const make = Effect.gen(function* () {
         ),
       );
       const rejected = selection;
-      const fallbackWhere = (
-        sameInstance: boolean,
-        requireCapability: "none" | "checkout" | "files",
-      ) =>
+      const fallbackWhere = (sameInstance: boolean) =>
         fallbackTextGenerationModelSelection(
           settings.providerInstances,
           (instanceId, _driver, model) => {
@@ -170,34 +146,14 @@ export const make = Effect.gen(function* () {
               isProviderTextGenerationCapable(provider) &&
               provider.models.find((candidate) => candidate.slug === model)
                 ?.supportsTextGeneration !== false &&
-              (requireCapability === "none" ||
-                (requireCapability === "checkout"
-                  ? investigates(instanceId)
-                  : investigatesFiles(instanceId))) &&
+              (operation !== "generateReviewGuide" || investigates(instanceId)) &&
               !exhaustedUsageWindow(provider, now, model)
             );
           },
           { defaultModelSelection: settings.defaultModelSelection },
         );
-      const requiredCapability =
-        operation === "generateReviewGuide"
-          ? "checkout"
-          : preferFileInvestigation
-            ? "files"
-            : "none";
       // Another instance first; the rejected instance's other models only when none qualifies.
-      const primaryFallback =
-        fallbackWhere(false, requiredCapability) ?? fallbackWhere(true, requiredCapability);
-      if (primaryFallback !== null) {
-        selection = primaryFallback;
-      } else if (
-        preferFileInvestigation &&
-        textGenerator === undefined &&
-        (baseUnusable || exhaustedUsageWindow(selected, now, selection.model))
-      ) {
-        // No file-investigating agent is ready; fall back to any usable diff-only text generator.
-        selection = fallbackWhere(false, "none") ?? fallbackWhere(true, "none") ?? selection;
-      }
+      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
     }
     if (cannotInvestigate && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
@@ -206,17 +162,6 @@ export const make = Effect.gen(function* () {
           "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
       });
     }
-    if (
-      preferFileInvestigation &&
-      textGenerator !== undefined &&
-      selection.instanceId === rejectedId
-    ) {
-      return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-        selection,
-        { canInvestigateFiles: false },
-      );
-    }
     if (selectedDisabled && selection.instanceId === selected.instanceId) {
       return yield* new TextGenerationError({
         operation,
@@ -224,11 +169,10 @@ export const make = Effect.gen(function* () {
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
-    const canInvestigateFiles = preferFileInvestigation && investigatesFiles(selection.instanceId);
     return yield* installationGate.execute(
       selection.instanceId,
       resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection, { canInvestigateFiles })),
+        Effect.flatMap((service) => invoke(service, selection)),
       ),
     );
   });
@@ -276,22 +220,6 @@ export const make = Effect.gen(function* () {
         );
       },
     ),
-    generatePullRequestFileAnnotations: Effect.fn(
-      "TextGeneration.generatePullRequestFileAnnotations",
-    )(function (input) {
-      return generate(
-        "generatePullRequestFileAnnotations",
-        input.modelSelection,
-        input.projectId,
-        (service, modelSelection, { canInvestigateFiles }) =>
-          service.generatePullRequestFileAnnotations({
-            ...input,
-            ...(canInvestigateFiles ? {} : { projectCwd: undefined }),
-            modelSelection,
-          }),
-        { preferFileInvestigation: input.projectCwd !== undefined },
-      );
-    }),
     generateTranscriptionPostProcessing: Effect.fn(
       "TextGeneration.generateTranscriptionPostProcessing",
     )(function (input) {

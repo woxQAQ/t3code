@@ -66,6 +66,7 @@ export interface ExcerptCommenting {
     readonly startPosition?: PullRequestReviewPosition | undefined;
     readonly body: string;
   }) => void;
+  readonly onEdit: (commentId: string, body: string) => void;
   readonly onRemove: (commentId: string) => void;
   readonly onAskAgent: ((comment: ReviewCommentContext, request: string) => void) | null;
 }
@@ -287,6 +288,8 @@ function ExcerptDiff({
               <PendingReviewCommentCard
                 key={comment.id}
                 comment={comment}
+                completionScope={commenting?.completionScope ?? null}
+                onEdit={commenting ? (body) => commenting.onEdit(comment.id, body) : undefined}
                 onRemove={() => commenting?.onRemove(comment.id)}
                 onHighlightRange={draft === null ? setHoveredRange : undefined}
               />

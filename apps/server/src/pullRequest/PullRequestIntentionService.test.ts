@@ -12,12 +12,9 @@ import {
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
-import * as ServerConfig from "../config.ts";
 import * as PullRequestIntentions from "../persistence/PullRequestIntentions.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -25,8 +22,6 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as PullRequestIntentionService from "./PullRequestIntentionService.ts";
 import * as PullRequestService from "./PullRequestService.ts";
 
@@ -116,10 +111,8 @@ const makeGuide = (
 const makeTestLayer = (options: {
   readonly headShaRef: Ref.Ref<string>;
   readonly diff?: PullRequestDiffResult;
-  readonly diffEffect?: Effect.Effect<PullRequestDiffResult>;
   readonly activity?: PullRequestActivity;
   readonly generateIntentions: TextGeneration.TextGeneration["Service"]["generatePullRequestIntentions"];
-  readonly generateFileAnnotations?: TextGeneration.TextGeneration["Service"]["generatePullRequestFileAnnotations"];
   readonly onStored?: Deferred.Deferred<void>;
 }) => {
   const sqlite = SqlitePersistence.layerMemory;
@@ -138,8 +131,6 @@ const makeTestLayer = (options: {
                 inner
                   .put(key, plan)
                   .pipe(Effect.tap(() => Deferred.succeed(options.onStored!, undefined))),
-              listFileAnnotations: inner.listFileAnnotations,
-              putFileAnnotation: inner.putFileAnnotation,
             });
           }),
         ).pipe(Layer.provide(rawIntentionsRepo));
@@ -157,7 +148,6 @@ const makeTestLayer = (options: {
                 makeActivity([{ oid: "sha-a", messageHeadline: "feat: initial commit" }]),
             ),
           diff: () =>
-            options.diffEffect ??
             Effect.succeed(
               options.diff ?? {
                 patch: samplePatch,
@@ -187,20 +177,10 @@ const makeTestLayer = (options: {
             generateReviewGuide: () => Effect.die("unused"),
             generateTranscriptionPostProcessing: () => Effect.die("unused"),
             generatePullRequestIntentions: options.generateIntentions,
-            generatePullRequestFileAnnotations:
-              options.generateFileAnnotations ?? (() => Effect.succeed({ annotations: [] })),
           }),
         ),
         NodeServices.layer,
         NodeCrypto.layer,
-        ServerConfig.layerTest(process.cwd(), { prefix: "t3-pr-intentions-test-" }).pipe(
-          Layer.provide(NodeServices.layer),
-        ),
-        Layer.succeed(GitVcsDriver.GitVcsDriver, {
-          execute: () => Effect.die("unexpected git call without matching checkout"),
-          resolveCommit: () => Effect.die("unexpected git call without matching checkout"),
-          removeWorktree: () => Effect.void,
-        } as unknown as GitVcsDriver.GitVcsDriver["Service"]),
       ),
     ),
   );
@@ -422,8 +402,6 @@ it.effect(
                   Deferred.succeed(count === 1 ? firstStored : secondStored, undefined),
                 ),
               ),
-            listFileAnnotations: inner.listFileAnnotations,
-            putFileAnnotation: inner.putFileAnnotation,
           });
         }),
       ).pipe(Layer.provide(rawIntentionsRepo));
@@ -481,19 +459,10 @@ it.effect(
                       ],
                     }),
                   ),
-                generatePullRequestFileAnnotations: () => Effect.succeed({ annotations: [] }),
               }),
             ),
             NodeServices.layer,
             NodeCrypto.layer,
-            ServerConfig.layerTest(process.cwd(), { prefix: "t3-pr-intentions-locale-test-" }).pipe(
-              Layer.provide(NodeServices.layer),
-            ),
-            Layer.succeed(GitVcsDriver.GitVcsDriver, {
-              execute: () => Effect.die("unexpected git call without matching checkout"),
-              resolveCommit: () => Effect.die("unexpected git call without matching checkout"),
-              removeWorktree: () => Effect.void,
-            } as unknown as GitVcsDriver.GitVcsDriver["Service"]),
           ),
         ),
       );
@@ -532,344 +501,4 @@ it.effect(
         assert.deepEqual(yield* Ref.get(capturedLocales), ["zh", "ja"]);
       }).pipe(Effect.provide(testLayer));
     }),
-);
-
-it.effect(
-  "annotates a single file on demand, caches by patchHash across headSha bumps, and regenerates on locale change or force",
-  () =>
-    Effect.gen(function* () {
-      const headShaRef = yield* Ref.make("sha-a");
-      const capturedInputs = yield* Ref.make<
-        ReadonlyArray<TextGeneration.PullRequestFileAnnotationsGenerationInput>
-      >([]);
-      const gate = yield* Deferred.make<void>();
-      const started = yield* Deferred.make<void>();
-      const callCount = yield* Ref.make(0);
-
-      yield* Effect.gen(function* () {
-        const intentionsRepo = yield* PullRequestIntentions.PullRequestIntentionRepository;
-        const service = yield* PullRequestIntentionService.PullRequestIntentionService;
-
-        // Seed a stored intention plan so annotateFile passes groupContext into the prompt.
-        yield* intentionsRepo.put(
-          { host: "github.com", repository: "external/other-repo", number: 42 },
-          {
-            headSha: "sha-a",
-            generatedAt: "2026-12-15T00:00:00.000Z",
-            source: "fast",
-            locale: "zh",
-            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-mini" },
-            groups: [
-              {
-                id: "server-core",
-                title: "服务端核心",
-                summary: "新增服务端实现。",
-                kind: "core",
-                attention: null,
-                files: [{ path: "apps/server/src/b.ts", note: "导出常量 b" }],
-                alsoTouches: [],
-              },
-            ],
-          },
-        );
-
-        // Two concurrent calls for the same file must share one LLM invocation.
-        const fiber1 = yield* Effect.forkChild(
-          service.annotateFile({ ...reference, path: "apps/server/src/b.ts", locale: "zh" }),
-        );
-        yield* Deferred.await(started);
-        const fiber2 = yield* Effect.forkChild(
-          service.annotateFile({ ...reference, path: "apps/server/src/b.ts", locale: "zh" }),
-        );
-        yield* Deferred.succeed(gate, undefined);
-
-        const [first, second] = yield* Effect.all([Fiber.join(fiber1), Fiber.join(fiber2)]);
-        assert.equal(first.cached, false);
-        assert.equal(second.cached, true);
-        assert.equal(yield* Ref.get(callCount), 1);
-        // Hallucinated line 999 must be dropped while valid line 1 is kept.
-        assert.deepEqual(first.file.annotations, [
-          {
-            side: "new",
-            line: 1,
-            kind: "why",
-            title: "核心常量定义",
-            body: "供下游模块消费。",
-          },
-        ]);
-        assert.equal(first.file.locale, "zh");
-        assert.equal(first.file.mode, "diff-only");
-
-        const listed = yield* service.getFileAnnotations(reference);
-        assert.equal(listed.files.length, 1);
-        assert.equal(listed.files[0]?.path, "apps/server/src/b.ts");
-
-        // Moving headSha without changing this file's patch reuses the cached annotation set.
-        yield* Ref.set(headShaRef, "sha-b");
-        const cachedHit = yield* service.annotateFile({
-          ...reference,
-          path: "apps/server/src/b.ts",
-          locale: "zh",
-        });
-        assert.equal(cachedHit.cached, true);
-        assert.equal(yield* Ref.get(callCount), 1);
-
-        // Switching locale or forcing regeneration invokes the model again and updates storage.
-        const localeRefresh = yield* service.annotateFile({
-          ...reference,
-          path: "apps/server/src/b.ts",
-          locale: "en",
-        });
-        assert.equal(localeRefresh.cached, false);
-        assert.equal(localeRefresh.file.locale, "en");
-        assert.equal(localeRefresh.file.headSha, "sha-b");
-        assert.equal(yield* Ref.get(callCount), 2);
-
-        const forced = yield* service.annotateFile({
-          ...reference,
-          path: "apps/server/src/b.ts",
-          locale: "en",
-          force: true,
-        });
-        assert.equal(forced.cached, false);
-        assert.equal(yield* Ref.get(callCount), 3);
-
-        const inputs = yield* Ref.get(capturedInputs);
-        assert.deepEqual(inputs[0]?.groupContext, {
-          title: "服务端核心",
-          summary: "新增服务端实现。",
-          fileNote: "导出常量 b",
-        });
-        assert.isUndefined(inputs[0]?.projectCwd);
-      }).pipe(
-        Effect.provide(
-          makeTestLayer({
-            headShaRef,
-            generateIntentions: () => Effect.succeed({ groups: [] }),
-            generateFileAnnotations: (input) =>
-              Ref.modify(callCount, (n) => [n + 1, n + 1] as const).pipe(
-                Effect.tap(() => Ref.update(capturedInputs, (list) => [...list, input])),
-                Effect.flatMap((call) =>
-                  call === 1
-                    ? Deferred.succeed(started, undefined).pipe(
-                        Effect.andThen(Deferred.await(gate)),
-                        Effect.as({
-                          annotations: [
-                            {
-                              side: "new" as const,
-                              line: 1,
-                              kind: "why" as const,
-                              title: "核心常量定义",
-                              body: "供下游模块消费。",
-                            },
-                            {
-                              side: "new" as const,
-                              line: 999,
-                              kind: "risk" as const,
-                              title: "Hallucinated",
-                              body: "Outside diff.",
-                            },
-                          ],
-                        }),
-                      )
-                    : Effect.succeed({
-                        annotations: [
-                          {
-                            side: "new" as const,
-                            line: 1,
-                            kind: "why" as const,
-                            title: "Core constant export",
-                            body: "Consumed by downstream callers.",
-                          },
-                        ],
-                      }),
-                ),
-              ),
-          }),
-        ),
-      );
-    }),
-);
-
-it.effect(
-  "checks out the PR head into a temporary worktree for codebase investigation when the local repo matches and cleans up afterward",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const gitDriver = yield* GitVcsDriver.GitVcsDriver;
-        const runGit = (cwd: string, args: ReadonlyArray<string>) =>
-          gitDriver
-            .execute({ operation: "test.git", cwd, args, timeoutMs: 10_000 })
-            .pipe(Effect.map((result) => result.stdout.trim()));
-
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-annotate-checkout-" });
-        const remote = `${root}/remote`;
-        const workspace = `${root}/workspace`;
-        yield* fs.makeDirectory(remote);
-        yield* runGit(remote, ["init", "--quiet", "--initial-branch=main"]);
-        yield* runGit(remote, ["config", "user.email", "test@example.com"]);
-        yield* runGit(remote, ["config", "user.name", "Test"]);
-        yield* fs.writeFileString(`${remote}/README.md`, "base\n");
-        yield* runGit(remote, ["add", "README.md"]);
-        yield* runGit(remote, ["commit", "--quiet", "-m", "base"]);
-        yield* runGit(remote, ["checkout", "--quiet", "-b", "feat/annotate"]);
-        yield* fs.makeDirectory(`${remote}/src`, { recursive: true });
-        yield* fs.writeFileString(
-          `${remote}/src/service.ts`,
-          "export function compute() {\n  return 42;\n}\n",
-        );
-        yield* fs.writeFileString(
-          `${remote}/src/caller.ts`,
-          'import { compute } from "./service";\nexport const answer = compute();\n',
-        );
-        yield* runGit(remote, ["add", "src/service.ts", "src/caller.ts"]);
-        yield* runGit(remote, ["commit", "--quiet", "-m", "feat: add compute"]);
-        const headSha = yield* runGit(remote, ["rev-parse", "HEAD"]);
-        yield* runGit(remote, ["checkout", "--quiet", "main"]);
-        yield* runGit(root, ["clone", "--quiet", remote, workspace]);
-
-        const patch = [
-          "diff --git a/src/service.ts b/src/service.ts",
-          "new file mode 100644",
-          "--- /dev/null",
-          "+++ b/src/service.ts",
-          "@@ -0,0 +1,3 @@",
-          "+export function compute() {",
-          "+  return 42;",
-          "+}",
-          "diff --git a/src/caller.ts b/src/caller.ts",
-          "new file mode 100644",
-          "--- /dev/null",
-          "+++ b/src/caller.ts",
-          "@@ -0,0 +1,2 @@",
-          '+import { compute } from "./service";',
-          "+export const answer = compute();",
-        ].join("\n");
-
-        let capturedCwd = "";
-        let capturedProjectCwd: string | undefined = undefined;
-        let capturedRelatedFiles: ReadonlyArray<string> | undefined = undefined;
-        let callerFileReadableDuringRun = false;
-
-        const ownReference: PullRequestRef = {
-          projectId,
-          host: "github.com",
-          repository: "acme/app",
-          number: 99,
-        };
-        const sqlite = SqlitePersistence.layerMemory;
-        const serviceLayer = PullRequestIntentionService.layer.pipe(
-          Layer.provideMerge(PullRequestReviewGuides.layer.pipe(Layer.provide(sqlite))),
-          Layer.provideMerge(PullRequestIntentions.layer.pipe(Layer.provide(sqlite))),
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(PullRequestService.PullRequestService, {
-                detail: () =>
-                  Effect.succeed({
-                    provider: "github",
-                    projectId,
-                    projectTitle: "Acme App",
-                    workspaceRoot: workspace,
-                    repository: "acme/app",
-                    number: 99,
-                    title: "Add compute helper",
-                    body: "Adds compute helper and caller.",
-                    url: "https://github.com/acme/app/pull/99",
-                    baseBranch: "main",
-                    headBranch: "feat/annotate",
-                    headSha,
-                  } as PullRequestDetail),
-                activity: () => Effect.succeed(makeActivity([])),
-                diff: () => Effect.succeed({ patch, truncated: false, nextCursor: null }),
-                stack: () => Effect.succeed(null),
-                invalidate: () => Effect.void,
-              } as unknown as PullRequestService.PullRequestService["Service"]),
-              Layer.succeed(ProjectService.ProjectService, {
-                getShell: () =>
-                  Effect.succeedSome({
-                    id: projectId,
-                    workspaceRoot: workspace,
-                    repositoryIdentity: {
-                      canonicalKey: "github.com/acme/app",
-                      locator: {
-                        source: "git-remote" as const,
-                        remoteName: "origin",
-                        remoteUrl: remote,
-                      },
-                      provider: "github",
-                      displayName: "acme/app",
-                      owner: "acme",
-                      name: "app",
-                    },
-                  }),
-              } as unknown as ProjectService.ProjectService["Service"]),
-              ServerSettings.layerTest({ reviewGuidesEnabled: false }),
-              Layer.succeed(ProviderRegistry.ProviderRegistry, {
-                getProviders: Effect.succeed([]),
-              } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
-              Layer.succeed(
-                TextGeneration.TextGeneration,
-                TextGeneration.TextGeneration.of({
-                  generateCommitMessage: () => Effect.die("unused"),
-                  generatePrContent: () => Effect.die("unused"),
-                  generateBranchName: () => Effect.die("unused"),
-                  generateThreadTitle: () => Effect.die("unused"),
-                  generateReviewGuide: () => Effect.die("unused"),
-                  generateTranscriptionPostProcessing: () => Effect.die("unused"),
-                  generatePullRequestIntentions: () => Effect.die("unused"),
-                  generatePullRequestFileAnnotations: (input) =>
-                    Effect.gen(function* () {
-                      capturedCwd = input.cwd;
-                      capturedProjectCwd = input.projectCwd;
-                      capturedRelatedFiles = input.relatedPrFiles;
-                      callerFileReadableDuringRun = yield* fs
-                        .exists(`${input.cwd}/src/caller.ts`)
-                        .pipe(Effect.orElseSucceed(() => false));
-                      return {
-                        mode: "investigated" as const,
-                        annotations: [
-                          {
-                            side: "new" as const,
-                            line: 2,
-                            kind: "flow" as const,
-                            title: "Called from src/caller.ts",
-                            body: "Verified caller reads this constant directly.",
-                          },
-                        ],
-                      };
-                    }),
-                }),
-              ),
-              ServerConfig.layerTest(root, { prefix: "t3-annotate-config-" }),
-              Layer.succeed(GitVcsDriver.GitVcsDriver, gitDriver),
-              NodeCrypto.layer,
-            ),
-          ),
-        );
-
-        const result = yield* Effect.gen(function* () {
-          const service = yield* PullRequestIntentionService.PullRequestIntentionService;
-          return yield* service.annotateFile({ ...ownReference, path: "src/service.ts" });
-        }).pipe(Effect.provide(serviceLayer));
-
-        assert.equal(result.cached, false);
-        assert.equal(result.file.mode, "investigated");
-        assert.notEqual(capturedCwd, workspace);
-        assert.equal(capturedProjectCwd, workspace);
-        assert.isTrue(callerFileReadableDuringRun);
-        assert.deepEqual(capturedRelatedFiles, ["src/caller.ts"]);
-        // Temporary worktree must be removed once annotation completes.
-        assert.isFalse(yield* fs.exists(capturedCwd));
-      }).pipe(
-        Effect.provide(
-          GitVcsDriver.layer.pipe(
-            Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-annotate-git-" })),
-            Layer.provideMerge(VcsProcess.layer),
-            Layer.provideMerge(NodeServices.layer),
-            Layer.provideMerge(NodeCrypto.layer),
-          ),
-        ),
-      ),
-    ),
 );

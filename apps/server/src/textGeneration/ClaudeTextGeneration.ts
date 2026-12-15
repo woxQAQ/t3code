@@ -45,7 +45,6 @@ import * as ServerConfig from "../config.ts";
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
 const CLAUDE_INVESTIGATION_TOOLS = "Read,Grep,Glob,Bash";
-const CLAUDE_FILE_INVESTIGATION_TOOLS = "Read,Grep,Glob";
 /** In dontAsk mode every call outside this list, Bash included, is refused; investigationSettings keeps settings from adding to it. */
 const CLAUDE_INVESTIGATION_ALLOWED = [
   "Read",
@@ -348,21 +347,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           "--settings",
           settingsArgument,
           ...(investigate
-            ? investigate.scope === "files"
-              ? [
-                  "--tools",
-                  CLAUDE_FILE_INVESTIGATION_TOOLS,
-                  "--allowedTools",
-                  CLAUDE_FILE_INVESTIGATION_TOOLS,
-                ]
-              : [
-                  "--tools",
-                  CLAUDE_INVESTIGATION_TOOLS,
-                  "--allowedTools",
-                  CLAUDE_INVESTIGATION_ALLOWED,
-                  "--disallowedTools",
-                  CLAUDE_INVESTIGATION_DENIED,
-                ]
+            ? [
+                "--tools",
+                CLAUDE_INVESTIGATION_TOOLS,
+                "--allowedTools",
+                CLAUDE_INVESTIGATION_ALLOWED,
+                "--disallowedTools",
+                CLAUDE_INVESTIGATION_DENIED,
+              ]
             : ["--tools", ""]),
           ...(investigate ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",

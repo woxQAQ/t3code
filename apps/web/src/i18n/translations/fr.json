@@ -14288,6 +14288,16 @@
   "0e7b7ed3ae845fce": "Ce décompte ne couvre qu’une partie de la modification",
   "c9ad21889a59a7f5": "Une partie de ce diff n’a pas été affichée",
   "8a52f98a7c002b34": "Les commentaires de ligne portent sur l’ensemble de la modification",
+  "58531a05c2977b9e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commentaire de ligne en attente"],
+        "other": [["count"], " commentaires de ligne en attente"]
+      }
+    ]
+  ],
   "e92e5e418cebaf3e": "Options du diff",
   "5a4a6d7853f5c09d": "Regrouper les fichiers par",
   "75073f82ae5c9841": "Regrouper par dossier",
@@ -14295,8 +14305,6 @@
   "01ab7000b556f3e5": "Regrouper par intention (bascule sur Tous les commits)",
   "c4e6610982dd7794": "Masquer les fichiers vus",
   "a66e08aae1c0df14": "Afficher les fichiers vus",
-  "d6ad34cc340cfbeb": "Afficher les annotations IA",
-  "30e81d57a6c54724": "Masquer les annotations IA",
   "d87bf77ba3b436a9": "Masquer la barre latérale des groupes",
   "51b10b6cd579adb2": "Afficher la barre latérale des groupes",
   "e6aa7d6cb8c10fb1": [
@@ -14381,7 +14389,6 @@
   "d9bb5198dee0cfb9": "Masquer les modifications d’espaces",
   "c6f9bb1c747cc0f0": "Retour à la ligne",
   "122132ae4e0f0399": "Masquer les fichiers vus",
-  "261396b15ad3aa4d": "Masquer les annotations IA",
   "36d8ebc408962ce5": "Regrouper par dossier",
   "0c8d232759c5f3af": "Regrouper par intention",
   "cc988b75573bfe24": "Empilé",
@@ -14941,42 +14948,6 @@
       "v": "v"
     }
   ],
-  "5e258cadc58568b4": "Pourquoi",
-  "b200989c5d63b3d6": "Contrat",
-  "71afb70242b2766b": "Risque",
-  "51f9a3f5a1c7cb26": "Flux",
-  "f8c94ca8d35adc76": "Masquer cette annotation",
-  "0e969ad92d5cf439": "Annoter les lignes clés de ce fichier",
-  "143ca6ce57222a9c": "Annotations d'un commit précédent. Cliquez pour régénérer.",
-  "674dae13543b58ed": "Régénérer les annotations dans votre langue actuelle",
-  "9df28381b1fe1116": "Généré uniquement à partir du diff. Cliquez pour régénérer.",
-  "5ae481350db92ef7": "Régénérer les annotations du fichier",
-  "6b4d09e2353f05a4": "Les annotations IA sont masquées dans la barre d'outils",
-  "5d27ee7b7db8ab29": [
-    "Masquer ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " annotation"],
-        "other": [["count"], " annotations"]
-      }
-    ]
-  ],
-  "a40991f916c08901": [
-    "Afficher ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " annotation"],
-        "other": [["count"], " annotations"]
-      }
-    ]
-  ],
-  "29636b7836cfe1b0": "Annotation...",
-  "90eb4aff0dc2ddd6": "Annoter",
-  "0e6d4162b502346c": "Aucune note clé",
   "ed94b223bff0eb75": "Détails techniques",
   "9e3dc1ceb802ad3d": "Chargement des pull requests",
   "48cc5f346d634d9b": [
@@ -15317,6 +15288,7 @@
   "0a1e46afca4b6be6": "Rouvrir",
   "fa70d2a49fb3a393": "Résoudre",
   "80b5e637e4e2b99b": "Les commentaires doivent être rattachés à une ligne du diff.",
+  "5c9d185d1bf7a872": "Modifier le commentaire",
   "704006c1c712ddb9": "Abandonner ce commentaire",
   "7df673527a70fc21": [
     [
@@ -15330,7 +15302,6 @@
   ],
   "1968340fef77df87": "Résolue",
   "4100e38c3ee5783a": "Ouverte",
-  "5c9d185d1bf7a872": "Modifier le commentaire",
   "a56008a20d8b5b26": "Charger plus de commentaires",
   "6437de1d2ec3e1ec": "Répondre",
   "e5cfa2ed817ba430": "Répondre à cette conversation",
@@ -15344,6 +15315,8 @@
   "58b486c702e22919": "Résumez votre revue (facultatif)",
   "6cbed79da5c82edb": "Résumez votre revue (obligatoire pour demander des modifications)",
   "177da5784383d339": "Résumez votre revue ou ajoutez des commentaires de ligne",
+  "9209d92a79f4cc4b": "Commentaires de ligne en attente",
+  "f46bf9b5ddda22ff": ["Aller à ", ["path"], " ", ["range"]],
   "fa14a558fc13996b": "Résumé de la revue",
   "f0ca7f4a753eb8c2": "Verdict de la revue",
   "befbccd4c77e201f": "Soumettre la revue",
@@ -16226,9 +16199,8 @@
       }
     ]
   ],
-  "4f69b02df6904df9": "Impossible d'annoter ce fichier",
-  "007e24a2b501aacc": "Vérifiez votre modèle de génération de texte dans Paramètres → Fournisseurs.",
   "aa8c730b9cdff981": "Impossible de regrouper la pull request par intention",
+  "007e24a2b501aacc": "Vérifiez votre modèle de génération de texte dans Paramètres → Fournisseurs.",
   "095a31bac63ac346": "Impossible de mettre à jour la pull request du fil",
   "8ea93270a64cab1d": "Rechercher dans le contenu du projet…",
   "3a69e037cacc240b": ["Rechercher dans le contenu des fichiers de ", ["project"]],

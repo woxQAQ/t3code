@@ -130,7 +130,10 @@ import type { PullRequestAgentSelectionInput } from "./PullRequestCodeTab";
 import { openOnHostLabel } from "./pullRequestLinkContextMenu";
 import { PullRequestMarkdownContext } from "./PullRequestMarkdown";
 import { pullRequestMarkdownExtensions } from "./pullRequestMarkdown.logic";
+import type { SelectedLineRange } from "@pierre/diffs";
 import { PullRequestComposer } from "./PullRequestComposer";
+import { getPendingCommentRevealRange } from "./PullRequestReviewAnnotation";
+import type { PendingReviewComment } from "./pullRequestReviewStore";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import {
@@ -550,6 +553,7 @@ export function PullRequestDetailPanel({
   };
   const [codeRevealRequest, setCodeRevealRequest] = useState<{
     readonly path: string;
+    readonly range?: SelectedLineRange | undefined;
     readonly nonce: number;
   } | null>(null);
   const [codeIntentionRevealRequest, setCodeIntentionRevealRequest] = useState<{
@@ -560,6 +564,16 @@ export function PullRequestDetailPanel({
   const openFileInCode = (path: string) => {
     selectCodeCommit(null);
     setCodeRevealRequest((previous) => ({ path, nonce: (previous?.nonce ?? 0) + 1 }));
+    void loadCodeTab();
+    selectTab("code");
+  };
+  const openDraftCommentInCode = (comment: PendingReviewComment) => {
+    selectCodeCommit(null);
+    setCodeRevealRequest((previous) => ({
+      path: comment.path,
+      range: getPendingCommentRevealRange(comment),
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
     void loadCodeTab();
     selectTab("code");
   };
@@ -2520,6 +2534,13 @@ export function PullRequestDetailPanel({
                   <PullRequestCodeTab
                     scrollerRef={scrollerRefs.code}
                     onAddToAgentSelection={addSelectionToAgent}
+                    onOpenReview={
+                      detail.capabilities.review.verdicts.some((verdict) =>
+                        detail.viewerPermissions.verdicts.includes(verdict),
+                      )
+                        ? () => setOpenReviewRequest((count) => count + 1)
+                        : undefined
+                    }
                     environmentId={environmentId}
                     threadRef={threadRef}
                     reference={reference}
@@ -2566,6 +2587,7 @@ export function PullRequestDetailPanel({
             onCommentAction={performCommentAction}
             onCommented={refreshDetail}
             onReviewSubmitted={refreshDetail}
+            onOpenComment={openDraftCommentInCode}
             openReviewRequest={openReviewRequest}
           />
         </div>
