@@ -6,7 +6,7 @@
   pnpm,
   pnpmConfigHook,
   pnpmBuildHook,
-  nodejs_26,
+  nodejs,
   node-gyp,
   pkg-config,
   autoPatchelfHook,
@@ -33,14 +33,28 @@ let
   pname = "t3code";
   inherit (versionInfo) version;
   upstreamVersion = lib.removePrefix "v" versionInfo.upstreamTag;
-  nodejs = nodejs_26;
 
   rootPath = ../.;
   excludedTopLevel = [
+    ".agents"
+    ".claude"
+    ".cursor"
+    ".devcontainer"
+    ".github"
+    ".macroscope"
+    ".plans"
+    ".vscode"
+    "AGENTS.md"
+    "CLAUDE.md"
+    "CONTRIBUTING.md"
     "FORK.md"
-    "nix"
-    "flake.nix"
+    "README.md"
+    "SECURITY.md"
+    "TRADEMARK.md"
+    "docs"
     "flake.lock"
+    "flake.nix"
+    "nix"
     "result"
   ];
 
@@ -97,13 +111,12 @@ let
     ];
   };
 
-  platformKey =
-    {
-      x86_64-linux = "linux-x64";
-      aarch64-linux = "linux-arm64";
-      aarch64-darwin = "darwin-arm64";
-    }
-    .${stdenv.hostPlatform.system};
+  platformKeys = {
+    x86_64-linux = "linux-x64";
+    aarch64-linux = "linux-arm64";
+    aarch64-darwin = "darwin-arm64";
+  };
+  platformKey = platformKeys.${stdenv.hostPlatform.system};
 
   pnpmWorkspaces = [
     "@t3tools/monorepo"
@@ -489,6 +502,8 @@ stdenv.mkDerivation {
       appName
       hyprlandSnapShot
       kdeSnapShot
+      nodejs
+      pnpm
       resourceMonitor
       t3code-material-icons
       ;
@@ -500,10 +515,6 @@ stdenv.mkDerivation {
     license = lib.licenses.mit;
     sourceProvenance = with lib.sourceTypes; [ fromSource ];
     mainProgram = "t3";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-      "aarch64-darwin"
-    ];
+    platforms = builtins.attrNames platformKeys;
   };
 }

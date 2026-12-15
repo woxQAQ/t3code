@@ -18,10 +18,6 @@ symlinkJoin {
     license = lib.licenses.mit;
     sourceProvenance = with lib.sourceTypes; [ fromSource ];
     mainProgram = "t3code-desktop";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-      "aarch64-darwin"
-    ];
+    inherit (t3code.meta) platforms;
   };
 }

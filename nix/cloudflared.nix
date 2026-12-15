@@ -14,18 +14,14 @@ let
     else
       throw "Could not extract CLOUDFLARED_VERSION from packages/shared/src/relayClient.ts";
 
-  platformKey =
-    {
-      x86_64-linux = "linux-x64";
-      aarch64-linux = "linux-arm64";
-      aarch64-darwin = "darwin-arm64";
-    }
-    .${stdenvNoCC.hostPlatform.system};
+  platformKeys = {
+    x86_64-linux = "linux-x64";
+    aarch64-linux = "linux-arm64";
+    aarch64-darwin = "darwin-arm64";
+  };
+  platformKey = platformKeys.${stdenvNoCC.hostPlatform.system};
 
-  assetMatch =
-    builtins.match
-      ''.*"${platformKey}":[[:space:]]*[{][[:space:]]*url:[[:space:]]*"([^"]+)",[[:space:]]*sha256:[[:space:]]*"([0-9a-f]+)",[[:space:]]*archive:[[:space:]]*"(binary|tgz)"[[:space:]]*,?[[:space:]]*[}].*''
-      source;
+  assetMatch = builtins.match ''.*"${platformKey}":[[:space:]]*[{][[:space:]]*url:[[:space:]]*"([^"]+)",[[:space:]]*sha256:[[:space:]]*"([0-9a-f]+)",[[:space:]]*archive:[[:space:]]*"(binary|tgz)"[[:space:]]*,?[[:space:]]*[}].*'' source;
   asset =
     if assetMatch != null then
       {
@@ -76,10 +72,6 @@ stdenvNoCC.mkDerivation {
     license = lib.licenses.asl20;
     sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
     mainProgram = "cloudflared";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-      "aarch64-darwin"
-    ];
+    platforms = builtins.attrNames platformKeys;
   };
 }

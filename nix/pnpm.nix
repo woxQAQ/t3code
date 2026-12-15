@@ -16,13 +16,12 @@ let
     else
       throw "Could not extract pnpm version from pnpm-lock.yaml";
 
-  platformKey =
-    {
-      x86_64-linux = "linux-x64";
-      aarch64-linux = "linux-arm64";
-      aarch64-darwin = "darwin-arm64";
-    }
-    .${stdenv.hostPlatform.system};
+  platformKeys = {
+    x86_64-linux = "linux-x64";
+    aarch64-linux = "linux-arm64";
+    aarch64-darwin = "darwin-arm64";
+  };
+  platformKey = platformKeys.${stdenv.hostPlatform.system};
 
   hashMatch = builtins.match ".*'@pnpm/exe[.]${platformKey}@${version}':\n[[:space:]]+resolution: [{]integrity: (sha512-[A-Za-z0-9+/=]+)[}].*" lockHeader;
   hash =
@@ -69,10 +68,6 @@ stdenv.mkDerivation {
     homepage = "https://pnpm.io/";
     license = lib.licenses.mit;
     mainProgram = "pnpm";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-      "aarch64-darwin"
-    ];
+    platforms = builtins.attrNames platformKeys;
   };
 }

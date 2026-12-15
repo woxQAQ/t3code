@@ -2,7 +2,7 @@
   lib,
   stdenvNoCC,
   fetchurl,
-  nodejs_26,
+  nodejs,
   versionInfo ? import ./version.nix,
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -14,7 +14,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     inherit (versionInfo.materialIcons) hash;
   };
 
-  nativeBuildInputs = [ nodejs_26 ];
+  nativeBuildInputs = [ nodejs ];
 
   dontConfigure = true;
   dontBuild = true;
