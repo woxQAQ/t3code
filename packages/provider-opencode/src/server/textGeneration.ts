@@ -228,16 +228,25 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           directory: input.cwd,
           ...(server.serverPassword !== undefined ? { serverPassword: server.serverPassword } : {}),
         });
+        const investigateFiles = input.investigate?.scope === "files";
         const session = yield* Effect.tryPromise({
           try: (signal) =>
             client.session.create(
               {
                 title: `T3 Code ${input.operation}`,
                 // OpenCode Zen refuses free-model requests that carry no tools, so keep read.
-                permission: [
-                  { permission: "*", pattern: "*", action: "deny" },
-                  { permission: "read", pattern: "*", action: "allow" },
-                ],
+                permission: investigateFiles
+                  ? [
+                      { permission: "*", pattern: "*", action: "deny" },
+                      { permission: "read", pattern: "*", action: "allow" },
+                      { permission: "grep", pattern: "*", action: "allow" },
+                      { permission: "glob", pattern: "*", action: "allow" },
+                      { permission: "list", pattern: "*", action: "allow" },
+                    ]
+                  : [
+                      { permission: "*", pattern: "*", action: "deny" },
+                      { permission: "read", pattern: "*", action: "allow" },
+                    ],
               },
               { signal },
             ),
@@ -391,7 +400,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
         : serverOwner.withServer(runAgainstServer);
     const rawOutput = yield* serverOutput.pipe(
       Effect.timeoutOrElse({
-        duration: GENERATION_TIMEOUT,
+        duration: input.investigate?.timeoutMs ?? GENERATION_TIMEOUT,
         orElse: () =>
           Effect.fail(
             new TextGenerationError({
@@ -417,6 +426,6 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
 
   return TextGenerationOperations.fromRunner(
     "OpenCodeTextGeneration",
-    TextGenerationOperations.withoutInvestigation("OpenCode", runOpenCodeJson),
+    TextGenerationOperations.withFileInvestigationOnly("OpenCode", runOpenCodeJson),
   );
 });

@@ -848,3 +848,126 @@ it.effect.each(["openrouter", "opencode"] as const)(
       );
     }),
 );
+
+it.effect(
+  "upgrades file annotations from an HTTP text generator to a file-investigating agent and degrades to diff-only when none is ready",
+  () =>
+    Effect.gen(function* () {
+      const piId = ProviderInstanceId.make("pi");
+      const piDriver = ProviderDriverKind.make("pi");
+      const captured: Array<{
+        readonly target: string;
+        readonly projectCwd: string | undefined;
+      }> = [];
+      const piInstance = {
+        instanceId: piId,
+        driverKind: piDriver,
+        continuationIdentity: { driverKind: piDriver, continuationKey: piId },
+        displayName: "Pi",
+        enabled: true,
+        snapshot: {
+          getSnapshot: Effect.succeed({
+            instanceId: piId,
+            driver: piDriver,
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            version: null,
+            checkedAt: "1970-01-01T00:00:00Z",
+            models: [],
+            slashCommands: [],
+            skills: [],
+          }),
+        } as unknown as ProviderInstance["snapshot"],
+        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+        investigatesFiles: true,
+        textGeneration: TextGeneration.TextGeneration.of({
+          generateCommitMessage: () => Effect.die("unused"),
+          generatePrContent: () => Effect.die("unused"),
+          generateBranchName: () => Effect.die("unused"),
+          generateThreadTitle: () => Effect.die("unused"),
+          generateReviewGuide: () => Effect.die("unused"),
+          generatePullRequestIntentions: () => Effect.die("unused"),
+          generateTranscriptionPostProcessing: () => Effect.die("unused"),
+          generatePullRequestFileAnnotations: (input) =>
+            Effect.sync(() => {
+              captured.push({
+                target: input.modelSelection.instanceId,
+                projectCwd: input.projectCwd,
+              });
+              return { annotations: [], mode: "investigated" as const };
+            }),
+        }),
+      } satisfies ProviderInstance;
+
+      const serviceWith = (instances: ReadonlyArray<ProviderInstance>) =>
+        TextGeneration.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+                listInstances: Effect.succeed(instances),
+                getInstance: (id) =>
+                  Effect.succeed(instances.find((candidate) => candidate.instanceId === id)),
+              }),
+              ServerSettings.layerTest({
+                providerInstances: {
+                  [piId]: {
+                    driver: ProviderDriverKind.make("pi"),
+                    config: { enabled: true, binaryPath: "pi", launchArgs: "", customModels: [] },
+                  },
+                },
+                defaultModelSelection: { instanceId: piId, model: "demo/model" },
+              }),
+              Layer.mock(TextGenerators.TextGenerators)({
+                runner: (id) =>
+                  Effect.succeed(
+                    id === "openrouter"
+                      ? (request) => {
+                          captured.push({
+                            target: "openrouter",
+                            projectCwd: request.investigate?.projectCwd,
+                          });
+                          return TextGenerationOperations.decodeJsonReply(
+                            request,
+                            "OpenRouter",
+                            '{"annotations":[]}',
+                          );
+                        }
+                      : undefined,
+                  ),
+              }),
+              Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+                resolveLink: () => Effect.die("unused"),
+              }),
+              ProviderInstallationGate.layer,
+            ),
+          ),
+        );
+
+      const input: TextGeneration.PullRequestFileAnnotationsGenerationInput = {
+        cwd: "/tmp/pr-checkout",
+        projectCwd: "/tmp/workspace",
+        number: 1,
+        title: "Change",
+        description: "",
+        path: "src/a.ts",
+        status: "modified",
+        additions: 1,
+        deletions: 0,
+        numberedDiff: "@@ -1 +1 @@\n+[new:L1] export const a = 1;",
+        modelSelection: { instanceId: ProviderInstanceId.make("openrouter"), model: "fast" },
+      };
+
+      const upgraded = yield* (yield* serviceWith([piInstance])).generatePullRequestFileAnnotations(
+        input,
+      );
+      expect(upgraded.mode).toBe("investigated");
+      expect(captured).toEqual([{ target: "pi", projectCwd: "/tmp/workspace" }]);
+
+      captured.length = 0;
+      const degraded = yield* (yield* serviceWith([])).generatePullRequestFileAnnotations(input);
+      expect(degraded.mode).toBe("diff-only");
+      expect(captured).toEqual([{ target: "openrouter", projectCwd: undefined }]);
+    }),
+);

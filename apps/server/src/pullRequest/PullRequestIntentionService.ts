@@ -7,6 +7,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -27,6 +28,7 @@ import {
   type PullRequestIntentionResult,
   type PullRequestIntentionRun,
   type PullRequestRef,
+  type RepositoryIdentity,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -36,6 +38,7 @@ import {
   selectBestIntentionPlan,
 } from "@t3tools/shared/pullRequestIntentions";
 
+import * as ServerConfig from "../config.ts";
 import * as PullRequestIntentions from "../persistence/PullRequestIntentions.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -43,7 +46,13 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { normalizeThreadPullRequestKey } from "../sourceControl/threadPullRequests.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as PullRequestService from "./PullRequestService.ts";
+import {
+  addDetachedPullRequestWorktree,
+  fetchPullRequestCommit,
+  findPullRequestRemote,
+} from "./pullRequestHeadCheckout.ts";
 import {
   buildIntentionPromptPayload,
   normalizeFileDiffAnnotations,
@@ -51,7 +60,7 @@ import {
   parsePullRequestDiffForIntentions,
   prepareNumberedDiffForAnnotations,
 } from "./pullRequestIntentionNormalize.ts";
-import { pullRequestSyncKey } from "./pullRequestSyncKey.ts";
+import { ownPullRequestRepositories, pullRequestSyncKey } from "./pullRequestSyncKey.ts";
 
 const MAX_DIFF_PAGES = 20;
 const MAX_INCREMENTAL_COMMIT_READS = 5;
@@ -111,6 +120,9 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const textGeneration = yield* TextGeneration.TextGeneration;
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const config = yield* ServerConfig.ServerConfig;
   const serviceScope = yield* Effect.scope;
   const runs = yield* Ref.make<ReadonlyMap<string, ActiveRun>>(new Map());
   const inFlightFileAnnotations = yield* Ref.make<
@@ -139,9 +151,37 @@ const make = Effect.gen(function* () {
       return {
         key,
         workspaceRoot: project?.workspaceRoot ?? detail.workspaceRoot ?? NodeOS.tmpdir(),
+        identity: project?.repositoryIdentity ?? null,
       };
     },
   );
+
+  const checkoutForFileAnnotation = Effect.fn(
+    "PullRequestIntentionService.checkoutForFileAnnotation",
+  )(function* (
+    workspaceRoot: string,
+    locator: RepositoryIdentity["locator"],
+    detail: PullRequestDetail,
+    headSha: string,
+  ) {
+    const remote = yield* findPullRequestRemote(git, workspaceRoot, locator, "annotateFile");
+    const resolved = yield* fetchPullRequestCommit(git, {
+      workspaceRoot,
+      remote,
+      provider: detail.provider,
+      number: detail.number,
+      reportedSha: headSha,
+      branch: detail.headBranch,
+      operation: "annotateFile",
+    });
+    return yield* addDetachedPullRequestWorktree(git, fileSystem, {
+      workspaceRoot,
+      worktreesDir: config.worktreesDir,
+      prefix: "pr-annotate-",
+      commitSha: resolved.commitSha,
+      operation: "PullRequestIntentionService",
+    });
+  });
 
   const readStoredGuide = (key: ThreadPullRequestKey) =>
     guides.get(key).pipe(
@@ -609,7 +649,7 @@ const make = Effect.gen(function* () {
       yield* pullRequests.invalidate({ reference: input });
     }
     const detail = yield* pullRequests.detail(input);
-    const { key, workspaceRoot } = yield* resolveKeyAndWorkspace(input, detail);
+    const { key, workspaceRoot, identity } = yield* resolveKeyAndWorkspace(input, detail);
     const currentHeadSha = detail.headSha ?? null;
     if (currentHeadSha === null) {
       return yield* new PullRequestOperationError({
@@ -623,9 +663,8 @@ const make = Effect.gen(function* () {
       [readStoredFileAnnotations(key), readAllDiffSlices(input, input.path)],
       { concurrency: "unbounded" },
     );
-    const parsedFile = parsePullRequestDiffForIntentions(diffSlices).find(
-      (file) => file.path === input.path,
-    );
+    const parsedFiles = parsePullRequestDiffForIntentions(diffSlices);
+    const parsedFile = parsedFiles.find((file) => file.path === input.path);
     if (parsedFile === undefined) {
       return yield* new PullRequestOperationError({
         operation: "annotateFile",
@@ -727,43 +766,83 @@ const make = Effect.gen(function* () {
         group.files.some((file) => file.path === input.path),
       );
       const fileNote = owningGroup?.files.find((file) => file.path === input.path)?.note;
+      const relatedPrFiles = (
+        plan !== null
+          ? plan.groups.flatMap((group) => group.files.map((file) => file.path))
+          : parsedFiles.map((file) => file.path)
+      ).filter((filePath) => filePath !== parsedFile.path);
+      const ownRepo = ownPullRequestRepositories(identity).find(
+        (candidate) =>
+          candidate.key.host === key.host && candidate.key.repository === key.repository,
+      );
 
-      const generated = yield* textGeneration
-        .generatePullRequestFileAnnotations({
-          cwd: workspaceRoot,
-          number: detail.number,
-          title: detail.title,
-          description: detail.body,
-          path: parsedFile.path,
-          previousPath: parsedFile.previousPath,
-          status: parsedFile.status,
-          additions: parsedFile.additions,
-          deletions: parsedFile.deletions,
-          numberedDiff: prepared.numberedDiff,
-          ...(owningGroup === undefined
-            ? {}
-            : {
-                groupContext: {
-                  title: owningGroup.title,
-                  summary: owningGroup.summary,
-                  ...(fileNote === undefined ? {} : { fileNote }),
-                },
-              }),
-          instructions: projectSettings.reviewGuideInstructions,
-          ...(requestedLocale === null ? {} : { locale: requestedLocale }),
-          modelSelection,
-          projectId: input.projectId,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new PullRequestOperationError({
-                operation: "annotateFile",
-                detail: cause.detail || "Could not annotate this file diff.",
-                cause,
-              }),
-          ),
-        );
+      const generated = yield* Effect.gen(function* () {
+        const checkoutPath =
+          ownRepo === undefined
+            ? undefined
+            : yield* checkoutForFileAnnotation(
+                workspaceRoot,
+                ownRepo.locator,
+                detail,
+                currentHeadSha,
+              ).pipe(
+                Effect.catch((error) =>
+                  Effect.logInfo(
+                    "Pull request file annotations falling back to diff-only without checkout",
+                    {
+                      repository: key.repository,
+                      number: key.number,
+                      path: parsedFile.path,
+                      detail: error.message,
+                    },
+                  ).pipe(Effect.as(undefined)),
+                ),
+              );
+        return yield* textGeneration
+          .generatePullRequestFileAnnotations({
+            cwd: checkoutPath ?? workspaceRoot,
+            ...(checkoutPath === undefined ? {} : { projectCwd: workspaceRoot }),
+            number: detail.number,
+            title: detail.title,
+            description: detail.body,
+            path: parsedFile.path,
+            previousPath: parsedFile.previousPath,
+            status: parsedFile.status,
+            additions: parsedFile.additions,
+            deletions: parsedFile.deletions,
+            numberedDiff: prepared.numberedDiff,
+            ...(relatedPrFiles.length === 0 ? {} : { relatedPrFiles }),
+            ...(owningGroup === undefined
+              ? {}
+              : {
+                  groupContext: {
+                    title: owningGroup.title,
+                    summary: owningGroup.summary,
+                    ...(fileNote === undefined ? {} : { fileNote }),
+                  },
+                }),
+            instructions: projectSettings.reviewGuideInstructions,
+            ...(requestedLocale === null ? {} : { locale: requestedLocale }),
+            modelSelection,
+            projectId: input.projectId,
+          })
+          .pipe(
+            Effect.map((result) => ({
+              ...result,
+              mode:
+                result.mode ??
+                (checkoutPath === undefined ? ("diff-only" as const) : ("investigated" as const)),
+            })),
+            Effect.mapError(
+              (cause) =>
+                new PullRequestOperationError({
+                  operation: "annotateFile",
+                  detail: cause.detail || "Could not annotate this file diff.",
+                  cause,
+                }),
+            ),
+          );
+      }).pipe(Effect.scoped);
 
       const annotations = normalizeFileDiffAnnotations(generated, prepared, parsedFile.status);
       const fileSet: PullRequestFileAnnotationSet = {
@@ -773,6 +852,7 @@ const make = Effect.gen(function* () {
         generatedAt: yield* nowIso,
         modelSelection,
         ...(requestedLocale === null ? {} : { locale: requestedLocale }),
+        mode: generated.mode,
         annotations,
       };
       yield* intentions.putFileAnnotation(key, fileSet).pipe(

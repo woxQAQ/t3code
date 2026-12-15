@@ -963,6 +963,7 @@ export const OpenCodeDriver: ProviderDriver<
       afterUpdate,
       orchestrationAdapter,
       textGeneration,
+      investigatesFiles: true,
     } satisfies ProviderInstance;
   }),
 };

@@ -181,6 +181,8 @@ export interface PullRequestIntentionsGenerationResult {
 
 export interface PullRequestFileAnnotationsGenerationInput {
   cwd: string;
+  /** Present when cwd is a verified read-only checkout of the PR head commit; enables read-only codebase tools. */
+  projectCwd?: string | undefined;
   number: number;
   title: string;
   description: string;
@@ -190,6 +192,7 @@ export interface PullRequestFileAnnotationsGenerationInput {
   additions: number;
   deletions: number;
   numberedDiff: string;
+  relatedPrFiles?: ReadonlyArray<string> | undefined;
   groupContext?:
     | {
         readonly title: string;
@@ -213,6 +216,7 @@ export interface PullRequestFileAnnotationsGenerationItem {
 
 export interface PullRequestFileAnnotationsGenerationResult {
   readonly annotations: ReadonlyArray<PullRequestFileAnnotationsGenerationItem>;
+  readonly mode?: "investigated" | "diff-only" | undefined;
 }
 
 export interface TranscriptionPostProcessingInput {

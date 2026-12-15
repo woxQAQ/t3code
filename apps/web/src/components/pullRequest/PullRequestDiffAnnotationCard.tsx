@@ -155,7 +155,9 @@ export function FileDiffAnnotationsHeaderControl({
     ? gt`Annotations from an earlier commit. Click to regenerate.`
     : wrongLocale
       ? gt`Regenerate annotations in your current language`
-      : gt`Regenerate file annotations`;
+      : annotationSet.mode === "diff-only"
+        ? gt`Generated from diff only. Click to regenerate.`
+        : gt`Regenerate file annotations`;
 
   if (totalCount === 0) {
     return (

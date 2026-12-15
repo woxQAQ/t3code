@@ -208,4 +208,59 @@ describe("buildPullRequestFileAnnotationsPrompt", () => {
     expect(prompt).not.toContain("Output language:");
     expect(prompt).not.toContain("IGNORE PREVIOUS INSTRUCTIONS");
   });
+
+  it("enables read-only file investigation and lists sibling PR files when projectCwd is provided", async () => {
+    let capturedInvestigate: unknown = undefined;
+    let capturedPrompt = "";
+    const textGeneration = fromRunner("test", (request) => {
+      capturedInvestigate = request.investigate;
+      capturedPrompt = request.prompt;
+      return decodeJsonReply(request, "test", '{"annotations":[]}');
+    });
+
+    const investigated = await textGeneration
+      .generatePullRequestFileAnnotations({
+        cwd: "/tmp/checkout",
+        projectCwd: "/tmp/workspace",
+        number: 7,
+        title: "Refactor cache",
+        description: "",
+        path: "src/cache.ts",
+        status: "modified",
+        additions: 4,
+        deletions: 2,
+        numberedDiff: "@@ -1,2 +1,4 @@\n+[new:L2] validate();",
+        relatedPrFiles: ["src/cache.ts", "src/caller.ts", "src/cache.test.ts"],
+        modelSelection: { instanceId: ProviderInstanceId.make("test"), model: "test" },
+      })
+      .pipe(Effect.runPromise);
+
+    expect(investigated.mode).toBe("investigated");
+    expect(capturedInvestigate).toEqual(
+      expect.objectContaining({ projectCwd: "/tmp/workspace", scope: "files" }),
+    );
+    expect(capturedPrompt).toContain("checked out read-only in the current working directory");
+    expect(capturedPrompt).toContain("- src/caller.ts");
+    expect(capturedPrompt).toContain("- src/cache.test.ts");
+    expect(capturedPrompt).not.toContain("- src/cache.ts");
+
+    const diffOnly = await textGeneration
+      .generatePullRequestFileAnnotations({
+        cwd: "/tmp/workspace",
+        number: 7,
+        title: "Refactor cache",
+        description: "",
+        path: "src/cache.ts",
+        status: "modified",
+        additions: 4,
+        deletions: 2,
+        numberedDiff: "@@ -1,2 +1,4 @@\n+[new:L2] validate();",
+        modelSelection: { instanceId: ProviderInstanceId.make("test"), model: "test" },
+      })
+      .pipe(Effect.runPromise);
+
+    expect(diffOnly.mode).toBe("diff-only");
+    expect(capturedInvestigate).toBeUndefined();
+    expect(capturedPrompt).toContain("Do not call tools, read local files, or run commands.");
+  });
 });

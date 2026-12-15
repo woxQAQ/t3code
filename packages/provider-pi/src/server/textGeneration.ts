@@ -22,6 +22,7 @@ import { isPiThinkingLevel } from "./modelCapabilities.ts";
 import { runPiVersionCommand } from "./status.ts";
 
 const PI_TIMEOUT_MS = 180_000;
+const PI_FILE_INVESTIGATION_TOOLS = ["read", "grep", "find", "ls"] as const;
 
 const isTextGenerationError = Schema.is(TextGenerationError);
 
@@ -74,6 +75,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
           detail: resolvedLaunchArgs.message,
         });
       }
+      const investigateFiles = request.investigate?.scope === "files";
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
         environment,
@@ -82,8 +84,15 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
         ephemeral: true,
         shortLived: true,
         disableExtensions: true,
-        // Background naming/content helpers must never mutate the workspace.
-        disableTools: true,
+        // Unattended helpers never mutate the workspace; file investigation allows only read-only built-ins.
+        disableTools: !investigateFiles,
+        ...(investigateFiles
+          ? {
+              readOnlyTools: PI_FILE_INVESTIGATION_TOOLS,
+              disableMcp: true,
+              disableContextFiles: true,
+            }
+          : {}),
       });
       const connection = yield* makePiRpcConnection({
         command: piSettings.binaryPath || "pi",
@@ -205,7 +214,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
     (effect, request) => {
       const { operation } = request;
       return effect.pipe(
-        Effect.timeoutOption(PI_TIMEOUT_MS),
+        Effect.timeoutOption(request.investigate?.timeoutMs ?? PI_TIMEOUT_MS),
         Effect.flatMap(
           Option.match({
             onNone: () =>
@@ -229,6 +238,6 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
 
   return TextGenerationOperations.fromRunner(
     "PiTextGeneration",
-    TextGenerationOperations.withoutInvestigation("Pi", runPiJson),
+    TextGenerationOperations.withFileInvestigationOnly("Pi", runPiJson),
   );
 });

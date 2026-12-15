@@ -116,6 +116,9 @@ export const PullRequestDiffAnnotation = Schema.Struct({
 });
 export type PullRequestDiffAnnotation = typeof PullRequestDiffAnnotation.Type;
 
+export const PullRequestFileAnnotationMode = Schema.Literals(["investigated", "diff-only"]);
+export type PullRequestFileAnnotationMode = typeof PullRequestFileAnnotationMode.Type;
+
 export const PullRequestFileAnnotationSet = Schema.Struct({
   path: Schema.NonEmptyString,
   headSha: TrimmedNonEmptyString,
@@ -123,6 +126,7 @@ export const PullRequestFileAnnotationSet = Schema.Struct({
   generatedAt: IsoDateTime,
   modelSelection: ModelSelection,
   locale: Schema.optionalKey(PullRequestIntentionLocale),
+  mode: Schema.optionalKey(PullRequestFileAnnotationMode),
   annotations: Schema.Array(PullRequestDiffAnnotation),
 });
 export type PullRequestFileAnnotationSet = typeof PullRequestFileAnnotationSet.Type;

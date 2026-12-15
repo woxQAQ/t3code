@@ -20,6 +20,13 @@ const GENERATION_TIMEOUT = "3 minutes";
 
 // Free models refuse denied read/shell permissions; ask and reject requests as they arrive.
 const GENERATION_PERMISSIONS = [{ action: "*", resource: "*", effect: "ask" }] as const;
+const FILE_INVESTIGATION_PERMISSIONS = [
+  { action: "*", resource: "*", effect: "ask" },
+  { action: "read", resource: "*", effect: "allow" },
+  { action: "grep", resource: "*", effect: "allow" },
+  { action: "glob", resource: "*", effect: "allow" },
+  { action: "list", resource: "*", effect: "allow" },
+] as const;
 
 // Provider error text stays in cause, outside detail.
 type Outcome =
@@ -78,9 +85,21 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
     });
   }
   const variant = OpenCodeRuntime.openCodeVariant(input.modelSelection);
+  const investigateFiles = input.investigate?.scope === "files";
   const outcome = yield* Deferred.make<Outcome>();
   let sessionId: string | undefined;
+  let lastAssistantMessageId: string | undefined;
   const texts = new Map<string, string>();
+  const finalAssistantText = () => {
+    if (lastAssistantMessageId === undefined) return [...texts.values()].join("\n").trim();
+    const prefix = `${lastAssistantMessageId}:`;
+    const latest = [...texts.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, value]) => value)
+      .join("\n")
+      .trim();
+    return latest.length > 0 ? latest : [...texts.values()].join("\n").trim();
+  };
   // Subscribed first: the stream is volatile, and the reply arrives on it.
   const events = yield* connection.events;
   yield* events.pipe(
@@ -92,7 +111,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
         return Deferred.succeed(
           outcome,
           event.executionType === "session.execution.succeeded"
-            ? { _tag: "text", text: [...texts.values()].join("\n").trim() }
+            ? { _tag: "text", text: finalAssistantText() }
             : {
                 _tag: "failed",
                 detail: "OpenCode ended the generation in a way this version cannot read.",
@@ -110,6 +129,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
       }
       switch (event.type) {
         case "session.text.ended":
+          lastAssistantMessageId = event.data.assistantMessageID;
           texts.set(`${event.data.assistantMessageID}:${event.data.ordinal}`, event.data.text);
           return Effect.void;
         case "permission.asked":
@@ -118,13 +138,15 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
               sessionID: event.data.sessionID,
               requestID: event.data.id,
               decision: "reject",
-              message: "Tools are not available while generating text.",
+              message: investigateFiles
+                ? "Only read-only codebase inspection tools are available while annotating."
+                : "Tools are not available while generating text.",
             })
             .pipe(Effect.ignore({ log: true }));
         case "session.execution.succeeded":
           return Deferred.succeed(outcome, {
             _tag: "text",
-            text: [...texts.values()].join("\n").trim(),
+            text: finalAssistantText(),
           });
         case "session.execution.failed":
           return Deferred.succeed(outcome, {
@@ -163,7 +185,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
         id: Model.ID.make(parsed.modelID),
         ...(variant === undefined ? {} : { variant: Model.VariantID.make(variant) }),
       }),
-      permissions: GENERATION_PERMISSIONS,
+      permissions: investigateFiles ? FILE_INVESTIGATION_PERMISSIONS : GENERATION_PERMISSIONS,
     });
     sessionId = session.id;
     yield* Effect.addFinalizer(() =>
@@ -190,7 +212,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
   });
   const result = yield* generate.pipe(
     Effect.timeoutOrElse({
-      duration: GENERATION_TIMEOUT,
+      duration: input.investigate?.timeoutMs ?? GENERATION_TIMEOUT,
       orElse: () =>
         (sessionId === undefined
           ? Effect.void
@@ -244,6 +266,6 @@ export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
       );
   return TextGenerationOperations.fromRunner(
     "OpenCode2TextGeneration",
-    TextGenerationOperations.withoutInvestigation("OpenCode", run),
+    TextGenerationOperations.withFileInvestigationOnly("OpenCode", run),
   );
 });

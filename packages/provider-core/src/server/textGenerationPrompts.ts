@@ -698,6 +698,8 @@ export interface PullRequestFileAnnotationsPromptInput {
   additions: number;
   deletions: number;
   numberedDiff: string;
+  investigate?: boolean | undefined;
+  relatedPrFiles?: ReadonlyArray<string> | undefined;
   groupContext?:
     | {
         readonly title: string;
@@ -852,9 +854,32 @@ export function buildPullRequestFileAnnotationsPrompt(
               ]
             : []),
         ];
+  const relatedFiles = (input.relatedPrFiles ?? [])
+    .filter((filePath) => filePath !== input.path)
+    .slice(0, 80);
+  const relatedFilesLines =
+    relatedFiles.length === 0
+      ? []
+      : [
+          "",
+          `Other changed files in this PR (${relatedFiles.length}):`,
+          ...relatedFiles.map((filePath) => `- ${sanitizeUntrustedTagText(filePath)}`),
+        ];
+  const investigationInstructions =
+    input.investigate === true
+      ? [
+          "The pull request's head commit is checked out read-only in the current working directory. Change nothing.",
+          "Investigate the codebase with your read-only file/search tools before answering so annotations explain real context rather than paraphrasing the hunk:",
+          `- Read surrounding code in \`${sanitizeUntrustedTagText(input.path)}\` around the changed hunks (state, invariants, error handling, local callers).`,
+          "- Search for callers, interface/type definitions, schema consumers, or sibling PR files when a contract, edge case, or cross-layer flow is affected.",
+          "- Keep investigation focused and fast: make a few targeted reads/searches and stop once you have verified the context.",
+        ]
+      : [
+          "Do not call tools, read local files, or run commands. Use only the metadata and numbered diff below.",
+        ];
   const prompt = [
     `You write concise, high-signal inline diff annotations for one changed file in pull request #${input.number}.`,
-    "Do not call tools, read local files, or run commands. Use only the metadata and numbered diff below.",
+    ...investigationInstructions,
     "Return ONLY a JSON object matching this exact shape (no Markdown fences or commentary; include every key on every annotation):",
     "{",
     '  "annotations": [',
@@ -895,6 +920,7 @@ export function buildPullRequestFileAnnotationsPrompt(
     `PR Description: ${limitSection(sanitizeUntrustedTagText(input.description.trim() || "(none)"), 2_000)}`,
     `File: ${sanitizeUntrustedTagText(input.path)}${sanitizeUntrustedTagText(renamed)} [${input.status}, +${input.additions}/-${input.deletions}]`,
     ...groupLines,
+    ...relatedFilesLines,
     "</untrusted_pr_metadata>",
     "",
     "<untrusted_file_diff>",

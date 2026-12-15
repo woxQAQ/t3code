@@ -314,3 +314,76 @@ it.effect(
       assert.isTrue(progressEvents.some((event) => event.stage === "writing"));
     }),
 );
+
+it.effect(
+  "enables read-only file/search tools for file annotations while still rejecting full review guide checkouts",
+  () =>
+    Effect.gen(function* () {
+      const reply = JSON.stringify({
+        annotations: [
+          {
+            side: "new",
+            line: 12,
+            kind: "contract",
+            title: "Preserves caller invariant",
+            body: "Checked downstream callers in src/handler.ts.",
+          },
+        ],
+      });
+      const pi = yield* makeFakePi(reply);
+      const launches: Array<ReadonlyArray<string>> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (ChildProcess.isStandardCommand(command)) launches.push(command.args.map(String));
+        return pi.spawner.spawn(command);
+      });
+      const textGeneration = yield* makePiTextGeneration(
+        {
+          enabled: true,
+          binaryPath: "pi",
+          launchArgs: "--tools bash,edit,write",
+          customModels: [],
+        },
+        {},
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      const result = yield* textGeneration.generatePullRequestFileAnnotations({
+        cwd: "/tmp/pr-checkout",
+        projectCwd: "/tmp/workspace",
+        number: 42,
+        title: "Tighten invariant",
+        description: "",
+        path: "src/service.ts",
+        status: "modified",
+        additions: 3,
+        deletions: 1,
+        numberedDiff: "@@ -10,2 +10,4 @@\n+[new:L12] guard();",
+        relatedPrFiles: ["src/handler.ts"],
+        modelSelection: createModelSelection(ProviderInstanceId.make("pi"), "default"),
+      });
+
+      assert.equal(result.mode, "investigated");
+      assert.equal(result.annotations.length, 1);
+      assert.equal(launches.length, 1);
+      assert.include(launches[0]!, "--no-extensions");
+      assert.include(launches[0]!, "--no-mcp");
+      assert.include(launches[0]!, "--no-context-files");
+      assert.notInclude(launches[0]!, "--no-tools");
+      const toolsFlagIndex = launches[0]!.indexOf("--tools");
+      assert.equal(launches[0]![toolsFlagIndex + 1], "read,grep,find,ls");
+
+      const guideFailure = yield* Effect.flip(
+        textGeneration.generateReviewGuide({
+          cwd: "/tmp/pr-checkout",
+          projectCwd: "/tmp/workspace",
+          number: 42,
+          title: "Tighten invariant",
+          description: "",
+          baseBranch: "main",
+          baseCommit: "abc123",
+          settledReview: "",
+          modelSelection: createModelSelection(ProviderInstanceId.make("pi"), "default"),
+        }),
+      );
+      assert.include(guideFailure.detail, "cannot investigate a checkout read-only");
+    }),
+);
