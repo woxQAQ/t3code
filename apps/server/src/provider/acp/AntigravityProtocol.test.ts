@@ -692,6 +692,97 @@ describe("Antigravity tool results", () => {
       expect(toolCall.data.content).toMatchObject([{ patch: { format: "omitted" } }]);
       expect(acpToolCallDiffPatch(toolCall.data.content)).toBeUndefined();
     }
+
+    // agy 1.5 auto-approved edits start path-only / rawInput-only, then send full before/after file text on completion.
+    const largeBefore = `${Array.from({ length: 800 }, (_, i) => `const item${i + 1} = "${"a".repeat(28)}";`).join("\n")}\n`;
+    const largeAfter = largeBefore
+      .replace('const item250 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaa";', 'const item250 = "changed-250";')
+      .replace('const item720 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaa";', 'const item720 = "changed-720";');
+    const started15 = parseToolUpdate({
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "edit-1.5-large",
+        kind: "edit",
+        status: "in_progress",
+        title: "File app.ts",
+        locations: [{ path }],
+        rawInput: {
+          Path: path,
+          Edits: [
+            {
+              Target: 'const item250 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaa";',
+              Replacement: 'const item250 = "changed-250";',
+            },
+            {
+              Target: 'const item720 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaa";',
+              Replacement: 'const item720 = "changed-720";',
+            },
+          ],
+        },
+      },
+    }).toolCall;
+    const completed15Notification = normalizeAntigravitySessionUpdate({
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "edit-1.5-large",
+        status: "completed",
+        rawOutput: "Edited app.ts",
+        content: [{ type: "diff", path, oldText: largeBefore, newText: largeAfter }],
+      },
+    });
+    expect(isSessionNotification(completed15Notification)).toBe(true);
+    expect(JSON.stringify(completed15Notification)).not.toContain("const item1 =");
+    const completed15 = normalizeAntigravityToolCall(
+      mergeToolCallState(
+        normalizeAntigravityToolCall(started15),
+        parseToolUpdate(completed15Notification).toolCall,
+      ),
+    );
+    const largePatch = acpToolCallDiffPatch(completed15.data.content);
+    expect(largePatch).toContain("@@ -247,7 +247,7 @@");
+    expect(largePatch).toContain('+const item250 = "changed-250";');
+    expect(largePatch).toContain("@@ -717,7 +717,7 @@");
+    expect(largePatch).toContain('+const item720 = "changed-720";');
+
+    // agy 1.5 pending Edits without content locate hunks on disk, and clear them if the edit later fails.
+    const pendingEdits = normalizeAntigravityToolCall(
+      parseToolUpdate({
+        sessionId: "session-1",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "edit-1.5-pending",
+          kind: "edit",
+          status: "pending",
+          title: "Run edit_file?",
+          locations: [{ path }],
+          rawInput: {
+            Path: path,
+            Edits: [{ Target: replace.TargetContent, Replacement: replace.ReplacementContent }],
+          },
+        },
+      }).toolCall,
+      () => preEdit,
+    );
+    expect(acpToolCallDiffPatch(pendingEdits.data.content)).toBe(
+      `--- ${path}\n+++ ${path}\n@@ -10,1 +10,1 @@\n-const target = 10;\n+const target = 100;\n`,
+    );
+    const failedAfterPending = normalizeAntigravityToolCall(
+      mergeToolCallState(
+        pendingEdits,
+        parseToolUpdate({
+          sessionId: "session-1",
+          update: {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "edit-1.5-pending",
+            status: "failed",
+            rawOutput: "target content not found",
+          },
+        }).toolCall,
+      ),
+    );
+    expect(failedAfterPending.data.content).toEqual([]);
   });
 
   it.each([{ command: "pwd", cwd: "/one" }])(

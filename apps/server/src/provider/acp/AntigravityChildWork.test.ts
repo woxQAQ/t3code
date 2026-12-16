@@ -1060,7 +1060,15 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       status: "completed",
       data: {
         locations: [{ path: "/project/README.md" }],
-        content: [{ type: "diff", path: "/project/README.md", oldText: "teh", newText: "the" }],
+        content: [
+          {
+            type: "diff",
+            path: "/project/README.md",
+            patch: {
+              text: "--- /project/README.md\n+++ /project/README.md\n@@ -1,1 +1,1 @@\n-teh\n+the\n",
+            },
+          },
+        ],
       },
     });
     const execTool = live[3];
@@ -1234,6 +1242,85 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           "reasoning",
           "tool",
           "assistant_message",
+        ]);
+
+        // Truncated edit_file Edits in transcript.jsonl recover full hunks from transcript_full.jsonl.
+        yield* write(
+          [CHILD, ".system_generated", "logs", "transcript.jsonl"],
+          [
+            {
+              step_index: 1,
+              type: "PLANNER_RESPONSE",
+              status: "DONE",
+              truncated_fields: ["tool_calls"],
+              tool_calls: [
+                {
+                  name: "edit_file",
+                  args: {
+                    Path: '"/project/DESIGN.md"',
+                    Edits: '[{"Target":"old-a","Replacement":"new-a\n<truncated 512 bytes>',
+                  },
+                },
+              ],
+            },
+            { step_index: 2, type: "GENERIC", status: "DONE", content: "Edited DESIGN.md" },
+          ]
+            .map((line) => JSON.stringify(line))
+            .join("\n") + "\n",
+        );
+        yield* write(
+          [CHILD, ".system_generated", "logs", "transcript_full.jsonl"],
+          [
+            {
+              step_index: 1,
+              type: "PLANNER_RESPONSE",
+              status: "DONE",
+              tool_calls: [
+                {
+                  name: "edit_file",
+                  args: {
+                    Path: "/project/DESIGN.md",
+                    Edits: [
+                      { Target: "old-a", Replacement: "new-a" },
+                      { Target: "old-b", Replacement: "new-b" },
+                    ],
+                  },
+                },
+              ],
+            },
+            { step_index: 2, type: "GENERIC", status: "DONE", content: "Edited DESIGN.md" },
+          ]
+            .map((line) => JSON.stringify(line))
+            .join("\n") + "\n",
+        );
+        const { entries: recoveredEdits } = yield* readAntigravitySubagentTranscript({
+          profileDirectory: profile,
+          rootSessionId: ROOT,
+          nativeTaskId: "call_sub_1",
+          launch: { title: "Researcher", prompt: "Check package.json" },
+          siblings: [],
+        });
+        const recoveredEditTool = recoveredEdits[0];
+        expect(
+          recoveredEditTool?.kind === "tool" ? recoveredEditTool.toolCall.data.content : undefined,
+        ).toEqual([
+          {
+            type: "diff",
+            path: "/project/DESIGN.md",
+            patch: {
+              text: [
+                "--- /project/DESIGN.md",
+                "+++ /project/DESIGN.md",
+                "@@ -1,1 +1,1 @@",
+                "-old-a",
+                "+new-a",
+                "@@ -1,1 +1,1 @@",
+                "-old-b",
+                "+new-b",
+                "",
+              ].join("\n"),
+            },
+          },
         ]);
 
         // A failed result is an error only when the transcript's head was not cut off before it.

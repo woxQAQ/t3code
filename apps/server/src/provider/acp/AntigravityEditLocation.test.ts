@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ANTIGRAVITY_EDIT_DIFF_OMITTED, antigravityEditPatch } from "./AntigravityEditLocation.ts";
+import {
+  ANTIGRAVITY_EDIT_DIFF_OMITTED,
+  antigravityEditPatch,
+  antigravityFullFileEditPatch,
+} from "./AntigravityEditLocation.ts";
 
 const path = "/workspace/app.ts";
 const file = Array.from({ length: 20 }, (_, i) =>
@@ -32,6 +36,28 @@ describe("antigravityEditPatch", () => {
             replacement_content: replace.ReplacementContent,
             start_line: 5,
             end_line: 20,
+          },
+        ],
+      },
+      {
+        Target: replace.TargetContent,
+        Replacement: replace.ReplacementContent,
+        StartLine: 5,
+        EndLine: 20,
+      },
+      {
+        target: replace.TargetContent,
+        replacement: replace.ReplacementContent,
+        start_line: 5,
+        end_line: 20,
+      },
+      {
+        Edits: [
+          {
+            Target: replace.TargetContent,
+            Replacement: replace.ReplacementContent,
+            StartLine: 5,
+            EndLine: 20,
           },
         ],
       },
@@ -68,9 +94,8 @@ describe("antigravityEditPatch", () => {
   });
 
   it("places each replacement chunk and shifts later chunks by earlier line changes", () => {
-    const patch = antigravityEditPatch({
-      path,
-      rawInput: {
+    for (const rawInput of [
+      {
         ReplacementChunks: [
           {
             TargetContent: "const other = 15;\n",
@@ -86,21 +111,34 @@ describe("antigravityEditPatch", () => {
           },
         ],
       },
-      readPreEditFile: () => file,
-    });
-    expect(patch).toBe(
-      [
-        header.trimEnd(),
-        "@@ -10,1 +10,2 @@",
-        "-const target = 10;",
-        "+const target = 100;",
-        "+const added = 1;",
-        "@@ -15,1 +16,1 @@",
-        "-const other = 15;",
-        "+const other = 150;",
-        "",
-      ].join("\n"),
-    );
+      {
+        Path: path,
+        Edits: [
+          {
+            Target: "const other = 15;\n",
+            Replacement: "const other = 150;\n",
+          },
+          {
+            Target: "const target = 10;\n",
+            Replacement: "const target = 100;\nconst added = 1;\n",
+          },
+        ],
+      },
+    ]) {
+      expect(antigravityEditPatch({ path, rawInput, readPreEditFile: () => file })).toBe(
+        [
+          header.trimEnd(),
+          "@@ -10,1 +10,2 @@",
+          "-const target = 10;",
+          "+const target = 100;",
+          "+const added = 1;",
+          "@@ -15,1 +16,1 @@",
+          "-const other = 15;",
+          "+const other = 150;",
+          "",
+        ].join("\n"),
+      );
+    }
   });
 
   it("omits the preview once an edit exceeds the shared diff budget", () => {
@@ -143,5 +181,42 @@ describe("antigravityEditPatch", () => {
     expect(antigravityEditPatch({ path, rawInput: { ReplacementChunks: [chunk(1)] } })).toMatch(
       /^@@ -1,300 \+1,300 @@/m,
     );
+  });
+
+  it("diffs full before/after file contents past 8 KiB with exact line numbers and bounds oversized patches", () => {
+    const largeBefore = `${Array.from({ length: 1_000 }, (_, i) => `export const row${i + 1} = "${"x".repeat(24)}";`).join("\n")}\n`;
+    const largeAfter = largeBefore
+      .replace(
+        'export const row400 = "xxxxxxxxxxxxxxxxxxxxxxxx";',
+        'export const row400 = "updated-400";',
+      )
+      .replace(
+        'export const row900 = "xxxxxxxxxxxxxxxxxxxxxxxx";',
+        'export const row900 = "updated-900";',
+      );
+    expect(largeBefore.length).toBeGreaterThan(32_000);
+    const patch = antigravityFullFileEditPatch({
+      path,
+      oldText: largeBefore,
+      newText: largeAfter,
+    });
+    expect(patch).toContain("@@ -397,7 +397,7 @@");
+    expect(patch).toContain('+export const row400 = "updated-400";');
+    expect(patch).toContain("@@ -897,7 +897,7 @@");
+    expect(patch).toContain('+export const row900 = "updated-900";');
+    expect(
+      antigravityFullFileEditPatch({
+        path,
+        oldText: null,
+        newText: "export const created = true;\n",
+      }),
+    ).toBe(`--- /dev/null\n+++ ${path}\n@@ -0,0 +1,1 @@\n+export const created = true;\n`);
+    expect(
+      antigravityFullFileEditPatch({
+        path,
+        oldText: null,
+        newText: "x".repeat(40_000),
+      }),
+    ).toBe(ANTIGRAVITY_EDIT_DIFF_OMITTED);
   });
 });

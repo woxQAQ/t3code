@@ -384,6 +384,7 @@ function sanitizeAcpToolCallContent(
             type: "diff",
             changes: entry.changes,
             ...(entry.patch === undefined ? {} : { patch: entry.patch }),
+            ...(isRecord(entry._meta) ? { _meta: entry._meta } : {}),
           };
         }
         return {
@@ -391,6 +392,7 @@ function sanitizeAcpToolCallContent(
           path: entry.path,
           ...(entry.oldText !== undefined ? { oldText: entry.oldText } : {}),
           newText: entry.newText,
+          ...(isRecord(entry._meta) ? { _meta: entry._meta } : {}),
         };
       case "terminal":
         return { type: "terminal", terminalId: entry.terminalId };
@@ -641,8 +643,14 @@ function locationsFromToolCallInput(input: {
   }
   if (input.content) {
     for (const entry of input.content) {
-      if (entry.type === "diff" && "path" in entry) {
-        pushPath(entry.path);
+      if (entry.type === "diff") {
+        if ("path" in entry) {
+          pushPath(entry.path);
+        } else if ("changes" in entry) {
+          for (const change of entry.changes) {
+            pushPath(change.path);
+          }
+        }
       }
     }
   }

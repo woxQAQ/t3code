@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import { antigravitySubagentEditPatch } from "./AntigravityEditLocation.ts";
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
 import {
   boundAntigravityToolText,
@@ -388,6 +389,7 @@ const TranscriptLine = Schema.Struct({
   tool_calls: Schema.optional(
     Schema.Array(Schema.Struct({ name: Schema.String, args: Schema.optional(Schema.Unknown) })),
   ),
+  truncated_fields: Schema.optional(Schema.Array(Schema.String)),
 });
 type TranscriptStep = typeof TranscriptLine.Type;
 const decodeTranscriptLine = Schema.decodeUnknownOption(Schema.fromJsonString(TranscriptLine));
@@ -439,16 +441,11 @@ function stringField(
   return undefined;
 }
 
-function rawStringField(
-  record: Record<string, unknown> | undefined,
-  keys: ReadonlyArray<string>,
-): string | undefined {
-  if (record === undefined) return undefined;
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string") return value;
-  }
-  return undefined;
+const TRANSCRIPT_TRUNCATED_ARG = /\n<truncated \d+ bytes>$/u;
+
+function hasTranscriptTruncatedArg(value: unknown): boolean {
+  if (typeof value === "string") return TRANSCRIPT_TRUNCATED_ARG.test(value);
+  return Predicate.isObject(value) && Object.values(value).some(hasTranscriptTruncatedArg);
 }
 
 // Linear scan: transcript content is untrusted and can be hundreds of KiB, so no backtracking regex.
@@ -530,13 +527,17 @@ function transcriptStepToolStatus(
 function transcriptToolCallToAcpState(input: {
   readonly toolCallId: string;
   readonly call: NonNullable<TranscriptStep["tool_calls"]>[number];
+  readonly argsPreDecoded?: boolean | undefined;
+  readonly argsTruncated?: boolean | undefined;
   readonly resultStep: TranscriptStep | undefined;
   readonly finalize: boolean;
 }): {
   readonly toolCall: AcpToolCallState;
   readonly projectedStatus?: "interrupted" | undefined;
 } {
-  const decodedArgs = toolArguments(input.call.args);
+  const decodedArgs = input.argsPreDecoded
+    ? (input.call.args ?? {})
+    : toolArguments(input.call.args);
   const rawInput = Predicate.isObject(decodedArgs)
     ? (decodedArgs as Record<string, unknown>)
     : undefined;
@@ -590,28 +591,22 @@ function transcriptToolCallToAcpState(input: {
       "file_path",
       "filePath",
     ]);
-    const oldText = rawStringField(rawInput, ["Target", "TargetContent", "old_str", "oldText"]);
-    const newText = rawStringField(rawInput, [
-      "Replacement",
-      "ReplacementContent",
-      "Content",
-      "CodeContent",
-      "new_str",
-      "newText",
-    ]);
+    const patch =
+      status === "failed" || input.argsTruncated || targetPath === undefined
+        ? undefined
+        : antigravitySubagentEditPatch({ path: targetPath, rawInput });
     const diffContent =
-      targetPath !== undefined && newText !== undefined
-        ? [
-            {
-              type: "diff",
-              path: targetPath,
-              ...(oldText === undefined
-                ? {}
-                : { oldText: boundAntigravityToolText(oldText, TOOL_OUTPUT_CAP) }),
-              newText: boundAntigravityToolText(newText, TOOL_OUTPUT_CAP),
-            },
-          ]
-        : undefined;
+      status === "failed"
+        ? undefined
+        : typeof patch === "string"
+          ? [{ type: "diff", path: targetPath, patch: { text: patch } }]
+          : [
+              {
+                type: "diff",
+                ...(targetPath === undefined ? {} : { path: targetPath }),
+                patch: { format: "omitted" },
+              },
+            ];
     return {
       projectedStatus,
       toolCall: {
@@ -760,6 +755,10 @@ export function transcriptToSubagentEntries(
     readonly finalize?: boolean | undefined;
     /** `contents` is a tail whose earlier steps were cut off. */
     readonly truncated?: boolean | undefined;
+    /** Untruncated `tool_calls` recovered from `transcript_full.jsonl` keyed by `step_index`. */
+    readonly fullToolCallsByStep?:
+      | ReadonlyMap<number, NonNullable<TranscriptStep["tool_calls"]>>
+      | undefined;
   },
 ): ReadonlyArray<AcpSubagentTranscriptEntry> {
   const steps = contents.split("\n").flatMap((line) => {
@@ -874,13 +873,25 @@ export function transcriptToSubagentEntries(
         }
         index = cursor - 1;
 
+        const fullCalls = options.fullToolCallsByStep?.get(step.step_index);
+        const stepTruncatedCalls = step.truncated_fields?.includes("tool_calls") === true;
         for (let callIndex = 0; callIndex < calls.length; callIndex += 1) {
           const call = calls[callIndex]!;
+          const fullCall =
+            fullCalls !== undefined &&
+            fullCalls.length === calls.length &&
+            fullCalls[callIndex]?.name === call.name
+              ? fullCalls[callIndex]
+              : undefined;
           const resultStep = resultSteps[callIndex];
           const itemId = `${prefix}step:${step.step_index}:tool:${callIndex}`;
           const { toolCall, projectedStatus } = transcriptToolCallToAcpState({
             toolCallId: itemId,
-            call,
+            call: fullCall ?? call,
+            argsPreDecoded: fullCall !== undefined,
+            argsTruncated:
+              fullCall === undefined &&
+              (stepTruncatedCalls || hasTranscriptTruncatedArg(call.args)),
             resultStep,
             finalize,
           });
@@ -1096,6 +1107,85 @@ function latestPlannerModel(contents: string): string | undefined {
   return undefined;
 }
 
+function truncatedEditStepIndexes(contents: string): ReadonlySet<number> {
+  const indexes = new Set<number>();
+  for (const line of contents.split("\n")) {
+    if (!line.includes('"PLANNER_RESPONSE"')) continue;
+    const step = Option.getOrUndefined(decodeTranscriptLine(line));
+    if (step?.type !== "PLANNER_RESPONSE" || step.tool_calls === undefined) continue;
+    const hasEdit = step.tool_calls.some((call) =>
+      EDIT_TOOL_NAMES.has(call.name.trim().toLowerCase()),
+    );
+    if (!hasEdit) continue;
+    if (
+      step.truncated_fields?.includes("tool_calls") === true ||
+      step.tool_calls.some((call) => hasTranscriptTruncatedArg(call.args))
+    ) {
+      indexes.add(step.step_index);
+    }
+  }
+  return indexes;
+}
+
+/** Recovers untruncated edit `tool_calls` from `transcript_full.jsonl` when `transcript.jsonl` cut them. */
+async function readChildFullEditToolCalls(
+  profileRoot: string,
+  conversationId: string,
+  neededStepIndexes: ReadonlySet<number>,
+): Promise<ReadonlyMap<number, NonNullable<TranscriptStep["tool_calls"]>> | undefined> {
+  if (neededStepIndexes.size === 0) return undefined;
+  const fullPath = (
+    await antigravityManagedPath(
+      profileRoot,
+      [
+        "antigravity-acp",
+        "brain",
+        conversationId,
+        ".system_generated",
+        "logs",
+        "transcript_full.jsonl",
+      ],
+      "file",
+    )
+  )?.path;
+  if (fullPath === undefined) return undefined;
+  const handle = await NodeFSP.open(
+    fullPath,
+    NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return undefined;
+    const tailStart = Math.max(0, stat.size - MAX_SCAN_BYTES);
+    const readStart = Math.max(0, tailStart - 1);
+    const buffer = Buffer.alloc(stat.size - readStart);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, readStart);
+    const bytes = buffer.subarray(0, bytesRead);
+    let lineStart = 0;
+    if (tailStart > 0) {
+      const newline = bytes.indexOf(0x0a);
+      if (newline === -1) return undefined;
+      lineStart = newline + 1;
+    }
+    const recovered = new Map<number, NonNullable<TranscriptStep["tool_calls"]>>();
+    for (const line of bytes.toString("utf8", lineStart).split("\n")) {
+      if (!line.includes('"PLANNER_RESPONSE"')) continue;
+      const step = Option.getOrUndefined(decodeTranscriptLine(line));
+      if (
+        step?.type === "PLANNER_RESPONSE" &&
+        step.tool_calls !== undefined &&
+        neededStepIndexes.has(step.step_index)
+      ) {
+        recovered.set(step.step_index, step.tool_calls);
+        if (recovered.size === neededStepIndexes.size) break;
+      }
+    }
+    return recovered;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * Reads standard timeline entries (thinking, typed tool calls, messages, errors) from the native
  * Antigravity child transcript(s) launched by a subagent call. Fails closed to an empty array.
@@ -1129,6 +1219,15 @@ export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubag
           );
           if (raw === undefined || raw.contents.length === 0)
             return { entries: [], model: undefined };
+          const neededSteps = truncatedEditStepIndexes(raw.contents);
+          const fullToolCallsByStep =
+            neededSteps.size === 0
+              ? undefined
+              : await readChildFullEditToolCalls(
+                  profileRoot,
+                  child.conversationId,
+                  neededSteps,
+                ).catch(() => undefined);
           const launch = launches[index];
           // Prefix even a lone child, so its item ids hold when a sibling appears later.
           const entries = transcriptToSubagentEntries(raw.contents, {
@@ -1137,6 +1236,7 @@ export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubag
             childLabel: multiChild ? launch?.role || child.conversationId : undefined,
             finalize: input.finalize,
             truncated: raw.truncated,
+            fullToolCallsByStep,
           }).map((entry) => ({ ...entry, childKey: child.conversationId }));
           return { entries, model: latestPlannerModel(raw.contents) };
         }),

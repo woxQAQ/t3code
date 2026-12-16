@@ -34,7 +34,10 @@ import {
 
 import {
   ANTIGRAVITY_EDIT_DIFF_OMITTED,
+  ANTIGRAVITY_EDIT_PATCH_LIMIT,
   antigravityEditPatch,
+  antigravityFullFileEditPatch,
+  decodeAntigravityEditChunks,
   isAntigravitySnippetPatch,
   readAntigravityPreEditFile,
 } from "./AntigravityEditLocation.ts";
@@ -323,6 +326,7 @@ interface ToolPayloadBudget {
   nodes: number;
   text: number;
   images: number;
+  patches: number;
 }
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -381,6 +385,31 @@ function sanitizeToolValue(
       continue;
     }
     if (
+      ((value.type === "diff" && key === "patch") || key === "antigravityEditPatch") &&
+      Predicate.isObject(entry)
+    ) {
+      if (entry.format === "omitted") {
+        entries.push([key, { format: "omitted" }]);
+        continue;
+      }
+      if (typeof entry.text === "string" && !entry.text.startsWith(TOOL_TEXT_TRUNCATED)) {
+        const bytes = Buffer.byteLength(entry.text, "utf8");
+        if (bytes <= ANTIGRAVITY_EDIT_PATCH_LIMIT && bytes <= budget.patches) {
+          budget.patches -= bytes;
+          entries.push([
+            key,
+            {
+              ...(typeof entry.format === "string" ? { format: entry.format } : {}),
+              text: copyBoundedText(entry.text),
+            },
+          ]);
+          continue;
+        }
+      }
+      entries.push([key, { format: "omitted" }]);
+      continue;
+    }
+    if (
       (value.type === "image" && (key === "data" || key === "blob")) ||
       (key === "blob" &&
         typeof value.mimeType === "string" &&
@@ -399,7 +428,12 @@ function sanitizeToolValue(
 export function sanitizeAntigravityToolPayload(payload: unknown): unknown {
   return sanitizeToolValue(
     payload,
-    { nodes: 512, text: 64_000, images: MAX_TOOL_OUTPUT_IMAGES },
+    {
+      nodes: 512,
+      text: 64_000,
+      images: MAX_TOOL_OUTPUT_IMAGES,
+      patches: ANTIGRAVITY_EDIT_PATCH_LIMIT,
+    },
     0,
   );
 }
@@ -607,6 +641,50 @@ function withSentPendingCommand(
   return bounded;
 }
 
+function prepareAntigravityContentEntry(
+  entry: EffectAcpSchema.ToolCallContent,
+  update: Extract<
+    EffectAcpSchema.SessionNotification["update"],
+    { readonly sessionUpdate: "tool_call" | "tool_call_update" }
+  >,
+  remainingTextBudget: number,
+): unknown {
+  if (
+    entry.type !== "diff" ||
+    !("path" in entry) ||
+    (Predicate.isObject(entry._meta) && "antigravityEditPatch" in entry._meta) ||
+    (update.status === "pending" && decodeAntigravityEditChunks(update.rawInput) !== undefined)
+  ) {
+    return entry;
+  }
+  const oldLength = typeof entry.oldText === "string" ? entry.oldText.length : 0;
+  if (
+    oldLength <= TOOL_TEXT_LIMIT &&
+    entry.newText.length <= TOOL_TEXT_LIMIT &&
+    entry.path.length + oldLength + entry.newText.length <= remainingTextBudget
+  ) {
+    return entry;
+  }
+  const patch =
+    entry.path.trim().length > 0 && entry.path.length <= TOOL_TEXT_LIMIT
+      ? antigravityFullFileEditPatch({
+          path: entry.path,
+          oldText: entry.oldText,
+          newText: entry.newText,
+        })
+      : ANTIGRAVITY_EDIT_DIFF_OMITTED;
+  return {
+    ...entry,
+    ...(entry.oldText === undefined ? {} : { oldText: entry.oldText === null ? null : "" }),
+    newText: "",
+    _meta: {
+      ...(Predicate.isObject(entry._meta) ? entry._meta : {}),
+      antigravityEditPatch:
+        typeof patch === "string" ? { text: copyBoundedText(patch) } : { format: "omitted" },
+    },
+  };
+}
+
 export function normalizeAntigravitySessionUpdate(
   notification: EffectAcpSchema.SessionNotification,
 ): EffectAcpSchema.SessionNotification {
@@ -614,10 +692,16 @@ export function normalizeAntigravitySessionUpdate(
   if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") {
     return notification;
   }
-  const contentBudget = { nodes: 512, text: 32_000, images: MAX_TOOL_OUTPUT_IMAGES };
+  const contentBudget = {
+    nodes: 512,
+    text: 32_000,
+    images: MAX_TOOL_OUTPUT_IMAGES,
+    patches: ANTIGRAVITY_EDIT_PATCH_LIMIT,
+  };
   const content = update.content?.flatMap((entry) => {
+    const prepared = prepareAntigravityContentEntry(entry, update, contentBudget.text);
     const decoded = Option.getOrUndefined(
-      decodeToolCallContent(sanitizeToolValue(entry, contentBudget, 0)),
+      decodeToolCallContent(sanitizeToolValue(prepared, contentBudget, 0)),
     );
     // ACP v1 subagent `session` content has no compat shape; drop it as before v1.35.
     const kept = decoded === undefined || decoded.type === "session" ? [] : [decoded];
@@ -733,29 +817,57 @@ function hasTruncatedText(value: unknown): boolean {
   return Predicate.isObject(value) && Object.values(value).some(hasTruncatedText);
 }
 
+function withoutMetaEditPatch(entry: Record<string, unknown>): Record<string, unknown> {
+  if (!Predicate.isObject(entry._meta) || !("antigravityEditPatch" in entry._meta)) return entry;
+  const { antigravityEditPatch: _editPatch, ...restMeta } = entry._meta;
+  const { _meta: _oldMeta, ...restEntry } = entry;
+  return Object.keys(restMeta).length > 0 ? { ...restEntry, _meta: restMeta } : restEntry;
+}
+
+function isCutEditPatch(patch: unknown): boolean {
+  return (
+    Predicate.isObject(patch) &&
+    patch.format !== "omitted" &&
+    (typeof patch.text !== "string" || patch.text.startsWith(TOOL_TEXT_TRUNCATED))
+  );
+}
+
 /** The ACP adapter renders a diff's `patch.text` ahead of its bare old/new snippets. */
 function withAntigravityEditPatches(
   content: ReadonlyArray<unknown>,
   data: Record<string, unknown>,
+  status: AcpToolCallState["status"],
   readPreEditFile: ((path: string) => string | undefined) | undefined,
 ) {
   return content.map((entry) => {
-    if (!Predicate.isObject(entry) || entry.type !== "diff" || typeof entry.path !== "string")
-      return entry;
+    if (!Predicate.isObject(entry) || entry.type !== "diff") return entry;
+    const metaPatch = Predicate.isObject(entry._meta)
+      ? entry._meta.antigravityEditPatch
+      : undefined;
+    if (Predicate.isObject(metaPatch)) {
+      const cleaned = withoutMetaEditPatch(entry);
+      return {
+        ...cleaned,
+        patch: isCutEditPatch(metaPatch) ? { format: "omitted" } : metaPatch,
+      };
+    }
     // Keep the first patch: once the edit runs, the file no longer holds the old text. A later
     // update's shared text budget can cut or drop it, and a cut patch would misplace the hunk.
     if (entry.patch !== undefined) {
-      const patch: unknown = entry.patch;
-      const cut =
-        Predicate.isObject(patch) &&
-        patch.format !== "omitted" &&
-        (typeof patch.text !== "string" || patch.text.startsWith(TOOL_TEXT_TRUNCATED));
-      return cut ? { ...entry, patch: { format: "omitted" } } : entry;
+      return isCutEditPatch(entry.patch) ? { ...entry, patch: { format: "omitted" } } : entry;
     }
-    // Bounding keeps only the tail of long text, so a cut snippet cannot be located and a cut
-    // old or new text would render the cut as file content.
-    if ([data.rawInput, entry.oldText, entry.newText].some(hasTruncatedText))
+    if (typeof entry.path !== "string") return entry;
+    if ([entry.oldText, entry.newText].some(hasTruncatedText)) {
       return { ...entry, patch: { format: "omitted" } };
+    }
+    // Full-file before/after diffs already carry exact context; only pending snippet edits need placement.
+    if (status !== "pending" || decodeAntigravityEditChunks(data.rawInput) === undefined) {
+      return entry;
+    }
+    // Bounding keeps only the tail of long text, so a cut snippet cannot be located.
+    if (hasTruncatedText(data.rawInput)) {
+      return { ...entry, patch: { format: "omitted" } };
+    }
     const text = antigravityEditPatch({
       path: entry.path,
       rawInput: data.rawInput,
@@ -774,6 +886,61 @@ function withAntigravityEditPatches(
       patch: isAntigravitySnippetPatch(text) ? { format: "snippet", text } : { text },
     };
   });
+}
+
+function firstLocationPath(locations: unknown): string | undefined {
+  if (!Array.isArray(locations)) return undefined;
+  for (const location of locations) {
+    if (
+      Predicate.isObject(location) &&
+      typeof location.path === "string" &&
+      location.path.trim().length > 0
+    ) {
+      return location.path;
+    }
+  }
+  return undefined;
+}
+
+function withPendingRawInputEditPatch(
+  content: ReadonlyArray<unknown>,
+  path: string,
+  data: Record<string, unknown>,
+  readPreEditFile: (path: string) => string | undefined,
+): ReadonlyArray<unknown> {
+  if (hasTruncatedText(data.rawInput)) {
+    return [...content, { type: "diff", patch: { format: "omitted" } }];
+  }
+  const text = antigravityEditPatch({
+    path,
+    rawInput: data.rawInput,
+    locations: data.locations,
+    readPreEditFile,
+  });
+  if (
+    text === undefined ||
+    text === ANTIGRAVITY_EDIT_DIFF_OMITTED ||
+    Buffer.byteLength(text, "utf8") > ANTIGRAVITY_EDIT_PATCH_LIMIT
+  ) {
+    return [...content, { type: "diff", patch: { format: "omitted" } }];
+  }
+  if (!isAntigravitySnippetPatch(text)) {
+    return [...content, { type: "diff", path, patch: { text } }];
+  }
+  const chunks = decodeAntigravityEditChunks(data.rawInput);
+  const single = chunks?.length === 1 ? chunks[0] : undefined;
+  return single === undefined
+    ? [...content, { type: "diff", patch: { format: "omitted" } }]
+    : [
+        ...content,
+        {
+          type: "diff",
+          path,
+          oldText: single.TargetContent,
+          newText: single.ReplacementContent,
+          patch: { format: "snippet", text },
+        },
+      ];
 }
 
 const ANTIGRAVITY_COMMAND_INPUT_KEYS = [
@@ -921,27 +1088,29 @@ export function normalizeAntigravityToolCall(
   if (imagePath !== undefined) data.imagePath = imagePath;
   if (kind === "edit") {
     const failed = toolCall.status === "failed";
-    // A failed edit changed nothing, and an omitted marker (possibly merged from an earlier
-    // frame) would hide its error text.
+    // A failed edit changed nothing, and any diff or omitted marker merged from an earlier
+    // frame would hide its error text.
     const content = (Array.isArray(data.content) ? data.content : []).filter(
-      (entry) =>
-        !failed ||
-        !(
-          Predicate.isObject(entry) &&
-          Predicate.isObject(entry.patch) &&
-          entry.patch.format === "omitted"
-        ),
+      (entry) => !failed || !(Predicate.isObject(entry) && entry.type === "diff"),
     );
-    // Full-access edits report only a path; without a hunk the checkpoint diff is the review.
+    const pendingPath =
+      toolCall.status === "pending"
+        ? (firstLocationPath(data.locations) ??
+          firstNonBlankString(data.rawInput, ANTIGRAVITY_EDIT_PATH_KEYS))
+        : undefined;
+    // Full-access edits start path-only before their completed diff frame arrives.
     data.content = content.some((entry) => Predicate.isObject(entry) && entry.type === "diff")
       ? withAntigravityEditPatches(
           content,
           data,
+          toolCall.status,
           toolCall.status === "pending" ? readPreEditFile : undefined,
         )
       : failed
         ? content
-        : [...content, { type: "diff", patch: { format: "omitted" } }];
+        : pendingPath !== undefined
+          ? withPendingRawInputEditPatch(content, pendingPath, data, readPreEditFile)
+          : [...content, { type: "diff", patch: { format: "omitted" } }];
   }
   if (kind === "execute") {
     data.item = {

@@ -2491,12 +2491,13 @@ function buildAcpStandardToolTurnItem(input: {
     inputVariant,
   } = input;
   if (changes.length > 0) {
+    const unpreviewable = acpToolCallDiffUnpreviewable(toolCall.data.content);
     return {
       ...base,
       type: "file_change",
       fileName: changes[0]!.path,
       changes,
-      ...(diffText === undefined ? {} : { diffStr: diffText }),
+      ...(unpreviewable || diffText === undefined ? {} : { diffStr: diffText }),
     };
   }
   switch (toolCall.kind) {
