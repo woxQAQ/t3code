@@ -1,7 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import { useMessages } from "gt-react";
 import type { Nodes } from "hast";
 import {
   useEffect,
@@ -27,7 +26,8 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { type MarkdownExtensions, wordsHast } from "~/markdown/wordsHast";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { FileScrollPosition } from "~/rightPanelStore";
-import { formatFileCommentRange, nextFileCommentId } from "./fileCommentAnnotations";
+import { nextFileCommentId } from "./fileCommentAnnotations";
+import { MarkdownCommentPopover } from "./MarkdownCommentPopover";
 import {
   collectMarkdownDomBlocks,
   extractMarkdownSourceBlocks,
@@ -279,24 +279,20 @@ interface MountedCommentSlot {
   readonly key: string;
   readonly slot: HTMLElement;
   readonly commentIds: ReadonlyArray<string>;
-  readonly hasDraft: boolean;
 }
 
 interface MountedCommentLayout {
   readonly slots: ReadonlyArray<MountedCommentSlot>;
   readonly unanchoredCommentIds: ReadonlyArray<string>;
-  readonly draftUnanchored: boolean;
 }
 
 const EMPTY_MOUNTED_LAYOUT: MountedCommentLayout = {
   slots: [],
   unanchoredCommentIds: [],
-  draftUnanchored: false,
 };
 
 function mountedLayoutEqual(a: MountedCommentLayout, b: MountedCommentLayout): boolean {
   if (
-    a.draftUnanchored !== b.draftUnanchored ||
     a.unanchoredCommentIds.length !== b.unanchoredCommentIds.length ||
     a.slots.length !== b.slots.length
   ) {
@@ -311,7 +307,6 @@ function mountedLayoutEqual(a: MountedCommentLayout, b: MountedCommentLayout): b
     if (
       slotA.key !== slotB.key ||
       slotA.slot !== slotB.slot ||
-      slotA.hasDraft !== slotB.hasDraft ||
       slotA.commentIds.length !== slotB.commentIds.length
     ) {
       return false;
@@ -342,17 +337,9 @@ function isCommentDomMutation(mutation: MutationRecord): boolean {
 }
 
 function MarkdownCommentCards(props: {
-  readonly commenting: MarkdownCommentingTarget;
-  readonly relativePath: string;
   readonly comments: ReadonlyArray<ReviewCommentContext>;
-  readonly draft: ActiveMarkdownDraft | null;
-  readonly draftText: string;
-  readonly onDraftTextChange: (text: string) => void;
   readonly onDeleteComment: (commentId: string) => void;
-  readonly onCancelDraft: () => void;
-  readonly onSubmitDraft: (text: string) => void;
 }) {
-  const messages = useMessages();
   return (
     <>
       {props.comments.map((comment) => (
@@ -371,39 +358,6 @@ function MarkdownCommentCards(props: {
           />
         </div>
       ))}
-      {props.draft ? (
-        <div
-          key={props.draft.id}
-          data-markdown-comment-draft
-          className="overflow-hidden rounded-lg border border-border/80 bg-popover shadow-sm"
-        >
-          {props.draft.previewText ? (
-            <div className="border-b border-border/50 px-3 py-1.5 text-2xs text-muted-foreground">
-              <span className="line-clamp-2 italic">“{props.draft.previewText}”</span>
-            </div>
-          ) : null}
-          <DiffCommentAnnotation
-            environmentId={props.commenting.environmentId}
-            projectId={props.commenting.projectId}
-            ownerKey={JSON.stringify([
-              props.commenting.environmentId,
-              props.commenting.composerDraftTarget,
-              props.relativePath,
-              props.draft.id,
-            ])}
-            kind="draft"
-            rangeLabel={formatFileCommentRange(
-              props.draft.startLine,
-              props.draft.endLine,
-              messages,
-            )}
-            text={props.draftText}
-            onTextChange={props.onDraftTextChange}
-            onCancel={props.onCancelDraft}
-            onComment={props.onSubmitDraft}
-          />
-        </div>
-      ) : null}
     </>
   );
 }
@@ -423,43 +377,20 @@ function ChunkedMarkdownRow(props: {
   readonly documentNavigation?: MarkdownDocumentNavigation | undefined;
   readonly commenting?: MarkdownCommentingTarget | undefined;
   readonly chunkComments: ReadonlyArray<ReviewCommentContext>;
-  readonly chunkDraft: ActiveMarkdownDraft | null;
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
   readonly onDeleteComment: (commentId: string) => void;
-  readonly onCancelDraft: () => void;
-  readonly onSubmitDraft: (text: string) => void;
 }) {
-  const {
-    chunkComments,
-    chunkDraft,
-    commenting,
-    documentNavigation,
-    item,
-    onCancelDraft,
-    onDeleteComment,
-    onSubmitDraft,
-    onTaskListChange,
-  } = props;
+  const { chunkComments, commenting, documentNavigation, item, onDeleteComment, onTaskListChange } =
+    props;
   const rowRef = useRef<HTMLDivElement | null>(null);
-  const scrolledDraftIdRef = useRef<string | null>(null);
   const activeSlotsRef = useRef(new Map<HTMLElement, ActiveMountedSlot>());
   const nextSlotIdRef = useRef(0);
   const [domRevision, setDomRevision] = useState(0);
   const [mountedLayout, setMountedLayout] = useState<MountedCommentLayout>(EMPTY_MOUNTED_LAYOUT);
-  const [draftTextState, setDraftTextState] = useState<{
-    readonly draftId: string;
-    readonly text: string;
-  }>({ draftId: "", text: "" });
-  const draftText =
-    chunkDraft && draftTextState.draftId === chunkDraft.id ? draftTextState.text : "";
-  const handleDraftTextChange = (text: string) => {
-    if (!chunkDraft) return;
-    setDraftTextState({ draftId: chunkDraft.id, text });
-  };
 
-  const hasAnnotations = Boolean(commenting && (chunkComments.length > 0 || chunkDraft !== null));
+  const hasAnnotations = Boolean(commenting && chunkComments.length > 0);
   const prepared = item.prepared;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cleans up all injected comment host slots when the chunk row unmounts
@@ -495,7 +426,6 @@ function ChunkedMarkdownRow(props: {
     const comments = [...chunkComments].toSorted(
       (a, b) => a.startIndex - b.startIndex || a.endIndex - b.endIndex,
     );
-    const activeDraft = chunkDraft;
     const markdownRoot = rowEl?.querySelector<HTMLElement>(".chat-markdown") ?? null;
 
     if (!markdownRoot) {
@@ -503,7 +433,6 @@ function ChunkedMarkdownRow(props: {
       commitLayout({
         slots: [],
         unanchoredCommentIds: comments.map((comment) => comment.id),
-        draftUnanchored: activeDraft !== null,
       });
       return;
     }
@@ -523,19 +452,17 @@ function ChunkedMarkdownRow(props: {
       commitLayout({
         slots: [],
         unanchoredCommentIds: comments.map((comment) => comment.id),
-        draftUnanchored: activeDraft !== null,
       });
       return;
     }
 
-    const groups = new Map<HTMLElement, { readonly commentIds: string[]; hasDraft: boolean }>();
+    const groups = new Map<HTMLElement, string[]>();
     const unanchoredCommentIds: string[] = [];
-    let draftUnanchored = false;
 
     const getGroup = (anchor: HTMLElement) => {
       let group = groups.get(anchor);
       if (!group) {
-        group = { commentIds: [], hasDraft: false };
+        group = [];
         groups.set(anchor, group);
       }
       return group;
@@ -547,17 +474,7 @@ function ChunkedMarkdownRow(props: {
       if (!anchor) {
         unanchoredCommentIds.push(comment.id);
       } else {
-        getGroup(anchor.element).commentIds.push(comment.id);
-      }
-    }
-
-    if (activeDraft) {
-      const anchorLine = Math.max(1, activeDraft.endLine);
-      const anchor = findMarkdownCommentAnchor(mappedBlocks, anchorLine);
-      if (!anchor) {
-        draftUnanchored = true;
-      } else {
-        getGroup(anchor.element).hasDraft = true;
+        getGroup(anchor.element).push(comment.id);
       }
     }
 
@@ -570,9 +487,8 @@ function ChunkedMarkdownRow(props: {
     }
 
     const nextSlots: MountedCommentSlot[] = [];
-    let draftSlotElement: HTMLElement | null = null;
 
-    for (const [anchorElement, group] of groups.entries()) {
+    for (const [anchorElement, commentIds] of groups.entries()) {
       let mounted = activeSlotsRef.current.get(anchorElement);
       if (!mounted) {
         const created = mountCommentSlotAfterAnchor(anchorElement);
@@ -587,25 +503,16 @@ function ChunkedMarkdownRow(props: {
       nextSlots.push({
         key: mounted.key,
         slot: mounted.slot,
-        commentIds: group.commentIds,
-        hasDraft: group.hasDraft,
+        commentIds,
       });
-      if (group.hasDraft) draftSlotElement = mounted.slot;
     }
 
     commitLayout({
       slots: nextSlots,
       unanchoredCommentIds,
-      draftUnanchored,
     });
-
-    if (activeDraft && draftSlotElement && scrolledDraftIdRef.current !== activeDraft.id) {
-      scrolledDraftIdRef.current = activeDraft.id;
-      draftSlotElement.scrollIntoView({ block: "nearest" });
-    }
   }, [
     chunkComments,
-    chunkDraft,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- re-anchors after observed DOM changes or prepared Markdown text updates
     domRevision,
     hasAnnotations,
@@ -639,26 +546,15 @@ function ChunkedMarkdownRow(props: {
   const unanchoredComments = mountedLayout.unanchoredCommentIds
     .map((id) => commentById.get(id))
     .filter((comment): comment is ReviewCommentContext => comment !== undefined);
-  const unanchoredDraft = mountedLayout.draftUnanchored ? chunkDraft : null;
   const fallbackNode =
-    commenting && (unanchoredComments.length > 0 || unanchoredDraft !== null) ? (
+    commenting && unanchoredComments.length > 0 ? (
       <div
         data-markdown-comment-fallback
         data-thread-find-ignore=""
         data-markdown-copy=""
         className="mx-auto mt-3 max-w-4xl space-y-1.5 px-6"
       >
-        <MarkdownCommentCards
-          commenting={commenting}
-          relativePath={props.relativePath}
-          comments={unanchoredComments}
-          draft={unanchoredDraft}
-          draftText={draftText}
-          onDraftTextChange={handleDraftTextChange}
-          onDeleteComment={onDeleteComment}
-          onCancelDraft={onCancelDraft}
-          onSubmitDraft={onSubmitDraft}
-        />
+        <MarkdownCommentCards comments={unanchoredComments} onDeleteComment={onDeleteComment} />
       </div>
     ) : null;
 
@@ -668,20 +564,9 @@ function ChunkedMarkdownRow(props: {
           const slotComments = entry.commentIds
             .map((id) => commentById.get(id))
             .filter((comment): comment is ReviewCommentContext => comment !== undefined);
-          const slotDraft = entry.hasDraft ? chunkDraft : null;
-          if (slotComments.length === 0 && !slotDraft) return null;
+          if (slotComments.length === 0) return null;
           return createPortal(
-            <MarkdownCommentCards
-              commenting={commenting}
-              relativePath={props.relativePath}
-              comments={slotComments}
-              draft={slotDraft}
-              draftText={draftText}
-              onDraftTextChange={handleDraftTextChange}
-              onDeleteComment={onDeleteComment}
-              onCancelDraft={onCancelDraft}
-              onSubmitDraft={onSubmitDraft}
-            />,
+            <MarkdownCommentCards comments={slotComments} onDeleteComment={onDeleteComment} />,
             entry.slot,
             entry.key,
           );
@@ -799,7 +684,10 @@ export function ChunkedMarkdown(props: {
       : EMPTY_REVIEW_COMMENTS,
   );
   const fileComments = commenting
-    ? reviewComments.filter((comment) => comment.sectionId === `file:${props.relativePath}`)
+    ? reviewComments.filter(
+        (comment) =>
+          comment.sectionId === `file:${props.relativePath}` && comment.text.trim().length > 0,
+      )
     : EMPTY_REVIEW_COMMENTS;
   const [draft, setDraft] = useState<ActiveMarkdownDraft | null>(null);
   const items: ChunkItem[] = [];
@@ -1161,18 +1049,26 @@ export function ChunkedMarkdown(props: {
     });
   };
   const handleCancelDraft = () => setDraft(null);
-  const handleSubmitDraft = (text: string) => {
-    if (!visibleDraft || !commenting) return;
-    addReviewComment(
-      commenting.composerDraftTarget,
-      buildMarkdownReviewComment({
-        draft: visibleDraft,
-        relativePath: props.relativePath,
-        fullText,
-        text,
-      }),
-    );
-    setDraft(null);
+  const buildDraftReviewComment = (text: string) => {
+    if (!visibleDraft) return null;
+    return buildMarkdownReviewComment({
+      draft: visibleDraft,
+      relativePath: props.relativePath,
+      fullText,
+      text,
+    });
+  };
+  const handleSaveDraft = (text: string) => {
+    const comment = buildDraftReviewComment(text);
+    if (!comment || !commenting) return false;
+    addReviewComment(commenting.composerDraftTarget, comment);
+    return true;
+  };
+  const handleSaveAndSendDraft = (text: string) => {
+    const comment = buildDraftReviewComment(text);
+    if (!comment || !commenting?.onSendReviewComment) return false;
+    commenting.onSendReviewComment(comment);
+    return true;
   };
   const handleDeleteComment = (commentId: string) => {
     if (!commenting) return;
@@ -1184,9 +1080,7 @@ export function ChunkedMarkdown(props: {
     props.footnotes
       ? `${props.definitions}\0${props.footnotes.stubs}\0${props.footnotes.definitions}\0${props.footnotes.chunkRefs.map((refs) => refs.join(",")).join("|")}`
       : props.definitions
-  }\0${fileComments.map((c) => `${c.id}:${c.startIndex}-${c.endIndex}:${c.text}`).join("|")}\0${
-    visibleDraft ? `${visibleDraft.id}:${visibleDraft.startLine}-${visibleDraft.endLine}` : ""
-  }`;
+  }\0${fileComments.map((c) => `${c.id}:${c.startIndex}-${c.endIndex}:${c.text}`).join("|")}`;
 
   const list = (
     <div
@@ -1278,12 +1172,6 @@ export function ChunkedMarkdown(props: {
               (isLastChunk && anchorLine > item.endLine)
             );
           });
-          const chunkDraft =
-            visibleDraft &&
-            ((visibleDraft.endLine >= item.startLine && visibleDraft.endLine <= item.endLine) ||
-              (isLastChunk && visibleDraft.endLine > item.endLine))
-              ? visibleDraft
-              : null;
           return (
             <ChunkedMarkdownRow
               item={item}
@@ -1294,11 +1182,8 @@ export function ChunkedMarkdown(props: {
               documentNavigation={documentNavigation}
               commenting={commenting}
               chunkComments={chunkComments}
-              chunkDraft={chunkDraft}
               onTaskListChange={onTaskListChange}
               onDeleteComment={handleDeleteComment}
-              onCancelDraft={handleCancelDraft}
-              onSubmitDraft={handleSubmitDraft}
             />
           );
         }}
@@ -1309,6 +1194,18 @@ export function ChunkedMarkdown(props: {
           chunks={selectionChunks}
           disabled={visibleDraft !== null}
           onOpenDraft={handleOpenDraft}
+        />
+      ) : null}
+      {commenting && visibleDraft ? (
+        <MarkdownCommentPopover
+          key={visibleDraft.id}
+          commenting={commenting}
+          relativePath={props.relativePath}
+          draftId={visibleDraft.id}
+          sourceAnchor={visibleDraft.sourceAnchor}
+          onSave={handleSaveDraft}
+          {...(commenting.onSendReviewComment ? { onSaveAndSend: handleSaveAndSendDraft } : {})}
+          onClose={handleCancelDraft}
         />
       ) : null}
     </div>

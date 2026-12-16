@@ -9703,26 +9703,6 @@
   "f0dee97ffafeeb7d": ["Voir le texte cité de l’assistant : ", ["label"]],
   "df82478034ae69c6": "Modifier le commentaire de la citation",
   "5eeb203080dd342c": "Ajouter un commentaire à la citation",
-  "8203f2f0724e25c3": "Commenter le texte sélectionné",
-  "392f151cfaf9c7cc": "Enter pour enregistrer le commentaire de la citation ; Command/Ctrl+Enter pour enregistrer et envoyer ; Shift+Enter pour une nouvelle ligne.",
-  "719979312f837062": "Ajoutez un commentaire facultatif...",
-  "49e356fb6a8bc6f1": ["Enregistrer dans le brouillon (", ["shortcut"], ")"],
-  "5faaba2f94d48413": "Raccourcir le commentaire",
-  "55ea4384a5bea291": "Enregistrer",
-  "b667ece21d884a48": ["Enregistrer et envoyer (", ["shortcut"], ")"],
-  "5b77aa0071e5b735": "Envoyer",
-  "f4238bce6dd83f34": [
-    "Les commentaires peuvent contenir jusqu’à",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " caractères."
-  ],
-  "3c8a9de1773bb67a": "Abandonner votre commentaire ?",
-  "97585565390197f6": "Abandonner",
-  "abac141768d80661": "Continuer la modification",
   "4ba4497d44b69930": "Impossible d’ouvrir la réponse citée",
   "9589508432b3f913": "Cliquez sur la citation pour réessayer.",
   "6d81f52fa8882a54": "Le texte cité a changé",
@@ -10740,6 +10720,25 @@
   "c9036646186708d6": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les tickets.",
   "d11234c744676a1e": ["Afficher ", ["label"]],
   "993dcd04611f9571": "Enregistrer de façon sécurisée",
+  "8203f2f0724e25c3": "Commenter le texte sélectionné",
+  "392f151cfaf9c7cc": "Enter pour enregistrer le commentaire de la citation ; Command/Ctrl+Enter pour enregistrer et envoyer ; Shift+Enter pour une nouvelle ligne.",
+  "719979312f837062": "Ajoutez un commentaire facultatif...",
+  "49e356fb6a8bc6f1": ["Enregistrer dans le brouillon (", ["shortcut"], ")"],
+  "5faaba2f94d48413": "Raccourcir le commentaire",
+  "55ea4384a5bea291": "Enregistrer",
+  "b667ece21d884a48": ["Enregistrer et envoyer (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Envoyer",
+  "b347abf1deedde1c": [
+    "Les commentaires peuvent contenir jusqu’à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " caractères."
+  ],
+  "3c8a9de1773bb67a": "Abandonner votre commentaire ?",
+  "97585565390197f6": "Abandonner",
+  "abac141768d80661": "Continuer la modification",
   "37369a29116b293b": "Retour aux sous-agents",
   "c4e024a0269050de": ["Supprimer la discussion annexe « ", ["title"], " » ?"],
   "a64b88f40d61fcbb": "Cela efface définitivement son historique de conversation.",
@@ -12928,7 +12927,6 @@
   "b75105bef8f564a4": "Affichage des 1 024 premières colonnes. Source et Enregistrer conservent toutes les colonnes.",
   "2a6e1b1f209c3888": "Ce fichier est vide.",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
   "192fc79eb3b5b2cb": "Ce diagramme contient des URL de ressources, du balisage, des métadonnées de nœuds ou une configuration personnalisée. Affichez la source Mermaid pour l’examiner en toute sécurité.",
   "3de9550c8b6d41f4": [
     [

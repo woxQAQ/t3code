@@ -1,11 +1,17 @@
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  FILE_COMMENT_SECTION_TITLE,
+  resolveReviewCommentSectionTitle,
+} from "@t3tools/shared/reviewCommentFormat";
 import { useGT, useMessages } from "gt-react";
-import { MessageSquarePlusIcon } from "lucide-react";
+import { QuoteIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { type DraftId } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
+import { usePortalContainer } from "~/components/ui/portal-container";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
@@ -35,10 +41,17 @@ export interface MarkdownCommentingTarget {
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | null | undefined;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
+  readonly onSendReviewComment?: ((comment: ReviewCommentContext) => void) | undefined;
 }
 
 export interface MarkdownSelectionChunkInfo extends MarkdownSelectionChunk {
   readonly offsetShift: number;
+}
+
+export interface MarkdownCommentSourceAnchor {
+  readonly source: HTMLElement;
+  readonly range: Range;
+  readonly viewport: HTMLElement;
 }
 
 export interface MarkdownCommentSelection {
@@ -47,6 +60,7 @@ export interface MarkdownCommentSelection {
   readonly excerpt: string;
   readonly previewText: string;
   readonly exact: boolean;
+  readonly sourceAnchor?: MarkdownCommentSourceAnchor | undefined;
 }
 
 type ToolbarPlacement = Pick<
@@ -127,9 +141,10 @@ function resolveSelectionLineHint(
 function positionFloatingElement(
   element: HTMLElement,
   placement: ToolbarPlacement,
+  view: Window,
   constrainWidth: boolean,
 ): void {
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const viewport = { width: view.innerWidth, height: view.innerHeight };
   element.style.left = "0px";
   if (constrainWidth) {
     element.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: placement.bounds, viewport })}px`;
@@ -161,17 +176,22 @@ export function buildMarkdownReviewComment(input: {
     });
   }
   const { startLine, endLine } = input.draft;
+  const trimmedText = input.text.trim();
+  const sectionId = `file:${input.relativePath}`;
   const rangeLabel = startLine === endLine ? `L${startLine}` : `L${startLine} to L${endLine}`;
   return {
     id,
-    sectionId: `file:${input.relativePath}`,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
-    sectionTitle: "File comment",
+    sectionId,
+    sectionTitle: resolveReviewCommentSectionTitle({
+      sectionId,
+      sectionTitle: FILE_COMMENT_SECTION_TITLE,
+      text: trimmedText,
+    }),
     filePath: input.relativePath,
     startIndex: Math.max(0, startLine - 1),
     endIndex: Math.max(0, endLine - 1),
     rangeLabel,
-    text: input.text.trim(),
+    text: trimmedText,
     diff: input.draft.excerpt,
     fenceLanguage: inferReviewCommentFenceLanguage(input.relativePath),
   };
@@ -179,8 +199,7 @@ export function buildMarkdownReviewComment(input: {
 
 /**
  * Enables range comments in rendered Markdown previews: selecting any text or paragraph span
- * shows a floating Comment action that opens an inline comment draft directly below the
- * corresponding rendered line/block.
+ * shows a floating Cite action that opens an annotation comment popover anchored to the selection.
  */
 export function MarkdownSelectionCommentLayer({
   containerRef,
@@ -195,8 +214,10 @@ export function MarkdownSelectionCommentLayer({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const view = useOwnerWindow();
+  const portalContainer = usePortalContainer();
   const [selection, setSelection] = useState<ActiveMarkdownSelection | null>(null);
-  const toolbarRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const chunksRef = useRef(chunks);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest chunk metadata available to selectionchange listeners without resubscribing
@@ -207,9 +228,9 @@ export function MarkdownSelectionCommentLayer({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clamps floating button inside viewport before paint
   useLayoutEffect(() => {
     if (toolbarRef.current && selection) {
-      positionFloatingElement(toolbarRef.current, selection.placement, true);
+      positionFloatingElement(toolbarRef.current, selection.placement, view, true);
     }
-  }, [selection]);
+  }, [selection, view]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selection events inside the markdown preview
   useEffect(() => {
@@ -220,7 +241,7 @@ export function MarkdownSelectionCommentLayer({
     }
     const clear = () => setSelection(null);
     const update = () => {
-      const nativeSelection = window.getSelection();
+      const nativeSelection = view.getSelection();
       if (!nativeSelection || nativeSelection.isCollapsed || nativeSelection.rangeCount === 0) {
         clear();
         return;
@@ -276,6 +297,11 @@ export function MarkdownSelectionCommentLayer({
       setSelection({
         ...resolved,
         previewText: selectedText.trim().replace(/\s+/gu, " ").slice(0, 180),
+        sourceAnchor: {
+          source: startHost.host === endHost.host ? startHost.host : container,
+          range: range.cloneRange(),
+          viewport: container,
+        },
         placement: {
           bounds: containerRect,
           selection: { top: rect.top, bottom: rect.bottom },
@@ -292,37 +318,35 @@ export function MarkdownSelectionCommentLayer({
       onDismiss: clear,
     });
     actionsRef.current = actions;
-    document.addEventListener("selectionchange", actions.selectionChanged);
+    view.document.addEventListener("selectionchange", actions.selectionChanged);
     return () => {
-      document.removeEventListener("selectionchange", actions.selectionChanged);
+      view.document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
       actionsRef.current = null;
     };
-  }, [containerRef, disabled]);
+  }, [containerRef, disabled, view]);
 
   const openDraft = () => {
     if (!selection) return;
     actionsRef.current?.cancel();
     const { placement: _placement, ...commentSelection } = selection;
     setSelection(null);
-    window.getSelection()?.removeAllRanges();
+    view.getSelection()?.removeAllRanges();
     onOpenDraft(commentSelection);
   };
 
   if (!selection || disabled) return null;
   const rangeText = formatFileCommentRange(selection.startLine, selection.endLine, messages);
   return createPortal(
-    <Button
+    <div
       ref={toolbarRef}
-      type="button"
-      size="xs"
-      variant="glass"
-      data-markdown-selection-comment-button
-      aria-label={gt`Comment on ${{ range: rangeText }}`}
-      className="fixed z-50 max-w-[calc(100vw-1rem)]"
-      style={{ left: selection.placement.anchorLeft, top: selection.placement.selection.top }}
-      onPointerDown={(event) => event.preventDefault()}
-      onClick={openDraft}
+      role="toolbar"
+      aria-label={gt`Selection actions`}
+      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -332,9 +356,19 @@ export function MarkdownSelectionCommentLayer({
         }
       }}
     >
-      <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
-      <span>{gt`Comment ${{ range: rangeText }}`}</span>
-    </Button>,
-    document.body,
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        data-markdown-selection-comment-button
+        aria-label={gt`Comment on ${{ range: rangeText }}`}
+        onClick={openDraft}
+      >
+        <QuoteIcon aria-hidden="true" />
+        <span>{gt({ context: "verb, button that quotes the selected text" })`Cite`}</span>
+        <span className="font-mono text-2xs text-muted-foreground">{rangeText}</span>
+      </Button>
+    </div>,
+    portalContainer ?? view.document.body,
   );
 }

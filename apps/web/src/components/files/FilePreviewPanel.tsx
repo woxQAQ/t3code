@@ -224,6 +224,7 @@ interface FilePreviewPanelProps {
   /** Retained descendant breadcrumb path after navigating up; see navigateFolder. */
   folderTrail: string | undefined;
   onPendingChange: (relativePath: string, pending: boolean) => void;
+  onSendReviewComment?: ((comment: ReviewCommentContext) => void) | undefined;
   selectedFilePending: boolean;
   workspaceMutationId: string | null;
 }
@@ -1431,6 +1432,7 @@ function RenderedMarkdownSurface({
   workspaceMutationId,
   readOnly,
   onPendingChange,
+  onSendReviewComment,
   documentNavigation,
   revealFragment,
   restoreScrollPosition,
@@ -1443,6 +1445,7 @@ function RenderedMarkdownSurface({
 > & {
   threadRef: ScopedThreadRef;
   readOnly: boolean;
+  onSendReviewComment?: ((comment: ReviewCommentContext) => void) | undefined;
   workspaceMutationId: string | null;
   documentNavigation?: MarkdownDocumentNavigation | undefined;
   revealFragment?: string | null | undefined;
@@ -1477,7 +1480,12 @@ function RenderedMarkdownSurface({
       navigationSource={navigationSource}
       revealRequestId={revealRequestId}
       scrollPositionReaderRef={scrollPositionReaderRef}
-      commenting={{ environmentId, projectId, composerDraftTarget }}
+      commenting={{
+        environmentId,
+        projectId,
+        composerDraftTarget,
+        onSendReviewComment,
+      }}
       onTaskListChange={onTaskListChange}
     />
   );
@@ -1564,6 +1572,7 @@ function FilePreviewPanelContent({
   onNavigateFolder,
   folderTrail,
   onPendingChange,
+  onSendReviewComment,
   selectedFilePending,
   workspaceMutationId,
 }: FilePreviewPanelProps) {
@@ -2394,7 +2403,12 @@ function FilePreviewPanelContent({
               revealRequestId={revealRequestId}
               documentNavigation={documentNavigation}
               scrollPositionReaderRef={scrollPositionReaderRef}
-              commenting={{ environmentId, projectId, composerDraftTarget }}
+              commenting={{
+                environmentId,
+                projectId,
+                composerDraftTarget,
+                onSendReviewComment,
+              }}
               wordWrap={wordWrap}
             />
           ) : relativePath &&
@@ -2472,6 +2486,7 @@ function FilePreviewPanelContent({
                   file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                 }
                 onPendingChange={handlePendingChange}
+                onSendReviewComment={onSendReviewComment}
                 documentNavigation={documentNavigation}
                 revealFragment={revealFragment}
                 restoreScrollPosition={restoreScrollPosition}

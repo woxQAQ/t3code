@@ -1,18 +1,23 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-import appCss from "~/index.css?inline";
+import "~/index.css";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { isMacPlatform } from "~/lib/utils";
+import { RightPanelSheet } from "../RightPanelSheet";
 
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 
 const environmentId = EnvironmentId.make("env-1");
-const threadRef = {
-  environmentId,
-  threadId: ThreadId.make("thread-md-comments"),
-};
+
+function makeThreadRef(suffix: string) {
+  return {
+    environmentId,
+    threadId: ThreadId.make(`thread-md-comments-${suffix}`),
+  };
+}
 
 function selectElementText(element: Element, substring?: string): void {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -36,13 +41,33 @@ function selectElementText(element: Element, substring?: string): void {
   throw new Error(`Could not find text "${substring ?? ""}" inside ${element.tagName}`);
 }
 
+async function openSelectionPopover(target: Element, substring?: string) {
+  selectElementText(target, substring);
+  const citeButton = await vi.waitFor(() => {
+    const btn = document.querySelector<HTMLButtonElement>(
+      "[data-markdown-selection-comment-button]",
+    );
+    expect(btn).not.toBeNull();
+    return btn!;
+  });
+  await userEvent.click(citeButton);
+  const popover = await vi.waitFor(() => {
+    const el = document.querySelector<HTMLElement>("[data-markdown-comment-draft]");
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  const textarea = popover.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Comment on selected text"]',
+  )!;
+  expect(textarea).not.toBeNull();
+  return { citeButton, popover, textarea };
+}
+
 describe("ChunkedMarkdown inline comments", () => {
-  it("renders draft and submitted comments directly below the corresponding paragraph, list item, table row, and duplicate paragraph", async () => {
+  it("opens a floating popover with highlight and anchors submitted comments below paragraph, list item, table row, and duplicate paragraph", async () => {
+    const threadRef = makeThreadRef("anchoring");
     useComposerDraftStore.getState().clearDraftThread(threadRef);
-    const style = document.createElement("style");
-    style.textContent = appCss;
-    document.head.append(style);
-    using _style = { [Symbol.dispose]: () => style.remove() };
+    const onSendReviewComment = vi.fn();
 
     const contents = [
       "# Guide",
@@ -68,7 +93,7 @@ describe("ChunkedMarkdown inline comments", () => {
     const split = splitMarkdown(contents);
     expect(split.chunks).toHaveLength(1);
 
-    await using screen = await render(
+    await using _screen = await render(
       <div style={{ height: 900, width: 760, display: "flex", flexDirection: "column" }}>
         <ChunkedMarkdown
           {...split}
@@ -79,6 +104,7 @@ describe("ChunkedMarkdown inline comments", () => {
           commenting={{
             environmentId,
             composerDraftTarget: threadRef,
+            onSendReviewComment,
           }}
         />
       </div>,
@@ -93,7 +119,7 @@ describe("ChunkedMarkdown inline comments", () => {
     const list = document.querySelector<HTMLUListElement>(".chat-markdown > ul")!;
     expect(list).not.toBeNull();
 
-    // 1. Select text in the first paragraph and open the draft inline directly below it.
+    // 1. Select text in the first paragraph -> toolbar shows Cite + L3, clicking opens a floating popover (no inline slot yet).
     selectElementText(firstParagraph!, "repeated phrase");
     const commentButton = await vi.waitFor(() => {
       const btn = document.querySelector<HTMLButtonElement>(
@@ -102,6 +128,7 @@ describe("ChunkedMarkdown inline comments", () => {
       expect(btn).not.toBeNull();
       return btn!;
     });
+    expect(commentButton.textContent).toContain("Cite");
     expect(commentButton.textContent).toContain("L3");
     await userEvent.click(commentButton);
 
@@ -110,27 +137,36 @@ describe("ChunkedMarkdown inline comments", () => {
       expect(box).not.toBeNull();
       return box!;
     });
-    // Draft must be mounted in a slot immediately after the first paragraph (BEFORE the list!).
-    const draftSlot = firstParagraph!.nextElementSibling as HTMLElement | null;
-    expect(draftSlot?.hasAttribute("data-markdown-comment-slot")).toBe(true);
-    expect(draftSlot?.contains(draftBox)).toBe(true);
-    expect(draftSlot!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      list.getBoundingClientRect().top + 2,
-    );
+    expect(firstParagraph!.nextElementSibling).toBe(list);
+    expect(document.querySelector("[data-markdown-comment-slot]")).toBeNull();
+    if (typeof window.Highlight === "function" && window.CSS?.highlights) {
+      expect(document.body.hasAttribute("data-citation-comment-highlights")).toBe(true);
+      expect(window.CSS.highlights.get("t3-assistant-citation-comment")?.size).toBe(1);
+    }
 
-    // 2. Submit the comment and verify it stays directly below the first paragraph.
-    const textarea = draftBox.querySelector<HTMLTextAreaElement>("textarea")!;
+    const textarea = draftBox.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Comment on selected text"]',
+    )!;
+    expect(textarea.placeholder).toBe("Add an optional comment...");
+    const saveButton = page.getByRole("button", { name: "Save" });
+    const sendButton = page.getByRole("button", { name: "Send" });
+    await expect.element(saveButton).toBeEnabled();
+    await expect.element(sendButton).toBeEnabled();
+
+    // 2. Submit the comment and verify the popover & highlight close and the card anchors directly below the first paragraph.
     await userEvent.fill(textarea, "Clarify this opening sentence");
-    await userEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await userEvent.click(saveButton);
 
     await vi.waitFor(() => {
       expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+      if (typeof window.Highlight === "function" && window.CSS?.highlights) {
+        expect(document.body.hasAttribute("data-citation-comment-highlights")).toBe(false);
+      }
       const slot = firstParagraph!.nextElementSibling as HTMLElement | null;
       expect(slot?.hasAttribute("data-markdown-comment-slot")).toBe(true);
       expect(slot?.textContent).toContain("Clarify this opening sentence");
       expect(slot?.textContent).toContain("L3");
     });
-    // Must not render in the bottom fallback container.
     expect(document.querySelector("[data-markdown-comment-fallback]")).toBeNull();
 
     // 3. Select the same duplicate phrase in the SECOND paragraph (L18) and confirm it anchors below paragraph 2 (not L3!).
@@ -150,7 +186,7 @@ describe("ChunkedMarkdown inline comments", () => {
       return box!;
     });
     await userEvent.fill(secondDraft.querySelector("textarea")!, "Update closing note");
-    await userEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() => {
       const slot2 = secondParagraph!.nextElementSibling as HTMLElement | null;
@@ -179,7 +215,7 @@ describe("ChunkedMarkdown inline comments", () => {
       return box!;
     });
     await userEvent.fill(rowDraft.querySelector("textarea")!, "Check row-one value");
-    await userEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() => {
       const commentRow = rowOne!.nextElementSibling as HTMLElement | null;
@@ -208,7 +244,7 @@ describe("ChunkedMarkdown inline comments", () => {
       return box!;
     });
     await userEvent.fill(listDraft.querySelector("textarea")!, "Parent item note");
-    await userEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() => {
       const slotBeforeNested = nestedList.previousElementSibling as HTMLElement | null;
@@ -224,5 +260,230 @@ describe("ChunkedMarkdown inline comments", () => {
     await vi.waitFor(() => {
       expect(firstParagraph!.nextElementSibling).toBe(list);
     });
+    expect(onSendReviewComment).not.toHaveBeenCalled();
+  });
+
+  it("saves an optional empty comment as a file excerpt without rendering an inline card", async () => {
+    const threadRef = makeThreadRef("optional-empty");
+    useComposerDraftStore.getState().clearDraftThread(threadRef);
+    const split = splitMarkdown("Alpha line.\n\nBeta line.");
+
+    await using _screen = await render(
+      <div style={{ height: 500, width: 700, display: "flex", flexDirection: "column" }}>
+        <ChunkedMarkdown
+          {...split}
+          cwd="/workspace"
+          relativePath="docs/notes.md"
+          threadRef={threadRef}
+          workspaceMutationId={null}
+          commenting={{
+            environmentId,
+            composerDraftTarget: threadRef,
+          }}
+        />
+      </div>,
+    );
+
+    const paragraph = await vi.waitFor(() => {
+      const el = document.querySelector<HTMLParagraphElement>(".chat-markdown > p");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const { textarea } = await openSelectionPopover(paragraph, "Alpha line.");
+    textarea.focus();
+    await userEvent.keyboard("{Enter}");
+
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+      const comments =
+        useComposerDraftStore.getState().getComposerDraft(threadRef)?.reviewComments ?? [];
+      expect(comments).toHaveLength(1);
+      expect(comments[0]).toMatchObject({
+        filePath: "docs/notes.md",
+        sectionId: "file:docs/notes.md",
+        sectionTitle: "File excerpt",
+        rangeLabel: "L1",
+        text: "",
+      });
+    });
+    expect(document.querySelector("[data-markdown-comment-slot]")).toBeNull();
+  });
+
+  it("supports Save and Send via both the Send button and Mod+Enter", async () => {
+    const threadRef = makeThreadRef("send");
+    useComposerDraftStore.getState().clearDraftThread(threadRef);
+    const onSendReviewComment = vi.fn();
+    const split = splitMarkdown("First line.\n\nSecond line.");
+
+    await using _screen = await render(
+      <div style={{ height: 500, width: 700, display: "flex", flexDirection: "column" }}>
+        <ChunkedMarkdown
+          {...split}
+          cwd="/workspace"
+          relativePath="docs/send.md"
+          threadRef={threadRef}
+          workspaceMutationId={null}
+          commenting={{
+            environmentId,
+            composerDraftTarget: threadRef,
+            onSendReviewComment,
+          }}
+        />
+      </div>,
+    );
+
+    const paragraphs = await vi.waitFor(() => {
+      const els = [...document.querySelectorAll<HTMLParagraphElement>(".chat-markdown > p")];
+      expect(els).toHaveLength(2);
+      return els;
+    });
+
+    const first = await openSelectionPopover(paragraphs[0]!, "First line.");
+    await userEvent.fill(first.textarea, "Tighten this intro");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+      expect(onSendReviewComment).toHaveBeenCalledTimes(1);
+    });
+    expect(onSendReviewComment.mock.calls[0]?.[0]).toMatchObject({
+      filePath: "docs/send.md",
+      rangeLabel: "L1",
+      text: "Tighten this intro",
+    });
+
+    const second = await openSelectionPopover(paragraphs[1]!, "Second line.");
+    second.textarea.focus();
+    await userEvent.keyboard(
+      isMacPlatform(navigator.platform) ? "{Meta>}{Enter}{/Meta}" : "{Control>}{Enter}{/Control}",
+    );
+
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+      expect(onSendReviewComment).toHaveBeenCalledTimes(2);
+    });
+    expect(onSendReviewComment.mock.calls[1]?.[0]).toMatchObject({
+      filePath: "docs/send.md",
+      sectionTitle: "File excerpt",
+      rangeLabel: "L3",
+      text: "",
+    });
+  });
+
+  it("confirms before discarding a typed comment and keeps RightPanelSheet open on Escape", async () => {
+    const threadRef = makeThreadRef("escape-sheet");
+    useComposerDraftStore.getState().clearDraftThread(threadRef);
+    const onCloseSheet = vi.fn();
+    const split = splitMarkdown("Sheet paragraph.");
+
+    await using _screen = await render(
+      <RightPanelSheet animationDurationMs={0} open onClose={onCloseSheet}>
+        <div style={{ height: 500, width: 420, display: "flex", flexDirection: "column" }}>
+          <ChunkedMarkdown
+            {...split}
+            cwd="/workspace"
+            relativePath="docs/sheet.md"
+            threadRef={threadRef}
+            workspaceMutationId={null}
+            commenting={{
+              environmentId,
+              composerDraftTarget: threadRef,
+            }}
+          />
+        </div>
+      </RightPanelSheet>,
+    );
+
+    const paragraph = await vi.waitFor(() => {
+      const el = document.querySelector<HTMLParagraphElement>(".chat-markdown > p");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    const first = await openSelectionPopover(paragraph, "Sheet paragraph.");
+    await userEvent.fill(first.textarea, "Needs clarification");
+    first.textarea.focus();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("Discard your comment?")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+    expect(onCloseSheet).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("Discard your comment?")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(first.textarea);
+    expect(onCloseSheet).not.toHaveBeenCalled();
+
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+    });
+    expect(
+      useComposerDraftStore.getState().getComposerDraft(threadRef)?.reviewComments ?? [],
+    ).toEqual([]);
+    expect(onCloseSheet).not.toHaveBeenCalled();
+
+    // Clean Escape closes only the popover, not the enclosing RightPanelSheet.
+    const clean = await openSelectionPopover(paragraph, "Sheet paragraph.");
+    clean.textarea.focus();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+    });
+    expect(onCloseSheet).not.toHaveBeenCalled();
+  });
+
+  it("auto-saves non-empty drafts and dismisses empty drafts on outside click", async () => {
+    const threadRef = makeThreadRef("outside-click");
+    useComposerDraftStore.getState().clearDraftThread(threadRef);
+    const split = splitMarkdown("First outside line.\n\nSecond outside line.");
+
+    await using _screen = await render(
+      <div>
+        <button type="button">Outside target</button>
+        <div style={{ height: 500, width: 700, display: "flex", flexDirection: "column" }}>
+          <ChunkedMarkdown
+            {...split}
+            cwd="/workspace"
+            relativePath="docs/outside.md"
+            threadRef={threadRef}
+            workspaceMutationId={null}
+            commenting={{
+              environmentId,
+              composerDraftTarget: threadRef,
+            }}
+          />
+        </div>
+      </div>,
+    );
+
+    const paragraphs = await vi.waitFor(() => {
+      const els = [...document.querySelectorAll<HTMLParagraphElement>(".chat-markdown > p")];
+      expect(els).toHaveLength(2);
+      return els;
+    });
+
+    await openSelectionPopover(paragraphs[0]!, "First outside line.");
+    await userEvent.click(page.getByRole("button", { name: "Outside target" }));
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+    });
+    expect(
+      useComposerDraftStore.getState().getComposerDraft(threadRef)?.reviewComments ?? [],
+    ).toEqual([]);
+
+    const second = await openSelectionPopover(paragraphs[1]!, "Second outside line.");
+    await userEvent.fill(second.textarea, "Saved on blur");
+    await userEvent.click(page.getByRole("button", { name: "Outside target" }));
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-markdown-comment-draft]")).toBeNull();
+      const slot = paragraphs[1]!.nextElementSibling as HTMLElement | null;
+      expect(slot?.hasAttribute("data-markdown-comment-slot")).toBe(true);
+      expect(slot?.textContent).toContain("Saved on blur");
+    });
+    expect(
+      useComposerDraftStore.getState().getComposerDraft(threadRef)?.reviewComments,
+    ).toHaveLength(1);
   });
 });

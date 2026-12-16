@@ -9593,26 +9593,6 @@
   "f0dee97ffafeeb7d": ["Visa citerad assistenttext: ", ["label"]],
   "df82478034ae69c6": "Redigera citatkommentar",
   "5eeb203080dd342c": "Lägg till kommentar till citatet",
-  "8203f2f0724e25c3": "Kommentera markerad text",
-  "392f151cfaf9c7cc": "Enter för att spara citatkommentaren; Command/Ctrl+Enter för att spara och skicka; Shift+Enter för ny rad.",
-  "719979312f837062": "Lägg till en valfri kommentar...",
-  "49e356fb6a8bc6f1": ["Spara i inmatningsfältet (", ["shortcut"], ")"],
-  "5faaba2f94d48413": "Korta ned kommentaren",
-  "55ea4384a5bea291": "Spara",
-  "b667ece21d884a48": ["Spara och skicka (", ["shortcut"], ")"],
-  "5b77aa0071e5b735": "Skicka",
-  "f4238bce6dd83f34": [
-    "Kommentarer får innehålla högst",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " tecken."
-  ],
-  "3c8a9de1773bb67a": "Kasta din kommentar?",
-  "97585565390197f6": "Kasta",
-  "abac141768d80661": "Fortsätt redigera",
   "4ba4497d44b69930": "Kunde inte öppna det citerade svaret",
   "9589508432b3f913": "Klicka på citatet för att försöka igen.",
   "6d81f52fa8882a54": "Den citerade texten har ändrats",
@@ -10624,6 +10604,25 @@
   "c9036646186708d6": "Uppdatera T3 Code-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
   "993dcd04611f9571": "Spara säkert",
+  "8203f2f0724e25c3": "Kommentera markerad text",
+  "392f151cfaf9c7cc": "Enter för att spara citatkommentaren; Command/Ctrl+Enter för att spara och skicka; Shift+Enter för ny rad.",
+  "719979312f837062": "Lägg till en valfri kommentar...",
+  "49e356fb6a8bc6f1": ["Spara i inmatningsfältet (", ["shortcut"], ")"],
+  "5faaba2f94d48413": "Korta ned kommentaren",
+  "55ea4384a5bea291": "Spara",
+  "b667ece21d884a48": ["Spara och skicka (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Skicka",
+  "b347abf1deedde1c": [
+    "Kommentarer får innehålla högst ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tecken."
+  ],
+  "3c8a9de1773bb67a": "Kasta din kommentar?",
+  "97585565390197f6": "Kasta",
+  "abac141768d80661": "Fortsätt redigera",
   "37369a29116b293b": "Tillbaka till subagenter",
   "c4e024a0269050de": ["Ta bort sidochatten ”", ["title"], "”?"],
   "a64b88f40d61fcbb": "Det här rensar dess konversationshistorik permanent.",
@@ -12798,7 +12797,6 @@
   "b75105bef8f564a4": "Visar de första 1 024 kolumnerna. Källa och Spara behåller alla kolumner.",
   "2a6e1b1f209c3888": "Den här filen är tom.",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
   "192fc79eb3b5b2cb": "Det här diagrammet innehåller resurs-URL:er, markup, nodmetadata eller anpassad konfiguration. Visa Mermaid-källan för att granska det säkert.",
   "3de9550c8b6d41f4": [
     [

@@ -17,6 +17,7 @@ import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
+import type { ReviewCommentContext } from "../../reviewCommentContext";
 import type { ShortcutMatchContext } from "../../keybindings";
 import { trackRequiredChunkLoad } from "../../lib/chunkReloadGuard";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
@@ -75,6 +76,7 @@ interface RightPanelFileProps {
   readonly pendingSurfaceIds: ReadonlySet<string>;
   readonly onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
+  readonly onSendReviewComment?: ((comment: ReviewCommentContext) => void) | undefined;
 }
 
 export function RightPanelSurfaceContent(props: {
@@ -370,6 +372,7 @@ export function RightPanelSurfaceContent(props: {
             }
             folderTrail={surface.folderTrail}
             onPendingChange={files.onPendingChange}
+            onSendReviewComment={files.onSendReviewComment}
             selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
             workspaceMutationId={props.workspaceMutationId}
           />

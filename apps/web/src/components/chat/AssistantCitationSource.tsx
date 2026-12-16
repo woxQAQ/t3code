@@ -8,6 +8,7 @@ import {
 } from "~/lib/assistantTextSelection";
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
+import { registerCommentHighlightRange } from "~/lib/commentHighlight";
 import { observeResize } from "~/lib/observeResize";
 
 const CITATION_PULSE_DURATION_MS = 650;
@@ -17,9 +18,6 @@ const CITATION_HIGHLIGHT_TOTAL_MS =
   1.5 * CITATION_PULSE_DURATION_MS + CITATION_HIGHLIGHT_HOLD_MS + CITATION_HIGHLIGHT_FADE_MS;
 const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
 const CITATION_HIGHLIGHT_PEAK = 0.45;
-const COMMENT_HIGHLIGHT_NAME = "t3-assistant-citation-comment";
-/** The body belongs to this window. A pop-out mirrors the main window's root attributes. */
-const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
 
 export function observeAssistantCitationCommentSource({
   anchor,
@@ -31,10 +29,7 @@ export function observeAssistantCitationCommentSource({
   onUnavailable: () => void;
 }): () => void {
   const { source, range, viewport } = anchor;
-  const view = source.ownerDocument.defaultView;
-  const registry = view?.CSS?.highlights;
-  const body = source.ownerDocument.body;
-  let highlight: Highlight | null = null;
+  let releaseHighlight: (() => void) | null = null;
   let stopped = false;
   const observer = new MutationObserver((records) => {
     if (stopped) return;
@@ -45,12 +40,8 @@ export function observeAssistantCitationCommentSource({
     if (stopped) return;
     stopped = true;
     observer.disconnect();
-    if (!highlight) return;
-    highlight.delete(range);
-    if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
-      registry.delete(COMMENT_HIGHLIGHT_NAME);
-      body.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
-    }
+    releaseHighlight?.();
+    releaseHighlight = null;
   };
   const unavailable = () => {
     if (stopped) return;
@@ -80,15 +71,7 @@ export function observeAssistantCitationCommentSource({
   };
 
   if (!validate(false)) return dispose;
-  if (view?.Highlight && registry) {
-    const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
-    highlight = existing ?? new view.Highlight();
-    highlight.add(range);
-    if (!existing) {
-      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
-      body.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
-    }
-  }
+  releaseHighlight = registerCommentHighlightRange(source.ownerDocument, range);
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
   return dispose;
 }

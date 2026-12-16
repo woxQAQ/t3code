@@ -9677,26 +9677,6 @@
   "f0dee97ffafeeb7d": ["Ver o texto citado do assistente: ", ["label"]],
   "df82478034ae69c6": "Editar comentário da citação",
   "5eeb203080dd342c": "Adicionar comentário à citação",
-  "8203f2f0724e25c3": "Comentar o texto selecionado",
-  "392f151cfaf9c7cc": "Enter para salvar o comentário da citação; Command/Ctrl+Enter para salvar e enviar; Shift+Enter para nova linha.",
-  "719979312f837062": "Adicione um comentário opcional...",
-  "49e356fb6a8bc6f1": ["Salvar no editor (", ["shortcut"], ")"],
-  "5faaba2f94d48413": "Encurtar comentário",
-  "55ea4384a5bea291": "Salvar",
-  "b667ece21d884a48": ["Salvar e enviar (", ["shortcut"], ")"],
-  "5b77aa0071e5b735": "Enviar",
-  "f4238bce6dd83f34": [
-    "Comentários podem ter até",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " caracteres."
-  ],
-  "3c8a9de1773bb67a": "Descartar seu comentário?",
-  "97585565390197f6": "Descartar",
-  "abac141768d80661": "Continuar editando",
   "4ba4497d44b69930": "Não foi possível abrir a resposta citada",
   "9589508432b3f913": "Clique na citação para tentar novamente.",
   "6d81f52fa8882a54": "O texto citado mudou",
@@ -10700,6 +10680,25 @@
   "c9036646186708d6": "Atualize o servidor do T3 Code deste ambiente para navegar pelas issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
   "993dcd04611f9571": "Salvar com segurança",
+  "8203f2f0724e25c3": "Comentar o texto selecionado",
+  "392f151cfaf9c7cc": "Enter para salvar o comentário da citação; Command/Ctrl+Enter para salvar e enviar; Shift+Enter para nova linha.",
+  "719979312f837062": "Adicione um comentário opcional...",
+  "49e356fb6a8bc6f1": ["Salvar no editor (", ["shortcut"], ")"],
+  "5faaba2f94d48413": "Encurtar comentário",
+  "55ea4384a5bea291": "Salvar",
+  "b667ece21d884a48": ["Salvar e enviar (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Enviar",
+  "b347abf1deedde1c": [
+    "Comentários podem ter até ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " caracteres."
+  ],
+  "3c8a9de1773bb67a": "Descartar seu comentário?",
+  "97585565390197f6": "Descartar",
+  "abac141768d80661": "Continuar editando",
   "37369a29116b293b": "Voltar para subagentes",
   "c4e024a0269050de": ["Excluir o chat paralelo \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Isso apaga permanentemente o histórico dele.",
@@ -12886,7 +12885,6 @@
   "b75105bef8f564a4": "Mostrando as primeiras 1.024 colunas. O código-fonte e o arquivo salvo mantêm todas as colunas.",
   "2a6e1b1f209c3888": "Este arquivo está vazio.",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
   "192fc79eb3b5b2cb": "Este diagrama contém URLs de recursos, markup, metadados de nós ou configuração personalizada. Mostre o código Mermaid para inspecioná-lo com segurança.",
   "3de9550c8b6d41f4": [
     [

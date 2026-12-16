@@ -72,7 +72,9 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
   if (file === "too-large" || file === "failed") return <PlainViewer {...props} />;
   const sourceCommenting: SourcePreviewCommentingTarget | undefined = props.commenting
     ? {
-        ...props.commenting,
+        environmentId: props.commenting.environmentId,
+        projectId: props.commenting.projectId,
+        composerDraftTarget: props.commenting.composerDraftTarget,
         filePath: props.name,
       }
     : undefined;

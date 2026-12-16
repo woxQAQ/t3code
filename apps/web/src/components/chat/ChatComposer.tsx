@@ -411,6 +411,7 @@ export interface ChatComposerHandle {
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
+  submitDraft: () => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
@@ -4118,6 +4119,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         focusComposer();
         return true;
       },
+      submitDraft: () => {
+        if (activePendingProgress === null) {
+          const livePrompt = useComposerDraftStore
+            .getState()
+            .getComposerDraft(composerDraftTarget)?.prompt;
+          if (livePrompt !== undefined && livePrompt !== promptRef.current) {
+            promptRef.current = livePrompt;
+          }
+        }
+        return submitCitationAndSendStable();
+      },
       openModelPicker: openModelPickerStable,
       stepReasoningEffort: (direction) => {
         if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
@@ -4264,7 +4276,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         files: composerFilesRef.current,
         terminalContexts: composerTerminalContextsRef.current,
         previewAnnotations: composerPreviewAnnotations,
-        reviewComments: composerReviewComments,
+        reviewComments:
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.reviewComments ??
+          composerReviewComments,
         threadContexts: composerThreadContexts,
         environmentContexts: composerEnvironmentContexts,
         selectedPromptEffort,

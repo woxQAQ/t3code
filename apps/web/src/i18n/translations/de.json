@@ -9725,26 +9725,6 @@
   "f0dee97ffafeeb7d": ["Zitierten Assistententext anzeigen: ", ["label"]],
   "df82478034ae69c6": "Zitatkommentar bearbeiten",
   "5eeb203080dd342c": "Kommentar zum Zitat hinzufügen",
-  "8203f2f0724e25c3": "Ausgewählten Text kommentieren",
-  "392f151cfaf9c7cc": "Enter speichert den Zitatkommentar; Command/Ctrl+Enter speichert und sendet; Shift+Enter für eine neue Zeile.",
-  "719979312f837062": "Optionalen Kommentar hinzufügen...",
-  "49e356fb6a8bc6f1": ["Im Eingabefeld speichern (", ["shortcut"], ")"],
-  "5faaba2f94d48413": "Kommentar kürzen",
-  "55ea4384a5bea291": "Speichern",
-  "b667ece21d884a48": ["Speichern und senden (", ["shortcut"], ")"],
-  "5b77aa0071e5b735": "Senden",
-  "f4238bce6dd83f34": [
-    "Kommentare können bis zu",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " Zeichen enthalten."
-  ],
-  "3c8a9de1773bb67a": "Kommentar verwerfen?",
-  "97585565390197f6": "Verwerfen",
-  "abac141768d80661": "Weiter bearbeiten",
   "4ba4497d44b69930": "Die zitierte Antwort konnte nicht geöffnet werden",
   "9589508432b3f913": "Klicke auf das Zitat, um es erneut zu versuchen.",
   "6d81f52fa8882a54": "Der zitierte Text hat sich geändert",
@@ -10769,6 +10749,25 @@
   "c9036646186708d6": "Aktualisiere den T3-Code-Server dieser Umgebung, um Issues zu durchsuchen.",
   "d11234c744676a1e": [["label"], " anzeigen"],
   "993dcd04611f9571": "Sicher speichern",
+  "8203f2f0724e25c3": "Ausgewählten Text kommentieren",
+  "392f151cfaf9c7cc": "Enter speichert den Zitatkommentar; Command/Ctrl+Enter speichert und sendet; Shift+Enter für eine neue Zeile.",
+  "719979312f837062": "Optionalen Kommentar hinzufügen...",
+  "49e356fb6a8bc6f1": ["Im Eingabefeld speichern (", ["shortcut"], ")"],
+  "5faaba2f94d48413": "Kommentar kürzen",
+  "55ea4384a5bea291": "Speichern",
+  "b667ece21d884a48": ["Speichern und senden (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Senden",
+  "b347abf1deedde1c": [
+    "Kommentare können bis zu ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Zeichen enthalten."
+  ],
+  "3c8a9de1773bb67a": "Kommentar verwerfen?",
+  "97585565390197f6": "Verwerfen",
+  "abac141768d80661": "Weiter bearbeiten",
   "37369a29116b293b": "Zurück zu Subagenten",
   "c4e024a0269050de": ["Nebenchat „", ["title"], "“ löschen?"],
   "a64b88f40d61fcbb": "Dadurch wird sein Gesprächsverlauf dauerhaft gelöscht.",
@@ -12977,7 +12976,6 @@
   "b75105bef8f564a4": "Die ersten 1.024 Spalten werden angezeigt. Quelltext und Speichern behalten alle Spalten.",
   "2a6e1b1f209c3888": "Diese Datei ist leer.",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
   "192fc79eb3b5b2cb": "Dieses Diagramm enthält Ressourcen-URLs, Markup, Knotenmetadaten oder eine benutzerdefinierte Konfiguration. Zeige den Mermaid-Quelltext an, um es sicher zu prüfen.",
   "3de9550c8b6d41f4": [
     [

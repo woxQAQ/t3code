@@ -9495,26 +9495,6 @@
   "f0dee97ffafeeb7d": ["View cited assistant text: ", ["label"]],
   "df82478034ae69c6": "Edit citation comment",
   "5eeb203080dd342c": "Add comment to citation",
-  "8203f2f0724e25c3": "Comment on selected text",
-  "392f151cfaf9c7cc": "Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.",
-  "719979312f837062": "Add an optional comment...",
-  "49e356fb6a8bc6f1": ["Save to composer (", ["shortcut"], ")"],
-  "5faaba2f94d48413": "Shorten comment",
-  "55ea4384a5bea291": "Save",
-  "b667ece21d884a48": ["Save and send (", ["shortcut"], ")"],
-  "5b77aa0071e5b735": "Send",
-  "f4238bce6dd83f34": [
-    "Comments can contain up to",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " characters."
-  ],
-  "3c8a9de1773bb67a": "Discard your comment?",
-  "97585565390197f6": "Discard",
-  "abac141768d80661": "Keep editing",
   "4ba4497d44b69930": "Could not open the cited response",
   "9589508432b3f913": "Click the citation to try again.",
   "6d81f52fa8882a54": "The quoted text has changed",
@@ -10503,6 +10483,25 @@
   "c9036646186708d6": "Update this environment's T3 Code server to browse issues.",
   "d11234c744676a1e": ["Show ", ["label"]],
   "993dcd04611f9571": "Save securely",
+  "8203f2f0724e25c3": "Comment on selected text",
+  "392f151cfaf9c7cc": "Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.",
+  "719979312f837062": "Add an optional comment...",
+  "49e356fb6a8bc6f1": ["Save to composer (", ["shortcut"], ")"],
+  "5faaba2f94d48413": "Shorten comment",
+  "55ea4384a5bea291": "Save",
+  "b667ece21d884a48": ["Save and send (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Send",
+  "b347abf1deedde1c": [
+    "Comments can contain up to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " characters."
+  ],
+  "3c8a9de1773bb67a": "Discard your comment?",
+  "97585565390197f6": "Discard",
+  "abac141768d80661": "Keep editing",
   "37369a29116b293b": "Back to subagents",
   "c4e024a0269050de": ["Delete side chat \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "This permanently clears its conversation history.",
@@ -12653,7 +12652,6 @@
   "b75105bef8f564a4": "Showing the first 1,024 columns. Source and Save retain every column.",
   "2a6e1b1f209c3888": "This file is empty.",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
   "192fc79eb3b5b2cb": "This diagram contains resource URLs, markup, node metadata, or custom configuration. Show Mermaid source to inspect it safely.",
   "3de9550c8b6d41f4": [
     [

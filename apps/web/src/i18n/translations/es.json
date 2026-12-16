@@ -9645,26 +9645,6 @@
   "f0dee97ffafeeb7d": ["Ver el texto citado del asistente: ", ["label"]],
   "df82478034ae69c6": "Editar comentario de la cita",
   "5eeb203080dd342c": "Añadir comentario a la cita",
-  "8203f2f0724e25c3": "Comentar el texto seleccionado",
-  "392f151cfaf9c7cc": "Enter para guardar el comentario de la cita; Command/Ctrl+Enter para guardar y enviar; Shift+Enter para una línea nueva.",
-  "719979312f837062": "Añade un comentario opcional...",
-  "49e356fb6a8bc6f1": ["Guardar en el editor (", ["shortcut"], ")"],
-  "5faaba2f94d48413": "Acortar comentario",
-  "55ea4384a5bea291": "Guardar",
-  "b667ece21d884a48": ["Guardar y enviar (", ["shortcut"], ")"],
-  "5b77aa0071e5b735": "Enviar",
-  "f4238bce6dd83f34": [
-    "Los comentarios pueden tener hasta",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " caracteres."
-  ],
-  "3c8a9de1773bb67a": "¿Descartar tu comentario?",
-  "97585565390197f6": "Descartar",
-  "abac141768d80661": "Seguir editando",
   "4ba4497d44b69930": "No se pudo abrir la respuesta citada",
   "9589508432b3f913": "Haz clic en la cita para volver a intentarlo.",
   "6d81f52fa8882a54": "El texto citado ha cambiado",
@@ -10667,6 +10647,25 @@
   "c9036646186708d6": "Actualiza el servidor de T3 Code de este entorno para explorar issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
   "993dcd04611f9571": "Guardar de forma segura",
+  "8203f2f0724e25c3": "Comentar el texto seleccionado",
+  "392f151cfaf9c7cc": "Enter para guardar el comentario de la cita; Command/Ctrl+Enter para guardar y enviar; Shift+Enter para una línea nueva.",
+  "719979312f837062": "Añade un comentario opcional...",
+  "49e356fb6a8bc6f1": ["Guardar en el editor (", ["shortcut"], ")"],
+  "5faaba2f94d48413": "Acortar comentario",
+  "55ea4384a5bea291": "Guardar",
+  "b667ece21d884a48": ["Guardar y enviar (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Enviar",
+  "b347abf1deedde1c": [
+    "Los comentarios pueden tener hasta ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " caracteres."
+  ],
+  "3c8a9de1773bb67a": "¿Descartar tu comentario?",
+  "97585565390197f6": "Descartar",
+  "abac141768d80661": "Seguir editando",
   "37369a29116b293b": "Volver a subagentes",
   "c4e024a0269050de": ["¿Eliminar el chat lateral \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Esto borra de forma permanente su historial de conversación.",
@@ -12852,7 +12851,6 @@
   "b75105bef8f564a4": "Se muestran las primeras 1024 columnas. El código fuente y Guardar conservan todas las columnas.",
   "2a6e1b1f209c3888": "Este archivo está vacío.",
   "4638e55382990dda": ["Comment on ", ["range"]],
-  "dbc8229ea4b8ff3a": ["Comment ", ["range"]],
   "192fc79eb3b5b2cb": "Este diagrama contiene URL de recursos, marcado, metadatos de nodos o configuración personalizada. Muestra el código fuente de Mermaid para inspeccionarlo de forma segura.",
   "3de9550c8b6d41f4": [
     [
