@@ -68,7 +68,6 @@ stdenvNoCC.mkDerivation {
       # Manager copies it. Electron traps on startup if Frameworks resolves into
       # a different app bundle.
       cp -a "$sourceApp/Contents/Frameworks" "$targetApp/Contents/Frameworks"
-      shopt -s nullglob
       helpers=("$targetApp/Contents/Frameworks"/*.app/Contents/MacOS/*)
       (( ''${#helpers[@]} > 0 ))
       for helper in "''${helpers[@]}"; do
@@ -82,7 +81,6 @@ stdenvNoCC.mkDerivation {
           ln -s "$(realpath "$item")" "$targetApp/Contents/Resources/$name"
         fi
       done
-      shopt -u nullglob
       install -Dm755 "$sourceApp/Contents/MacOS/${t3code-unwrapped.appName}" \
         "$targetApp/Contents/MacOS/.${t3code-unwrapped.appName}-wrapped"
       makeWrapper "$targetApp/Contents/MacOS/.${t3code-unwrapped.appName}-wrapped" \
