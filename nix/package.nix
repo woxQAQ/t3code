@@ -64,8 +64,16 @@ stdenvNoCC.mkDerivation {
       if [[ -f "$sourceApp/Contents/PkgInfo" ]]; then
         cp --no-preserve=mode "$sourceApp/Contents/PkgInfo" "$targetApp/Contents/PkgInfo"
       fi
-      ln -s "$sourceApp/Contents/Frameworks" "$targetApp/Contents/Frameworks"
+      # The launcher always executes Electron in this bundle, even after Home
+      # Manager copies it. Electron traps on startup if Frameworks resolves into
+      # a different app bundle.
+      cp -a "$sourceApp/Contents/Frameworks" "$targetApp/Contents/Frameworks"
       shopt -s nullglob
+      helpers=("$targetApp/Contents/Frameworks"/*.app/Contents/MacOS/*)
+      (( ''${#helpers[@]} > 0 ))
+      for helper in "''${helpers[@]}"; do
+        test -x "$helper"
+      done
       for item in "$sourceApp/Contents/Resources"/*; do
         name=$(basename "$item")
         if [[ "$name" == "icon.icns" ]]; then

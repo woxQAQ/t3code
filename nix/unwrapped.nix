@@ -22,9 +22,11 @@
   rustPlatform,
   versionCheckHook,
   vulkan-loader,
+  apple-sdk_26,
   cctools,
   darwin,
   libicns,
+  swift,
   xcbuild,
   t3code-material-icons,
   versionInfo ? import ./version.nix,
@@ -111,6 +113,48 @@ let
     ];
   };
 
+  appleSpeech =
+    if stdenv.hostPlatform.isDarwin then
+      stdenv.mkDerivation {
+        pname = "t3code-apple-speech";
+        version = upstreamVersion;
+        src = ../native/apple-speech;
+
+        strictDeps = true;
+        __structuredAttrs = true;
+
+        nativeBuildInputs = [
+          darwin.autoSignDarwinBinariesHook
+          swift
+        ];
+        buildInputs = [
+          apple-sdk_26
+        ];
+
+        dontConfigure = true;
+
+        buildPhase = ''
+          runHook preBuild
+          swiftc \
+            -O \
+            -swift-version 5 \
+            -parse-as-library \
+            -target ${stdenv.hostPlatform.darwinArch}-apple-macos26.0 \
+            AppleSpeech.swift \
+            AppleSpeechEngine.swift \
+            -o t3-apple-speech
+          runHook postBuild
+        '';
+
+        installPhase = ''
+          runHook preInstall
+          install -Dm755 t3-apple-speech "$out/bin/t3-apple-speech"
+          runHook postInstall
+        '';
+      }
+    else
+      null;
+
   platformKeys = {
     x86_64-linux = "linux-x64";
     aarch64-linux = "linux-arm64";
@@ -191,6 +235,13 @@ stdenv.mkDerivation {
       ;
     fetcherVersion = 4;
     hash = versionInfo.pnpmDepsHash;
+    # pnpm leaves an empty clone cache on macOS whose tar entry changes the
+    # shared pnpmDeps hash even though the package files match.
+    preFixup = ''
+      if [ -d "$storePath/v11/dir-clone-cache" ]; then
+        rmdir "$storePath/v11/dir-clone-cache"
+      fi
+    '';
   };
 
   nativeBuildInputs = [
@@ -391,6 +442,9 @@ stdenv.mkDerivation {
         done
       fi
 
+      install -Dm755 ${appleSpeech}/bin/t3-apple-speech \
+        "$app/Contents/Resources/apple-speech/t3-apple-speech"
+
       makeWrapper "$app/Contents/MacOS/${appName}" "$desktop/bin/t3code-desktop"
     ''}
 
@@ -449,6 +503,7 @@ stdenv.mkDerivation {
         ${lib.escapeShellArg bundleId} \
         ${lib.escapeShellArg version} <<'PY'
       import json
+      import os
       import plistlib
       import sys
       from pathlib import Path
@@ -480,6 +535,8 @@ stdenv.mkDerivation {
       assert (contents / "Resources" / "app" / "apps/server/dist/client/index.html").is_file()
       assert (contents / "Resources" / "icon.png").is_file()
       assert (contents / "Resources" / "resource-monitor" / "t3-resource-monitor").is_file()
+      speech_helper = contents / "Resources" / "apple-speech" / "t3-apple-speech"
+      assert speech_helper.is_file() and os.access(speech_helper, os.X_OK), speech_helper
 
       frameworks = contents / "Frameworks"
       assert not list(frameworks.glob("Electron Helper*.app"))
@@ -500,6 +557,7 @@ stdenv.mkDerivation {
   passthru = {
     inherit
       appName
+      appleSpeech
       hyprlandSnapShot
       kdeSnapShot
       nodejs
