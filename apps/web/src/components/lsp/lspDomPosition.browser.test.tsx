@@ -7,7 +7,11 @@ import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 
 import ReadOnlySourcePreview from "../files/ReadOnlySourcePreview";
 import { LspHoverPopover } from "./LspHoverPopover";
-import { resolveShadowCodePosition } from "./lspDomPosition";
+import {
+  LSP_LINK_HIGHLIGHT_NAME,
+  resolveShadowCodePosition,
+  setLspLinkHighlight,
+} from "./lspDomPosition";
 
 describe("lspDomPosition in Pierre Shadow DOM", () => {
   it("maps pointer coordinates inside a rendered code row to 0-based LSP line and identifier offset", async () => {
@@ -52,6 +56,17 @@ describe("lspDomPosition in Pierre Shadow DOM", () => {
     expect(resolved!.lineNumber).toBe(1);
     expect(resolved!.position).toEqual({ line: 0, character: source.indexOf("computeGreeting") });
     expect(resolved!.word).toBe("computeGreeting");
+    expect(resolved!.wordRange?.toString()).toBe("computeGreeting");
+
+    // Highlighting the resolved symbol range styles it as a clickable link and switches cursor to pointer.
+    setLspLinkHighlight(window, resolved!.wordRange);
+    resolved!.diffsContainer.dataset.lspJumpReady = "true";
+    expect(CSS.highlights.has(LSP_LINK_HIGHLIGHT_NAME)).toBe(true);
+    expect(getComputedStyle(row).cursor).toBe("pointer");
+
+    setLspLinkHighlight(window, null);
+    delete resolved!.diffsContainer.dataset.lspJumpReady;
+    expect(CSS.highlights.has(LSP_LINK_HIGHLIGHT_NAME)).toBe(false);
   });
 
   it("renders Zed-style syntax-highlighted Go hover with dividers and inline code inside links", async () => {

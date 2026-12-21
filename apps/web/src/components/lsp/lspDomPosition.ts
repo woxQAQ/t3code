@@ -1,11 +1,15 @@
 import { identifierBoundsAtCharacter } from "@t3tools/client-runtime/state/lsp";
 import type { LspPosition } from "@t3tools/contracts";
 
+export const LSP_LINK_HIGHLIGHT_NAME = "t3-lsp-link";
+
 export interface ResolvedShadowCodePoint {
   readonly position: LspPosition;
   readonly lineNumber: number;
   readonly word: string;
+  readonly wordRange: Range | null;
   readonly anchorRect: DOMRect;
+  readonly diffsContainer: HTMLElement;
   readonly relativePath: string | null;
 }
 
@@ -97,6 +101,61 @@ function resolveDiffItemFilePath(diffsContainer: HTMLElement): string | null {
   return headerName && headerName.length > 0 ? headerName : null;
 }
 
+function createRowTextRange(
+  doc: Document,
+  row: HTMLElement,
+  startOffset: number,
+  endOffset: number,
+): Range | null {
+  if (endOffset <= startOffset) return null;
+  const walker = doc.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  let consumed = 0;
+  let startNode: Text | null = null;
+  let startNodeOffset = 0;
+  let endNode: Text | null = null;
+  let endNodeOffset = 0;
+
+  while (walker.nextNode()) {
+    const textNode = walker.currentNode as Text;
+    const len = textNode.data.length;
+    const nextConsumed = consumed + len;
+    if (startNode === null && startOffset <= nextConsumed) {
+      startNode = textNode;
+      startNodeOffset = Math.max(0, startOffset - consumed);
+    }
+    if (startNode !== null && endOffset <= nextConsumed) {
+      endNode = textNode;
+      endNodeOffset = Math.max(0, endOffset - consumed);
+      break;
+    }
+    consumed = nextConsumed;
+  }
+
+  if (!startNode || !endNode) return null;
+  const range = doc.createRange();
+  range.setStart(startNode, startNodeOffset);
+  range.setEnd(endNode, endNodeOffset);
+  return range;
+}
+
+type WindowWithHighlight = Window & {
+  readonly CSS?: { readonly highlights?: HighlightRegistry };
+  readonly Highlight?: new (...ranges: ReadonlyArray<AbstractRange>) => Highlight;
+};
+
+export function setLspLinkHighlight(ownerWindow: Window, range: Range | null): void {
+  const win = ownerWindow as WindowWithHighlight;
+  const highlights = win.CSS?.highlights;
+  if (!highlights) return;
+  if (!range) {
+    highlights.delete(LSP_LINK_HIGHLIGHT_NAME);
+    return;
+  }
+  const HighlightCtor = win.Highlight;
+  if (typeof HighlightCtor !== "function") return;
+  highlights.set(LSP_LINK_HIGHLIGHT_NAME, new HighlightCtor(range));
+}
+
 /**
  * Maps a pointer coordinate inside a Pierre `diffs-container` shadow root to a 0-based LSP
  * position, skipping line gutters, whitespace, punctuation, and diff deletion rows.
@@ -144,20 +203,11 @@ export function resolveShadowCodePosition(
   const bounds = identifierBoundsAtCharacter(lineText, character);
   if (!bounds) return null;
 
-  const caretRect =
-    caret.offsetNode.nodeType === Node.TEXT_NODE
-      ? (() => {
-          const textNode = caret.offsetNode as Text;
-          const len = textNode.data.length;
-          if (len === 0) return row.getBoundingClientRect();
-          const start = Math.max(0, Math.min(caret.offset, len - 1));
-          const end = Math.min(len, start + 1);
-          const charRange = doc.createRange();
-          charRange.setStart(textNode, start);
-          charRange.setEnd(textNode, end);
-          const rect = charRange.getBoundingClientRect();
-          return rect.width > 0 || rect.height > 0 ? rect : row.getBoundingClientRect();
-        })()
+  const wordRange = createRowTextRange(doc, row, bounds.start, bounds.end);
+  const wordRect = wordRange?.getBoundingClientRect();
+  const anchorRect =
+    wordRect && (wordRect.width > 0 || wordRect.height > 0)
+      ? wordRect
       : row.getBoundingClientRect();
 
   return {
@@ -167,7 +217,9 @@ export function resolveShadowCodePosition(
     },
     lineNumber,
     word: bounds.word,
-    anchorRect: caretRect,
+    wordRange,
+    anchorRect,
+    diffsContainer,
     relativePath: options?.isDiff ? resolveDiffItemFilePath(diffsContainer) : null,
   };
 }

@@ -16,7 +16,11 @@ import { lspEnvironment } from "~/state/lsp";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { LspHoverPopover } from "./LspHoverPopover";
 import { LspLocationsPopover } from "./LspLocationsPopover";
-import { resolveShadowCodePosition, type ResolvedShadowCodePoint } from "./lspDomPosition";
+import {
+  resolveShadowCodePosition,
+  setLspLinkHighlight,
+  type ResolvedShadowCodePoint,
+} from "./lspDomPosition";
 
 const HOVER_DEBOUNCE_MS = 280;
 const HOVER_DISMISS_DELAY_MS = 160;
@@ -75,6 +79,7 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
   const pointerOverPopoverRef = useRef(false);
   const hoverGenRef = useRef(0);
   const lastPointRef = useRef<ResolvedShadowCodePoint | null>(null);
+  const highlightedHostRef = useRef<HTMLElement | null>(null);
   const hoverCacheRef = useRef(
     new Map<string, { readonly markdown: string | null; readonly truncated: boolean }>(),
   );
@@ -229,6 +234,23 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
     const isJumpModifier = (event: MouseEvent | KeyboardEvent) =>
       isMacPlatform(ownerWindow.navigator.platform) ? event.metaKey : event.ctrlKey;
 
+    const applyLinkHighlight = (point: ResolvedShadowCodePoint | null) => {
+      const previousHost = highlightedHostRef.current;
+      if (previousHost && previousHost !== point?.diffsContainer) {
+        delete previousHost.dataset.lspJumpReady;
+      }
+      if (point?.wordRange && point.diffsContainer.isConnected) {
+        point.diffsContainer.dataset.lspJumpReady = "true";
+        highlightedHostRef.current = point.diffsContainer;
+        container.dataset.lspJumpReady = "true";
+        setLspLinkHighlight(ownerWindow, point.wordRange);
+      } else {
+        highlightedHostRef.current = null;
+        delete container.dataset.lspJumpReady;
+        setLspLinkHighlight(ownerWindow, null);
+      }
+    };
+
     const scheduleDismiss = () => {
       if (dismissTimerRef.current !== null) {
         ownerWindow.clearTimeout(dismissTimerRef.current);
@@ -245,6 +267,7 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
 
     const onMouseMove = (event: MouseEvent) => {
       if (event.buttons !== 0) {
+        applyLinkHighlight(null);
         dismissHover();
         return;
       }
@@ -261,11 +284,7 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
       );
       lastPointRef.current = point;
 
-      if (isJumpModifier(event) && point) {
-        container.dataset.lspJumpReady = "true";
-      } else {
-        delete container.dataset.lspJumpReady;
-      }
+      applyLinkHighlight(isJumpModifier(event) && point ? point : null);
 
       if (!point) {
         scheduleDismiss();
@@ -284,7 +303,8 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
     };
 
     const onMouseLeave = () => {
-      delete container.dataset.lspJumpReady;
+      lastPointRef.current = null;
+      applyLinkHighlight(null);
       if (hoverTimerRef.current !== null) {
         ownerWindow.clearTimeout(hoverTimerRef.current);
         hoverTimerRef.current = null;
@@ -305,6 +325,7 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
       if (!targetPath) return;
       event.preventDefault();
       event.stopPropagation();
+      applyLinkHighlight(null);
       void navigateAtPoint(
         event.altKey ? "typeDefinition" : "definition",
         targetPath,
@@ -316,8 +337,12 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        applyLinkHighlight(null);
         dismissHover();
         return;
+      }
+      if (isJumpModifier(event) && lastPointRef.current) {
+        applyLinkHighlight(lastPointRef.current);
       }
       if (event.key === "F12") {
         const point = lastPointRef.current;
@@ -335,11 +360,18 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
       }
     };
 
-    const onKeyUp = () => {
-      delete container.dataset.lspJumpReady;
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (!isJumpModifier(event)) {
+        applyLinkHighlight(null);
+      }
+    };
+
+    const onWindowBlur = () => {
+      applyLinkHighlight(null);
     };
 
     const onScroll = () => {
+      applyLinkHighlight(null);
       dismissHover();
     };
 
@@ -349,16 +381,18 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
     container.addEventListener("scroll", onScroll, true);
     ownerWindow.addEventListener("keydown", onKeyDown);
     ownerWindow.addEventListener("keyup", onKeyUp);
+    ownerWindow.addEventListener("blur", onWindowBlur);
 
     return () => {
       clearTimers();
-      delete container.dataset.lspJumpReady;
+      applyLinkHighlight(null);
       container.removeEventListener("mousemove", onMouseMove);
       container.removeEventListener("mouseleave", onMouseLeave);
       container.removeEventListener("click", onClick, true);
       container.removeEventListener("scroll", onScroll, true);
       ownerWindow.removeEventListener("keydown", onKeyDown);
       ownerWindow.removeEventListener("keyup", onKeyUp);
+      ownerWindow.removeEventListener("blur", onWindowBlur);
     };
   }, [
     clearTimers,

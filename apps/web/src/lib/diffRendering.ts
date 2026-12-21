@@ -610,4 +610,13 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
     light-dark(var(--info-foreground), var(--diffs-modified-base))
   ) !important;
 }
+::highlight(t3-lsp-link) {
+  color: var(--primary, #60a5fa);
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+}
+:host([data-lsp-jump-ready="true"]) [data-line],
+:host([data-lsp-jump-ready="true"]) [data-line] * {
+  cursor: pointer !important;
+}
 `;

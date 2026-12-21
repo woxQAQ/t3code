@@ -853,6 +853,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     cursor: pointer;
   }
 
+  ::highlight(t3-lsp-link) {
+    color: var(--primary, #60a5fa);
+    text-decoration: underline;
+    text-decoration-color: currentColor;
+  }
+
   /* Each maintainer palette gives the same line art its own material: rose
      vellum, forest drafting paper, marine cyanotype, copper, and violet ink.
      These colors stay deliberately deep at the top edge so the white stage
