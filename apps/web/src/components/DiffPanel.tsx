@@ -104,6 +104,8 @@ import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./Dif
 import { useDiffWorkerPool, useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
 import { DiffStatLabel } from "./chat/DiffStatLabel";
 import { AnnotatableCodeView, type AnnotatableCodeViewHandle } from "./diffs/AnnotatableCodeView";
+import { LspCodeSurfaceController } from "./lsp/useLspCodeSurface";
+import { useRightPanelStore } from "../rightPanelStore";
 import { DiffFileTree } from "./diffs/DiffFileTree";
 import { FileExplorerPane } from "./files/FileExplorerPane";
 import { diffFileTreeEntries } from "./diffs/diffFileTree.logic";
@@ -347,6 +349,7 @@ export default function DiffPanel({
     Schema.Boolean,
   );
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
+  const [diffLspContainer, setDiffLspContainer] = useState<HTMLDivElement | null>(null);
   const [baseRefQuery, setBaseRefQuery] = useState("");
   const [baseRefPickerOpen, setBaseRefPickerOpen] = useState(false);
   const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
@@ -2157,6 +2160,7 @@ export default function DiffPanel({
             ) : lazySource || renderablePatch?.kind === "files" ? (
               <div className="flex min-h-0 flex-1 overflow-hidden">
                 <div
+                  ref={setDiffLspContainer}
                   className="min-h-0 min-w-0 flex-1"
                   aria-keyshortcuts="Space Shift+Space"
                   onWheelCapture={codeViewReveal.cancel}
@@ -2307,6 +2311,23 @@ export default function DiffPanel({
                       ...(currentLoadDiffFiles ? { loadDiffFiles } : {}),
                     }}
                   />
+                  {activeThread && activeCwd ? (
+                    <LspCodeSurfaceController
+                      container={diffLspContainer}
+                      environmentId={activeThread.environmentId}
+                      cwd={activeCwd}
+                      isDiff
+                      enabled={fileAccess.canReadFiles && Boolean(activeCwd)}
+                      cacheRevision={codeViewMountKey}
+                      onNavigateLocation={(target) => {
+                        if (panelThreadRef) {
+                          useRightPanelStore
+                            .getState()
+                            .openFile(panelThreadRef, target.path, target.line);
+                        }
+                      }}
+                    />
+                  ) : null}
                 </div>
                 {fileTreeOpen ? (
                   <FileExplorerPane

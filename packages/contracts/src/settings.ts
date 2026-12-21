@@ -1,3 +1,4 @@
+import { LspServerId, LspServerOverride } from "./lsp.ts";
 import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1730,6 +1731,12 @@ export const ServerSettings = Schema.Struct({
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Whether read-only LSP code navigation is enabled for workspaces on this environment. */
+  lspEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Per-language-server overrides (enable/disable or custom command/args). */
+  lspServers: Schema.Record(LspServerId, LspServerOverride).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2390,6 +2397,8 @@ export const ServerSettingsPatch = Schema.Struct({
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  lspEnabled: Schema.optionalKey(Schema.Boolean),
+  lspServers: Schema.optionalKey(Schema.Record(LspServerId, Schema.NullOr(LspServerOverride))),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2405,6 +2414,9 @@ function carriesProjectScripts(patch: ServerSettingsPatch): boolean {
     Object.values(patch.projectScriptOverrides ?? {}).some((scripts) => scripts !== null) ||
     Object.values(patch.projectSettingsOverrides ?? {}).some(
       (overrides) => overrides?.defaultProjectScripts !== undefined,
+    ) ||
+    Object.values(patch.lspServers ?? {}).some(
+      (entry) => entry !== null && (entry.command !== undefined || entry.args !== undefined),
     )
   );
 }

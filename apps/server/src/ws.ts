@@ -268,6 +268,7 @@ import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalW
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
+import * as WorkspaceLspService from "./lsp/WorkspaceLspService.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -2164,6 +2165,7 @@ export const layerWsRpc = (
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const workspaceLsp = yield* WorkspaceLspService.WorkspaceLspService;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -4044,6 +4046,13 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.lspStatus]: (input) => workspaceLsp.status(input),
+        [WS_METHODS.lspHover]: (input) => workspaceLsp.hover(input),
+        [WS_METHODS.lspNavigate]: (input) => workspaceLsp.navigate(input),
+        [WS_METHODS.lspDocumentSymbols]: (input) => workspaceLsp.documentSymbols(input),
+        [WS_METHODS.lspWorkspaceSymbols]: (input) => workspaceLsp.workspaceSymbols(input),
+        [WS_METHODS.lspListActive]: () => workspaceLsp.listActive(),
+        [WS_METHODS.lspRestart]: (input) => workspaceLsp.restart(input),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(

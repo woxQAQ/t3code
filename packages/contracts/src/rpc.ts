@@ -116,6 +116,23 @@ import {
   FilesystemBrowseError,
 } from "./filesystem.ts";
 import {
+  LspDocumentSymbolsInput,
+  LspDocumentSymbolsResult,
+  LspHoverInput,
+  LspHoverResult,
+  LspListActiveInput,
+  LspListActiveResult,
+  LspNavigateInput,
+  LspNavigateResult,
+  LspRequestError,
+  LspRestartInput,
+  LspRestartResult,
+  LspStatusInput,
+  LspStatusResult,
+  LspWorkspaceSymbolsInput,
+  LspWorkspaceSymbolsResult,
+} from "./lsp.ts";
+import {
   WorkspaceFoldersError,
   TaskFolder,
   TaskFolderError,
@@ -545,6 +562,13 @@ export const WS_METHODS = {
   workspaceLayoutCommands: "workspace.layoutCommands",
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
   filesystemGetMetadata: "filesystem.getMetadata",
+  lspStatus: "lsp.status",
+  lspHover: "lsp.hover",
+  lspNavigate: "lsp.navigate",
+  lspDocumentSymbols: "lsp.documentSymbols",
+  lspWorkspaceSymbols: "lsp.workspaceSymbols",
+  lspListActive: "lsp.listActive",
+  lspRestart: "lsp.restart",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
   assetsCreateUrl: "assets.createUrl",
@@ -1819,6 +1843,48 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
 });
 
+const WsLspStatusRpc = Rpc.make(WS_METHODS.lspStatus, {
+  payload: LspStatusInput,
+  success: LspStatusResult,
+  error: Schema.Union([LspRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsLspHoverRpc = Rpc.make(WS_METHODS.lspHover, {
+  payload: LspHoverInput,
+  success: LspHoverResult,
+  error: Schema.Union([LspRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsLspNavigateRpc = Rpc.make(WS_METHODS.lspNavigate, {
+  payload: LspNavigateInput,
+  success: LspNavigateResult,
+  error: Schema.Union([LspRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsLspDocumentSymbolsRpc = Rpc.make(WS_METHODS.lspDocumentSymbols, {
+  payload: LspDocumentSymbolsInput,
+  success: LspDocumentSymbolsResult,
+  error: Schema.Union([LspRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsLspWorkspaceSymbolsRpc = Rpc.make(WS_METHODS.lspWorkspaceSymbols, {
+  payload: LspWorkspaceSymbolsInput,
+  success: LspWorkspaceSymbolsResult,
+  error: Schema.Union([LspRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsLspListActiveRpc = Rpc.make(WS_METHODS.lspListActive, {
+  payload: LspListActiveInput,
+  success: LspListActiveResult,
+  error: Schema.Union([LspRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsLspRestartRpc = Rpc.make(WS_METHODS.lspRestart, {
+  payload: LspRestartInput,
+  success: LspRestartResult,
+  error: Schema.Union([LspRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -2943,6 +3009,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
   WsReviewGetDiffFileContentsRpc,
+  WsLspStatusRpc,
+  WsLspHoverRpc,
+  WsLspNavigateRpc,
+  WsLspDocumentSymbolsRpc,
+  WsLspWorkspaceSymbolsRpc,
+  WsLspListActiveRpc,
+  WsLspRestartRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,

@@ -68,6 +68,7 @@ import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
 import { isLinkedWorktree, removeLinkedWorktree } from "./vcs/worktreeRemoval.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
+import * as WorkspaceLspService from "./lsp/WorkspaceLspService.ts";
 import { withWorkspaceLease } from "./workspace/workspaceLease.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -1843,6 +1844,13 @@ const make = Effect.gen(function* () {
                 (yield* blockedSinceCheck());
               if (blockedWhileMeasuring !== null) return keep(blockedWhileMeasuring);
               if (yield* settingsChangedSinceCheck) return keep("settings changed since check");
+              yield* Effect.serviceOption(WorkspaceLspService.WorkspaceLspService).pipe(
+                Effect.flatMap((maybeLsp) =>
+                  Option.isSome(maybeLsp)
+                    ? maybeLsp.value.evictWorkspace(worktreePath)
+                    : Effect.void,
+                ),
+              );
               yield* fs.remove(worktreePath, { recursive: true });
               entries.push({
                 ...entry,
@@ -1873,6 +1881,13 @@ const make = Effect.gen(function* () {
               const blockedSinceLease = yield* blockedSinceCheck();
               if (blockedSinceLease !== null) return keep(blockedSinceLease);
               if (yield* settingsChangedSinceCheck) return keep("settings changed since check");
+              yield* Effect.serviceOption(WorkspaceLspService.WorkspaceLspService).pipe(
+                Effect.flatMap((maybeLsp) =>
+                  Option.isSome(maybeLsp)
+                    ? maybeLsp.value.evictWorkspace(worktreePath)
+                    : Effect.void,
+                ),
+              );
               const checkoutBytes = new Map<string, number | null>();
               const adminDirs = new Map<string, string>();
               // Each checkout passes the checks a single worktree does, or it stays.
@@ -2209,6 +2224,11 @@ const make = Effect.gen(function* () {
             if (settings.worktreeKeepWhen === "tracked-changes" && !submodules.force)
               yield* cleanupGit(worktreePath, ["clean", "-ffdx", "-q"], "git clean");
             const adminDir = yield* worktreeAdminDir(worktreePath);
+            yield* Effect.serviceOption(WorkspaceLspService.WorkspaceLspService).pipe(
+              Effect.flatMap((maybeLsp) =>
+                Option.isSome(maybeLsp) ? maybeLsp.value.evictWorkspace(worktreePath) : Effect.void,
+              ),
+            );
             yield* removeLinkedWorktree({
               operation: "StorageCleanup.cleanupGit",
               cwd: repository,

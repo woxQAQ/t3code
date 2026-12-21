@@ -12,6 +12,10 @@ import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } 
 
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
+import {
+  LspCodeSurfaceController,
+  type LspCodeNavigationTarget,
+} from "~/components/lsp/useLspCodeSurface";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
@@ -115,6 +119,13 @@ export default function ReadOnlySourcePreview(props: {
   readonly tokenizeMaxLength?: number;
   readonly commenting?: SourcePreviewCommentingTarget | undefined;
   readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
+  readonly lsp?: {
+    readonly environmentId: EnvironmentId;
+    readonly cwd: string;
+    readonly relativePath: string;
+    readonly enabled: boolean;
+    readonly onNavigateLocation?: ((target: LspCodeNavigationTarget) => void) | undefined;
+  };
 }) {
   const resolvedTheme = useRenderedAppearance();
   const messages = useMessages();
@@ -462,6 +473,17 @@ export default function ReadOnlySourcePreview(props: {
             selection.clear();
             scrollContainer?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
           }}
+        />
+      ) : null}
+      {props.lsp ? (
+        <LspCodeSurfaceController
+          container={scrollContainer}
+          environmentId={props.lsp.environmentId}
+          cwd={props.lsp.cwd}
+          relativePath={props.lsp.relativePath}
+          enabled={props.lsp.enabled}
+          cacheRevision={sourceRevision.version}
+          onNavigateLocation={props.lsp.onNavigateLocation}
         />
       ) : null}
     </div>

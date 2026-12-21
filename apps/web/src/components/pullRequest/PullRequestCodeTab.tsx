@@ -144,6 +144,8 @@ import { useCodeViewScrollRestore } from "../diffs/useCodeViewScrollRestore";
 import { useHideTestFiles } from "../diffs/useHideTestFiles";
 import { diffFileTreeEntries } from "../diffs/diffFileTree.logic";
 import { StyledDiffCodeView } from "../diffs/StyledDiffCodeView";
+import { LspCodeSurfaceController } from "../lsp/useLspCodeSurface";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -638,6 +640,7 @@ function PullRequestCodeTab({
     id: string;
     range: SelectedLineRange;
   } | null>(null);
+  const prLspContainerRef = useRef<HTMLDivElement | null>(null);
   const [draft, setDraft] = useState<DraftAnchor | null>(null);
   const [threadPending, setThreadPending] = useState(false);
   const [orphansOpen, setOrphansOpen] = useState(false);
@@ -3072,6 +3075,7 @@ function PullRequestCodeTab({
                 containerRef={(node) => {
                   // Pierre sets tabIndex -1 on this root and forwards no data attributes.
                   node?.setAttribute("data-workspace-focus-default", "");
+                  prLspContainerRef.current = node;
                   scrollerRef(node);
                 }}
                 viewerRef={attachCodeView}
@@ -3087,6 +3091,21 @@ function PullRequestCodeTab({
                 renderAnnotation={renderAnnotation}
                 unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${FILE_INTENTION_HEADER_CSS}\n${CUT_LINES_CSS}`}
               />
+              {detail.workspaceRoot ? (
+                <LspCodeSurfaceController
+                  containerRef={prLspContainerRef}
+                  environmentId={environmentId}
+                  cwd={detail.workspaceRoot}
+                  isDiff
+                  enabled={active && Boolean(detail.workspaceRoot)}
+                  cacheRevision={`${scopeKey}:${shownHeadSha ?? ""}`}
+                  onNavigateLocation={(target) => {
+                    if (threadRef) {
+                      useRightPanelStore.getState().openFile(threadRef, target.path, target.line);
+                    }
+                  }}
+                />
+              ) : null}
             </FileViewedToggleContext>
           )}
         </div>

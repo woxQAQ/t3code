@@ -1275,6 +1275,17 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "language-servers",
+    title: msg("Language servers"),
+    to: "/settings/tools",
+    scope: "environment",
+    searchTerms: [
+      msg(
+        "lsp language server hover definition references outline symbols typescript python go rust clangd",
+      ),
+    ],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",

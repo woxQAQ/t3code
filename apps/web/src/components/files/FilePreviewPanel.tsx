@@ -56,6 +56,12 @@ import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { useEditableAfterHighlight } from "./useEditableAfterHighlight";
 import { useFilesystemReadAccess } from "~/state/filesystem";
+import { useLspFileStatus } from "~/state/lsp";
+import { LspOutlineButton } from "~/components/lsp/LspOutlineButton";
+import {
+  LspCodeSurfaceController,
+  type LspCodeNavigationTarget,
+} from "~/components/lsp/useLspCodeSurface";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -996,6 +1002,8 @@ interface EditableFileSurfaceProps {
   onPostRender: FilePostRender;
   onPendingChange: (relativePath: string, pending: boolean) => void;
   onEditorChange: (editor: FileEditor | null) => void;
+  lspEnabled?: boolean;
+  onLspNavigate?: ((target: LspCodeNavigationTarget) => void) | undefined;
 }
 
 interface FileSelectionOverride {
@@ -1016,6 +1024,8 @@ function EditableFileSurface({
   onPostRender,
   onPendingChange,
   onEditorChange,
+  lspEnabled = false,
+  onLspNavigate,
 }: EditableFileSurfaceProps) {
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const gt = useGT();
@@ -1415,6 +1425,15 @@ function EditableFileSurface({
           resolveSelection={resolveEditorSelection}
           onQuote={quoteSelectedRange}
           onComment={commentSelectedRange}
+        />
+        <LspCodeSurfaceController
+          container={scrollContainer}
+          environmentId={environmentId}
+          cwd={cwd}
+          relativePath={relativePath}
+          enabled={lspEnabled && editedContents === null}
+          cacheRevision={externalFile.cacheKey}
+          onNavigateLocation={onLspNavigate}
         />
       </div>
     </EditProvider>
@@ -1951,6 +1970,39 @@ function FilePreviewPanelContent({
     })();
   };
 
+  const showsCodeSurface =
+    previewPath !== null &&
+    attachment === undefined &&
+    !isMedia &&
+    !renderBrowserFile &&
+    !isPdf &&
+    !(isMarkdown && renderMarkdown) &&
+    !(tableDelimiter && renderTable) &&
+    !renderMermaid &&
+    !showsLargeText &&
+    !file.data?.truncated;
+  const lspStatusQuery = useLspFileStatus(
+    environmentId,
+    cwd,
+    relativePath,
+    canReadFiles && showsCodeSurface && relativePath !== null,
+  );
+  const lspState = lspStatusQuery.data?.state ?? null;
+  const lspAvailable =
+    showsCodeSurface &&
+    relativePath !== null &&
+    (lspState === "idle" || lspState === "starting" || lspState === "ready");
+  const handleLspNavigate = (target: LspCodeNavigationTarget) => {
+    if (onNavigateFile) {
+      onNavigateFile(
+        { relativePath: target.path, line: target.line },
+        scrollPositionReaderRef.current?.() ?? null,
+      );
+    } else {
+      onOpenFile(target.path);
+    }
+  };
+
   if (attachment === undefined && !canReadFiles) {
     if (fileAccess.isPending) {
       return (
@@ -2247,6 +2299,21 @@ function FilePreviewPanelContent({
               {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
             </FileSurfaceAction>
           ) : null}
+          {lspAvailable && relativePath !== null ? (
+            <LspOutlineButton
+              environmentId={environmentId}
+              cwd={cwd}
+              relativePath={relativePath}
+              disabled={selectedFilePending}
+              onSelectSymbol={(symbol) =>
+                handleLspNavigate({
+                  path: relativePath,
+                  isExternal: isHostFile,
+                  line: symbol.selectionRange.start.line + 1,
+                })
+              }
+            />
+          ) : null}
           {showsLargeText && absolutePath && relativePath ? (
             <LargeFileActions
               environmentId={environmentId}
@@ -2520,6 +2587,13 @@ function FilePreviewPanelContent({
                   filePath: relativePath,
                   composerDraftTarget,
                 }}
+                lsp={{
+                  environmentId,
+                  cwd,
+                  relativePath,
+                  enabled: lspAvailable,
+                  onNavigateLocation: handleLspNavigate,
+                }}
               />
             ) : (
               <DiffWorkerPoolProvider>
@@ -2537,6 +2611,8 @@ function FilePreviewPanelContent({
                   onPostRender={fileLineReveal("virtualizer")}
                   onPendingChange={handlePendingChange}
                   onEditorChange={handleEditorChangeStable}
+                  lspEnabled={lspAvailable && !selectedFilePending}
+                  onLspNavigate={handleLspNavigate}
                 />
               </DiffWorkerPoolProvider>
             )

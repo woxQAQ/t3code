@@ -298,6 +298,11 @@ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
+import {
+  LspWorkspaceSymbolsDialog,
+  openLspWorkspaceSymbolsDialog,
+} from "./lsp/LspWorkspaceSymbolsDialog";
+import { lspEnvironment } from "../state/lsp";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
@@ -400,6 +405,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           initialContext={state.restoredSearch}
         />
       </CommandDialog>
+      <LspWorkspaceSymbolsDialog />
     </ComposerHandleContext>
   );
 }
@@ -564,6 +570,9 @@ function OpenCommandPaletteDialog(props: {
     reportFailure: false,
   });
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const restartLspServers = useAtomCommand(lspEnvironment.restart, {
     reportFailure: false,
   });
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
@@ -1970,6 +1979,45 @@ function OpenCommandPaletteDialog(props: {
       openChildSearch("content", { query, linkedThreadSearch });
     },
   });
+
+  const activeLspCwd =
+    activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null;
+  if (activeThread && activeLspCwd) {
+    const lspThreadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:lsp-workspace-symbols",
+      searchTerms: ["symbol", "workspace symbol", "lsp", "outline", "jump to symbol"],
+      title: gt`Go to symbol in workspace`,
+      icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openLspWorkspaceSymbolsDialog({
+          environmentId: activeThread.environmentId,
+          cwd: activeLspCwd,
+          threadRef: lspThreadRef,
+        });
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:lsp-restart",
+      searchTerms: ["restart lsp", "language server", "stop language server", "lsp"],
+      title: gt`Restart language servers`,
+      icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const result = await restartLspServers({
+          environmentId: activeThread.environmentId,
+          input: { cwd: activeLspCwd },
+        });
+        if (result._tag === "Success") {
+          toastManager.add({
+            type: "success",
+            title: gt`Restarted language servers`,
+          });
+        }
+      },
+    });
+  }
 
   if (newProjectEnvironmentOptions.length > 0) {
     actionItems.push({
