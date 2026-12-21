@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
@@ -5,6 +6,7 @@ import { render } from "../../../test/render";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 
 import ReadOnlySourcePreview from "../files/ReadOnlySourcePreview";
+import { LspHoverPopover } from "./LspHoverPopover";
 import { resolveShadowCodePosition } from "./lspDomPosition";
 
 describe("lspDomPosition in Pierre Shadow DOM", () => {
@@ -50,5 +52,55 @@ describe("lspDomPosition in Pierre Shadow DOM", () => {
     expect(resolved!.lineNumber).toBe(1);
     expect(resolved!.position).toEqual({ line: 0, character: source.indexOf("computeGreeting") });
     expect(resolved!.word).toBe("computeGreeting");
+  });
+
+  it("renders Zed-style syntax-highlighted Go hover with dividers and inline code inside links", async () => {
+    const hoverMarkdown = [
+      "```go",
+      "type PeerCredentials struct { // size=12 (0xc), class=16 (0x10)",
+      "\tUID uint32",
+      "\tGID uint32",
+      "\tPID int32",
+      "}",
+      "```",
+      "",
+      "---",
+      "",
+      "PeerCredentials holds kernel-verified SO_PEERCRED identity extracted from a local Unix domain socket client connection.",
+      "",
+      "---",
+      "",
+      "[`api.PeerCredentials` on pkg.go.dev](https://pkg.go.dev/example.com/api#PeerCredentials)",
+    ].join("\n");
+
+    await getSyntaxHighlighterPromise("go");
+    await using _screen = await render(
+      <LspHoverPopover
+        environmentId={EnvironmentId.make("env-1")}
+        relativePath="pkg/api/cred.go"
+        markdown={hoverMarkdown}
+        anchorRect={new DOMRect(80, 120, 90, 20)}
+        canNavigate
+        onGoToDefinition={() => {}}
+        onFindReferences={() => {}}
+        onMouseEnter={() => {}}
+        onMouseLeave={() => {}}
+      />,
+    );
+
+    const popover = document.querySelector<HTMLElement>("[data-lsp-hover-popover]")!;
+    expect(popover).not.toBeNull();
+    await vi.waitFor(() => {
+      const coloredTokens = popover.querySelectorAll("pre span[style*='color']");
+      expect(coloredTokens.length).toBeGreaterThan(3);
+    });
+
+    expect(popover.querySelectorAll("hr")).toHaveLength(2);
+    const link = popover.querySelector<HTMLAnchorElement>(
+      "a[href='https://pkg.go.dev/example.com/api#PeerCredentials']",
+    );
+    expect(link).not.toBeNull();
+    expect(link!.querySelector("code")?.textContent).toBe("api.PeerCredentials");
+    expect(link!.textContent).toBe("api.PeerCredentials on pkg.go.dev");
   });
 });

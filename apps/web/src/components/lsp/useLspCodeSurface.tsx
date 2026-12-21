@@ -389,6 +389,8 @@ export function LspCodeSurfaceController(props: LspCodeSurfaceControllerProps) {
     <>
       {activeHover ? (
         <LspHoverPopover
+          environmentId={props.environmentId}
+          relativePath={activeHover.relativePath}
           markdown={activeHover.markdown}
           truncated={activeHover.truncated}
           anchorRect={activeHover.anchorRect}
