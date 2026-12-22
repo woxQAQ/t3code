@@ -1,4 +1,5 @@
 import { getResolvedOrResolveTheme } from "@pierre/diffs";
+import { parseThemeColor } from "@t3tools/shared/themeColors";
 import {
   THEME_SYNTAX_ROLES,
   type ThemeAppearance,
@@ -7,8 +8,6 @@ import {
   type ThemeSyntaxColors,
   type ThemeSyntaxRole,
 } from "@t3tools/shared/themePalettes";
-import "culori/css";
-import { converter, parse } from "culori/fn";
 
 import {
   SYNTAX_CSS_VARIABLE_PREFIX,
@@ -19,8 +18,6 @@ import {
 
 type RgbColor = { r: number; g: number; b: number };
 type OklchColor = { L: number; C: number; h: number };
-
-const convertToOklch = converter("oklch");
 
 export const SYNTAX_ROLE_CSS_VARIABLES: Readonly<Record<ThemeSyntaxRole, string>> =
   Object.fromEntries(
@@ -183,13 +180,9 @@ export function matchBundledHighlightsThemeName(
 
 function parseColorOklch(value: string | undefined): OklchColor | null {
   if (!value) return null;
-  const parsed = parse(value.trim());
+  const parsed = parseThemeColor(value);
   if (!parsed) return null;
-  const oklch = convertToOklch(parsed);
-  const L = oklch.l ?? 0;
-  const C = oklch.c ?? 0;
-  const h = oklch.h ?? 0;
-  if (![L, C, h].every(Number.isFinite)) return null;
+  const { L, C, h } = parsed.color;
   return {
     L: Math.min(1, Math.max(0, L)),
     C: Math.max(0, C),
@@ -328,7 +321,7 @@ function mixOklab(first: OklchColor, second: OklchColor, weight: number): OklchC
   return {
     L: Math.min(1, Math.max(0, L)),
     C: Math.hypot(a, b),
-    h: (((Math.atan2(b, a) * 180) / Math.PI) + 360) % 360,
+    h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360,
   };
 }
 
@@ -557,7 +550,11 @@ export function deriveAppSyntaxVariables(
     parseColorOklch(explicitSyntax?.property) ??
     parseColorOklch(explicitSyntax?.decorator) ??
     (accentOklch && accentChroma >= 0.04
-      ? { L: isDark ? 0.77 : 0.47, C: Math.min(0.18, Math.max(0.11, accentChroma)), h: accentOklch.h }
+      ? {
+          L: isDark ? 0.77 : 0.47,
+          C: Math.min(0.18, Math.max(0.11, accentChroma)),
+          h: accentOklch.h,
+        }
       : BASE_SYNTAX_ANCHORS[effectiveAppearance].property);
   variables[`${SYNTAX_CSS_VARIABLE_PREFIX}link`] = solveReadableOklch(
     linkBase,
@@ -576,7 +573,10 @@ export function deriveAppSyntaxVariables(
 
 let syntaxApplyGeneration = 0;
 
-function writeSyntaxVariables(root: HTMLElement, variables: Readonly<Record<string, string>>): void {
+function writeSyntaxVariables(
+  root: HTMLElement,
+  variables: Readonly<Record<string, string>>,
+): void {
   for (const [variable, value] of Object.entries(variables)) {
     root.style.setProperty(variable, value);
   }

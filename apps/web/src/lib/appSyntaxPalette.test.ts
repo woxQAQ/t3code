@@ -25,7 +25,7 @@ import {
   serializeThemeFile,
   themeColorToHex,
 } from "../themePalette";
-import { pairVsCodeThemes, parseVsCodeThemeFile } from "../vscodeThemeImport";
+import { pairVsCodeThemes, parseVsCodeThemeFile } from "@t3tools/shared/vscodeThemeImport";
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((start) => {
@@ -107,12 +107,28 @@ describe("deriveAppSyntaxVariables", () => {
         const codeBg = themeColorToHex(colors.codeBackground)!;
         const canvasBg = themeColorToHex(colors.canvas)!;
 
+        const EDITOR_CSS_VARIABLES = new Set([
+          "--t3-syntax-editor-selection",
+          "--t3-syntax-editor-active-line",
+          "--t3-syntax-editor-cursor",
+        ]);
         for (const variable of ALL_SYNTAX_CSS_VARIABLES) {
-          expect(vars[variable], `${theme.id}:${mode}:${variable}`).toMatch(/^#[0-9a-f]{6}$/i);
+          if (EDITOR_CSS_VARIABLES.has(variable)) {
+            expect(vars[variable], `${theme.id}:${mode}:${variable}`).toBeTruthy();
+          } else {
+            expect(vars[variable], `${theme.id}:${mode}:${variable}`).toMatch(/^#[0-9a-f]{6}$/i);
+          }
         }
 
         // Primary syntax tokens stay readable against both codeBackground and canvas.
-        for (const role of ["keyword", "string", "function", "type", "number", "variable"] as const) {
+        for (const role of [
+          "keyword",
+          "string",
+          "function",
+          "type",
+          "number",
+          "variable",
+        ] as const) {
           const tokenHex = vars[SYNTAX_ROLE_CSS_VARIABLES[role]]!;
           expect(
             contrast(tokenHex, codeBg),
@@ -178,8 +194,17 @@ describe("deriveAppSyntaxVariables", () => {
     });
 
     expect(properties.size).toBe(ALL_SYNTAX_CSS_VARIABLES.length);
+    const editorVariables = new Set([
+      "--t3-syntax-editor-selection",
+      "--t3-syntax-editor-active-line",
+      "--t3-syntax-editor-cursor",
+    ]);
     for (const variable of ALL_SYNTAX_CSS_VARIABLES) {
-      expect(properties.get(variable)).toMatch(/^#[0-9a-f]{6}$/i);
+      if (editorVariables.has(variable)) {
+        expect(properties.get(variable)).toBeTruthy();
+      } else {
+        expect(properties.get(variable)).toMatch(/^#[0-9a-f]{6}$/i);
+      }
     }
 
     clearAppSyntaxPalette(root);
@@ -216,10 +241,13 @@ describe("VS Code tokenColors syntax import", () => {
       colors: {
         "editor.background": "#ffffff",
         "editor.foreground": "#1f2328",
-        "focusBorder": "#0969da",
+        focusBorder: "#0969da",
       },
       tokenColors: [
-        { scope: ["comment", "punctuation.definition.comment"], settings: { foreground: "#57606a" } },
+        {
+          scope: ["comment", "punctuation.definition.comment"],
+          settings: { foreground: "#57606a" },
+        },
         { scope: "keyword, storage.type", settings: { foreground: "#cf222e" } },
         { scope: "string", settings: { foreground: "#0a3069" } },
         { scope: "entity.name.function", settings: { foreground: "#8250df" } },
@@ -231,7 +259,7 @@ describe("VS Code tokenColors syntax import", () => {
       colors: {
         "editor.background": "#0d1117",
         "editor.foreground": "#e6edf3",
-        "focusBorder": "#58a6ff",
+        focusBorder: "#58a6ff",
       },
       tokenColors: [
         { scope: "comment", settings: { foreground: "#8b949e" } },

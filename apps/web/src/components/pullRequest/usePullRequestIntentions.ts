@@ -20,7 +20,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { msg, useLocale, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { m } from "~/i18n/messages";
 import {
   buildFileDiffRenderKey,
   getDiffLineStat,
@@ -139,10 +138,10 @@ export function usePullRequestIntentions(options: {
     if (result._tag === "Failure" && generateOptions?.silent !== true) {
       toastManager.add({
         type: "error",
-        title: m(msg("Could not group pull request by intention")),
+        title: resolve(msg("Could not group pull request by intention")),
         description: readableFailure(
           squashAtomCommandFailure(result),
-          m(msg("Check your text generation model in Settings → Providers.")),
+          resolve(msg("Check your text generation model in Settings → Providers.")),
         ),
       });
     }

@@ -26,7 +26,6 @@ import { Button } from "../ui/button";
 import {
   buildDiffFileTreeUpdates,
   compareDiffFileTreeEntries,
-  collectDirectoryPaths,
   diffFileTreeModel,
   diffFileTreeRowDecoration,
   type DiffFileTreeEntry,
@@ -102,7 +101,7 @@ export function DiffFileTree({
   const presented = diffFileTreeModel(paths, resolvedTheme);
   const modelPaths = presented.paths;
   const icons = presented.icons;
-  const directoryPaths = collectDirectoryPaths(modelPaths);
+  const directoryPaths = presented.directoryPaths;
   const positions = diffFileTreePositions(modelPaths);
   const [ordering] = useState(() => {
     let currentPositions: ReadonlyMap<string, number> = new Map();

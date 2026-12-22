@@ -15,7 +15,7 @@ import {
   selectBestIntentionPlan,
   type IntentionRuleKey,
 } from "@t3tools/shared/pullRequestIntentions";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { orderByImportsAndTier } from "./diffFileOrder.ts";
 
@@ -147,7 +147,7 @@ function localizedRuleCopy(
  */
 export function buildHeuristicIntentionGroups(
   files: ReadonlyArray<OrderableIntentionDiffFile>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<PullRequestIntentionGroup> {
   if (files.length === 0) return [];
 
@@ -230,7 +230,7 @@ export function reconcileIntentionGroups(input: {
     isPathViewed,
     isPathStale,
     omittedStatsByPath,
-    resolve = mFallback,
+    resolve = mSource,
   } = input;
 
   const source: IntentionGroupSource = plan === null ? "heuristic" : plan.source;

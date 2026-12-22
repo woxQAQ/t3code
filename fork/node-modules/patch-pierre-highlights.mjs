@@ -1,21 +1,21 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const defaultLexerPath = path.join(scriptDir, "nushell.js");
+const scriptDir = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+const defaultLexerPath = NodePath.join(scriptDir, "nushell.js");
 
 function writeReplacingLink(filePath, content) {
   try {
-    fs.unlinkSync(filePath);
+    NodeFS.unlinkSync(filePath);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  fs.writeFileSync(filePath, content, "utf8");
+  NodeFS.writeFileSync(filePath, content, "utf8");
 }
 
 function replaceExact(filePath, target, replacement) {
-  const original = fs.readFileSync(filePath, "utf8");
+  const original = NodeFS.readFileSync(filePath, "utf8");
   const occurrences = original.split(target).length - 1;
   if (occurrences !== 1) {
     throw new Error(
@@ -27,35 +27,35 @@ function replaceExact(filePath, target, replacement) {
 
 function findPackageDirs(scope, pkgName, markerRelPath, rootDir) {
   const found = new Set();
-  const pnpmDir = path.join(rootDir, "node_modules", ".pnpm");
+  const pnpmDir = NodePath.join(rootDir, "node_modules", ".pnpm");
   const prefix = `${scope}+${pkgName}@`;
-  if (fs.existsSync(pnpmDir)) {
-    for (const entry of fs.readdirSync(pnpmDir)) {
+  if (NodeFS.existsSync(pnpmDir)) {
+    for (const entry of NodeFS.readdirSync(pnpmDir)) {
       if (!entry.startsWith(prefix)) continue;
-      const candidate = path.join(pnpmDir, entry, "node_modules", scope, pkgName);
-      if (fs.existsSync(path.join(candidate, markerRelPath))) {
-        found.add(fs.realpathSync(candidate));
+      const candidate = NodePath.join(pnpmDir, entry, "node_modules", scope, pkgName);
+      if (NodeFS.existsSync(NodePath.join(candidate, markerRelPath))) {
+        found.add(NodeFS.realpathSync(candidate));
       }
     }
   }
   for (const rel of [
-    path.join("node_modules", scope, pkgName),
-    path.join("apps", "web", "node_modules", scope, pkgName),
+    NodePath.join("node_modules", scope, pkgName),
+    NodePath.join("apps", "web", "node_modules", scope, pkgName),
   ]) {
-    const direct = path.join(rootDir, rel);
-    if (fs.existsSync(path.join(direct, markerRelPath))) {
-      found.add(fs.realpathSync(direct));
+    const direct = NodePath.join(rootDir, rel);
+    if (NodeFS.existsSync(NodePath.join(direct, markerRelPath))) {
+      found.add(NodeFS.realpathSync(direct));
     }
   }
   return [...found];
 }
 
 export function patchPierreHighlights(rootDir = process.cwd(), lexerPath = defaultLexerPath) {
-  const nushellLexerSource = fs.readFileSync(lexerPath, "utf8");
+  const nushellLexerSource = NodeFS.readFileSync(lexerPath, "utf8");
   const dirs = findPackageDirs(
     "@pierre",
     "highlights",
-    path.join("dist", "highlighter.js"),
+    NodePath.join("dist", "highlighter.js"),
     rootDir,
   );
   if (dirs.length === 0) {
@@ -63,12 +63,12 @@ export function patchPierreHighlights(rootDir = process.cwd(), lexerPath = defau
   }
 
   for (const dir of dirs) {
-    const highlighterPath = path.join(dir, "dist", "highlighter.js");
-    if (fs.readFileSync(highlighterPath, "utf8").includes("isNushell")) {
+    const highlighterPath = NodePath.join(dir, "dist", "highlighter.js");
+    if (NodeFS.readFileSync(highlighterPath, "utf8").includes("isNushell")) {
       continue;
     }
 
-    writeReplacingLink(path.join(dir, "dist", "nushell.js"), nushellLexerSource);
+    writeReplacingLink(NodePath.join(dir, "dist", "nushell.js"), nushellLexerSource);
 
     replaceExact(
       highlighterPath,
@@ -150,7 +150,7 @@ import { createNushellState, isNushell, nushellHtml, nushellTokens } from "./nus
 \t\t} else lines = ansiTokens(code, this.#themes, this.#cssVariablePrefix, this.#maxLineLength, this.#ansi, this.#streamChar);`,
     );
 
-    const livePath = path.join(dir, "dist", "live.js");
+    const livePath = NodePath.join(dir, "dist", "live.js");
     replaceExact(
       livePath,
       `import { isAnsi } from "./ansi.js";`,
@@ -180,12 +180,12 @@ export { LiveTokenizer, tokenNames };`,
   const diffsDirs = findPackageDirs(
     "@pierre",
     "diffs",
-    path.join("dist", "utils", "getFiletypeFromFileName.js"),
+    NodePath.join("dist", "utils", "getFiletypeFromFileName.js"),
     rootDir,
   );
   for (const dir of diffsDirs) {
-    const filetypePath = path.join(dir, "dist", "utils", "getFiletypeFromFileName.js");
-    const content = fs.readFileSync(filetypePath, "utf8");
+    const filetypePath = NodePath.join(dir, "dist", "utils", "getFiletypeFromFileName.js");
+    const content = NodeFS.readFileSync(filetypePath, "utf8");
     if (content.includes("nuon:")) continue;
     replaceExact(
       filetypePath,
@@ -197,6 +197,9 @@ export { LiveTokenizer, tokenNames };`,
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  NodePath.resolve(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url)
+) {
   patchPierreHighlights(process.argv[2] ?? process.cwd());
 }

@@ -219,39 +219,41 @@ function isDelimiter(ch) {
     ch === 41 || // )
     ch === 91 || // [
     ch === 93 || // ]
-    ch === 123 || // {
-    ch === 125 || // }
-    ch === 44 || // ,
-    ch === 59 || // ;
-    ch === 124 || // |
-    ch === 34 || // "
-    ch === 39 || // '
-    ch === 96 || // `
-    ch === 35 || // #
-    ch === 58 || // :
-    ch === 61 // =
+    // { } , ; | " ' ` # : =
+    ch === 123 ||
+    ch === 125 ||
+    ch === 44 ||
+    ch === 59 ||
+    ch === 124 ||
+    ch === 34 ||
+    ch === 39 ||
+    ch === 96 ||
+    ch === 35 ||
+    ch === 58 ||
+    ch === 61
   );
 }
 
 function isBarewordChar(ch) {
   return (
+    // exclude whitespace and ( ) [ ] { } , ; | " ' ` : = < >
     !isSpace(ch) &&
-    ch !== 40 && // (
-    ch !== 41 && // )
-    ch !== 91 && // [
-    ch !== 93 && // ]
-    ch !== 123 && // {
-    ch !== 125 && // }
-    ch !== 44 && // ,
-    ch !== 59 && // ;
-    ch !== 124 && // |
-    ch !== 34 && // "
-    ch !== 39 && // '
-    ch !== 96 && // `
-    ch !== 58 && // :
-    ch !== 61 && // =
-    ch !== 60 && // <
-    ch !== 62 // >
+    ch !== 40 &&
+    ch !== 41 &&
+    ch !== 91 &&
+    ch !== 93 &&
+    ch !== 123 &&
+    ch !== 125 &&
+    ch !== 44 &&
+    ch !== 59 &&
+    ch !== 124 &&
+    ch !== 34 &&
+    ch !== 39 &&
+    ch !== 96 &&
+    ch !== 58 &&
+    ch !== 61 &&
+    ch !== 60 &&
+    ch !== 62
   );
 }
 
@@ -301,17 +303,8 @@ function makeLineState(frames, declMode) {
 
 const INITIAL_LINE_STATE = makeLineState([], 0);
 
-// declMode values:
-// 0 = none
-// 1 = after def/extern (expecting flags or command name)
-// 2 = after def/extern name (expecting signature `[` or return `:`)
-// 3 = after def signature `]` (expecting optional `: in -> out` before `{`)
-// 4 = inside return signature `: in -> out`
-// 5 = after let/mut/const (expecting variable name)
-// 6 = after let/mut/const variable name (expecting `: type` or `=`)
-// 7 = inside let/mut/const `: type` before `=`
-// 8 = after alias/module (expecting name)
-// 9 = after for (expecting loop variable name)
+// declMode: 0=none, 1=def/extern name, 2=def sig/ret, 3=post-sig, 4=ret sig,
+// 5=let/mut/const name, 6=post-var-name, 7=var type, 8=alias/module, 9=for var.
 
 function cloneFrames(frames) {
   const out = new Array(frames.length);
@@ -1251,17 +1244,17 @@ function tokenizeNushellLine(line, inState) {
       }
     }
 
-    // Single-character operators & punctuation
+    // Single-character operators & punctuation: = + - * / < > ! ?
     if (
-      ch === 61 || // =
-      ch === 43 || // +
-      ch === 45 || // -
-      ch === 42 || // *
-      ch === 47 || // /
-      ch === 60 || // <
-      ch === 62 || // >
-      ch === 33 || // !
-      ch === 63 // ?
+      ch === 61 ||
+      ch === 43 ||
+      ch === 45 ||
+      ch === 42 ||
+      ch === 47 ||
+      ch === 60 ||
+      ch === 62 ||
+      ch === 33 ||
+      ch === 63
     ) {
       emit(i + 1, T_OP);
       i++;

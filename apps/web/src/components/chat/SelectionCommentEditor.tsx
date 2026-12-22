@@ -257,6 +257,7 @@ export function SelectionCommentEditor({
                   size="xs"
                   disabled={submitDisabled}
                   onPointerDown={(event) => event.preventDefault()}
+                  {...(dataAttribute === "citation" ? { "data-citation-save": "" } : {})}
                   onClick={submit}
                 />
               }

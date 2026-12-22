@@ -1,8 +1,6 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 
-import { hastPlainTextDeep } from "./markdownHast.logic";
-
-const SANITIZED_FRAGMENT_PREFIX = "user-content-";
+export const SANITIZED_FRAGMENT_PREFIX = "user-content-";
 
 export function decodeMarkdownFragmentId(href: string): string {
   const encodedId = href.startsWith("#") ? href.slice(1) : href;
@@ -13,7 +11,8 @@ export function decodeMarkdownFragmentId(href: string): string {
   }
 }
 
-export function normalizeSanitizedFragmentId(id: string): string {
+/** Compatibility alias for older links that include or omit a clobber prefix. */
+export function legacyMarkdownFragmentId(id: string): string {
   let normalizedId = id;
   while (normalizedId.startsWith(SANITIZED_FRAGMENT_PREFIX)) {
     normalizedId = normalizedId.slice(SANITIZED_FRAGMENT_PREFIX.length);
@@ -21,9 +20,9 @@ export function normalizeSanitizedFragmentId(id: string): string {
   return normalizedId;
 }
 
-export function normalizeMarkdownFragmentId(hrefOrId: string): string {
-  const raw = hrefOrId.startsWith("#") ? decodeMarkdownFragmentId(hrefOrId) : hrefOrId;
-  return normalizeSanitizedFragmentId(raw);
+export function renderedMarkdownFragmentId(id: string): string {
+  // Remove the prefix added by sanitization or heading generation, not authored text.
+  return id.startsWith(SANITIZED_FRAGMENT_PREFIX) ? id.slice(SANITIZED_FRAGMENT_PREFIX.length) : id;
 }
 
 export function findMarkdownFragmentInContainer(
@@ -33,20 +32,20 @@ export function findMarkdownFragmentInContainer(
   const decodedId = decodeMarkdownFragmentId(fragment);
   // Add the sanitizer prefix without stripping prefixes that belong to the authored slug.
   const sanitizedId = `${SANITIZED_FRAGMENT_PREFIX}${decodedId}`;
-  const normalizedId = normalizeSanitizedFragmentId(decodedId);
+  const normalizedId = legacyMarkdownFragmentId(decodedId);
   const normalizedLower = normalizedId.toLowerCase();
   const candidates = Array.from(container.querySelectorAll<HTMLElement>("[id], a[name]"));
   const sanitizedMatch = candidates.find((element) => element.id === sanitizedId);
   if (sanitizedMatch) return sanitizedMatch;
   const exact = candidates.find((element) => {
     const id = element.id || element.getAttribute("name") || "";
-    return id === decodedId || normalizeSanitizedFragmentId(id) === normalizedId;
+    return id === decodedId || legacyMarkdownFragmentId(id) === normalizedId;
   });
   if (exact) return exact;
   return (
     candidates.find((element) => {
       const id = element.id || element.getAttribute("name") || "";
-      return normalizeSanitizedFragmentId(id).toLowerCase() === normalizedLower;
+      return legacyMarkdownFragmentId(id).toLowerCase() === normalizedLower;
     }) ?? null
   );
 }
@@ -60,10 +59,11 @@ function findMarkdownFragmentTarget(anchor: HTMLAnchorElement, href: string): HT
 
   const decodedId = decodeMarkdownFragmentId(href);
   const sanitizedId = `${SANITIZED_FRAGMENT_PREFIX}${decodedId}`;
+  const doc = anchor.ownerDocument;
   return (
-    document.getElementById(sanitizedId) ??
-    document.getElementById(decodedId) ??
-    findMarkdownFragmentInContainer(document, href)
+    doc.getElementById(sanitizedId) ??
+    doc.getElementById(decodedId) ??
+    findMarkdownFragmentInContainer(doc, href)
   );
 }
 
@@ -91,6 +91,7 @@ export function handleMarkdownFragmentClick(
 type HeadingHastNode = {
   type?: string;
   tagName?: string;
+  value?: unknown;
   properties?: Record<string, unknown>;
   children?: HeadingHastNode[];
 };
@@ -102,6 +103,19 @@ export function githubHeadingSlug(text: string): string {
     .toLowerCase()
     .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control} -]/gu, "")
     .replace(/ /g, "-");
+}
+
+// Math counts as its TeX source, as on GitHub, not as the glyphs its SVG draws.
+function headingText(node: HeadingHastNode): string {
+  if (node.properties?.dataMarkdownMath !== undefined) {
+    return String(node.children?.[0]?.properties?.ariaLabel ?? "");
+  }
+  if (node.type === "text") return String(node.value ?? "");
+  return node.children?.map(headingText).join("") ?? "";
+}
+
+export function markdownHeadingSlug(node: HeadingHastNode): string {
+  return githubHeadingSlug(headingText(node));
 }
 
 /**
@@ -120,7 +134,7 @@ export function rehypeHeadingIds() {
     const nextSuffix = new Map<string, number>();
     const visit = (node: HeadingHastNode) => {
       if (node.type === "element" && node.tagName && /^h[1-6]$/.test(node.tagName)) {
-        const slug = githubHeadingSlug(hastPlainTextDeep(node));
+        const slug = markdownHeadingSlug(node);
         if (node.properties?.id === undefined && slug) {
           let count = nextSuffix.get(slug) ?? 0;
           let id = `${SANITIZED_FRAGMENT_PREFIX}${slug}`;

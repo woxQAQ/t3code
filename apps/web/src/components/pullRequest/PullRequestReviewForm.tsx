@@ -1,10 +1,9 @@
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId, PullRequestRef, PullRequestReviewVerdict } from "@t3tools/contracts";
 import { CheckIcon, MessageSquareIcon, PencilIcon, Trash2Icon, XCircleIcon } from "lucide-react";
-import { msg, part, plural, useGT, useMessages, select, type Msg } from "gt-react";
+import { getMessages, msg, part, plural, useGT, useMessages, type Msg } from "gt-react";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 
-import { m } from "~/i18n/messages";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
 import { cn } from "~/lib/utils";
 import { formatPullRequestReviewRangeLabel } from "~/reviewCommentContext";
@@ -37,7 +36,7 @@ import {
   type PullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 
-import type { ChangeRequestTermKind } from "./changeRequestTerm";
+import { ApprovalNote } from "./pullRequestPresentation";
 
 function splitReviewCommentPath(path: string): {
   readonly dirName: string;
@@ -51,35 +50,25 @@ function splitReviewCommentPath(path: string): {
 const VERDICTS: ReadonlyArray<{
   readonly value: PullRequestReviewVerdict;
   readonly label: string | Msg;
-  readonly sent: (term: ChangeRequestTermKind) => string;
+  readonly sent: () => string | Msg;
   readonly icon: ReactNode;
 }> = [
   {
     value: "comment",
     label: msg({ context: "review verdict" })`Comment`,
-    sent: () => m(msg("Review submitted")),
+    sent: () => msg("Review submitted"),
     icon: <MessageSquareIcon className="size-3" />,
   },
   {
     value: "approve",
     label: msg({ context: "review verdict" })`Approve`,
-    sent: (term) =>
-      m(
-        msg`${select(
-          { term },
-          {
-            mr: "Merge request",
-            cr: "Change request",
-            other: "Pull request",
-          },
-        )} approved`,
-      ),
+    sent: () => msg("Review submitted"),
     icon: <CheckIcon className="size-3" />,
   },
   {
     value: "request-changes",
     label: msg("Request changes"),
-    sent: () => m(msg("Changes requested")),
+    sent: () => msg("Changes requested"),
     icon: <XCircleIcon className="size-3" />,
   },
 ];
@@ -90,8 +79,8 @@ export function PullRequestReviewForm({
   reference,
   headSha,
   completionScope,
-  term,
   verdicts,
+  approvalAdvisory,
   requestChangesSummaryRequired,
   textareaRef,
   pending,
@@ -107,8 +96,8 @@ export function PullRequestReviewForm({
   /** The head on screen, which the review is pinned to. */
   headSha: string | undefined;
   completionScope: PullRequestCompletionScope | null;
-  term: ChangeRequestTermKind;
   verdicts: ReadonlyArray<PullRequestReviewVerdict>;
+  approvalAdvisory: boolean;
   requestChangesSummaryRequired: boolean;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   pending: boolean;
@@ -176,13 +165,14 @@ export function PullRequestReviewForm({
       },
     });
     onPendingChange(false);
+    const messages = await getMessages();
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: m(msg("The review could not be submitted")),
+        title: messages(msg("The review could not be submitted")),
         description: readableFailure(
           squashAtomCommandFailure(result),
-          m(msg("The host refused the review. Your draft is still here to try again.")),
+          messages(msg("The host refused the review. Your draft is still here to try again.")),
         ),
       });
       onRefused();
@@ -191,7 +181,7 @@ export function PullRequestReviewForm({
     // Preserve comments and summary edits made during submission.
     removeComments(reviewKey, submittedComments);
     clearSummary(reviewKey, submittedBody);
-    toastManager.add({ type: "success", title: verdict.sent(term) });
+    toastManager.add({ type: "success", title: messages(verdict.sent()) });
     onSubmitted();
   };
 
@@ -368,6 +358,11 @@ export function PullRequestReviewForm({
           }}
         />
       </TextFieldDictationCover>
+      {approvalAdvisory && selectedVerdict?.value === "approve" ? (
+        <p className="mt-2 text-muted-foreground text-xs">
+          <ApprovalNote />
+        </p>
+      ) : null}
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         <TextFieldSpeechControls speech={speech} disabled={pending} />
         {offered.length > 1 ? (

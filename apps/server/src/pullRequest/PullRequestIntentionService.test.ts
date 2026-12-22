@@ -4,12 +4,14 @@ import { assert, it } from "@effect/vitest";
 import {
   ProjectId,
   ProviderInstanceId,
+  TextGenerationError,
   type PullRequestActivity,
   type PullRequestDetail,
   type PullRequestDiffResult,
   type PullRequestRef,
   type PullRequestReviewGuide,
 } from "@t3tools/contracts";
+import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -170,12 +172,14 @@ const makeTestLayer = (options: {
         Layer.succeed(
           TextGeneration.TextGeneration,
           TextGeneration.TextGeneration.of({
-            generateCommitMessage: () => Effect.die("unused"),
-            generatePrContent: () => Effect.die("unused"),
-            generateBranchName: () => Effect.die("unused"),
-            generateThreadTitle: () => Effect.die("unused"),
-            generateReviewGuide: () => Effect.die("unused"),
-            generateTranscriptionPostProcessing: () => Effect.die("unused"),
+            ...TextGenerationOperations.fromRunner("Test", (request) =>
+              Effect.fail(
+                new TextGenerationError({
+                  operation: request.operation,
+                  detail: `Test runner does not handle ${request.operation}.`,
+                }),
+              ),
+            ),
             generatePullRequestIntentions: options.generateIntentions,
           }),
         ),
@@ -430,12 +434,14 @@ it.effect(
             Layer.succeed(
               TextGeneration.TextGeneration,
               TextGeneration.TextGeneration.of({
-                generateCommitMessage: () => Effect.die("unused"),
-                generatePrContent: () => Effect.die("unused"),
-                generateBranchName: () => Effect.die("unused"),
-                generateThreadTitle: () => Effect.die("unused"),
-                generateReviewGuide: () => Effect.die("unused"),
-                generateTranscriptionPostProcessing: () => Effect.die("unused"),
+                ...TextGenerationOperations.fromRunner("Test", (request) =>
+                  Effect.fail(
+                    new TextGenerationError({
+                      operation: request.operation,
+                      detail: `Test runner does not handle ${request.operation}.`,
+                    }),
+                  ),
+                ),
                 generatePullRequestIntentions: (input) =>
                   Ref.update(capturedLocales, (list) => [...list, input.locale]).pipe(
                     Effect.as({

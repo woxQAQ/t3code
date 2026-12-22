@@ -19,13 +19,12 @@ import {
   CircleCheckIcon,
   CircleIcon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
-import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { formatPullRequestReviewRangeLabel } from "~/reviewCommentContext";
 import { markdownProseDirection } from "~/textDirection";
@@ -108,7 +107,7 @@ function submitKeys(input: {
   };
 }
 
-export function explainUnanchoredReviewSelection() {
+export function explainUnanchoredReviewSelection(m: M) {
   toastManager.add({
     type: "info",
     title: m(msg("Comments must be anchored to a line within the diff.")),
@@ -596,6 +595,8 @@ export function ReviewThreadCard({
           }
         : previous,
     );
+    // Text typed while the reply was in flight was not sent; keep it open.
+    if (unsentReplies.get(replyKey)?.text !== text) return;
     setReply("");
     setReplying(false);
   };

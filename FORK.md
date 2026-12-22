@@ -5,7 +5,7 @@
 当前上游基线与发布版本见 [`nix/version.nix`](nix/version.nix)。随时可通过以下命令查看相对上游基线的完整差异：
 
 ```bash
-git diff v0.1.16..HEAD --stat
+git diff v0.1.17..HEAD --stat
 ```
 
 ---
@@ -15,6 +15,7 @@ git diff v0.1.16..HEAD --stat
 1. **绝不修改 `pnpm-lock.yaml`、`package.json`、`pnpm-workspace.yaml` 的依赖声明**：上游高频更新 lockfile，保持依赖锁文件与上游零差异可消除绝大多数合并冲突。
 2. **第三方包补丁收口在 `fork/`**：需要改写 `node_modules` 的能力不使用 `pnpm.patchedDependencies`（会污染 lockfile），统一放在 [`fork/node-modules/`](fork/node-modules/apply-all.mjs) 中，构建期由 Nix `preBuild` 自动执行，并在 `postInstallCheck` 做硬断言防止静默跳过。
 3. **隔离上游 nightly/preview tag**：`upstream` remote 配置了 `tagOpt = --no-tags` 和 `pushurl = DISABLED`，配合 `rerere.enabled = true` 与 `merge.conflictstyle = zdiff3`，每次仅按需拉取单个稳定版 tag。
+4. **Fork SQLite 表不占用上游编号迁移**：绝不向上游 `apps/server/src/persistence/Migrations/` 序列追加新编号，所有 fork 专属建表逻辑统一放在 [`apps/server/src/persistence/reconcileForkMigrations.ts`](apps/server/src/persistence/reconcileForkMigrations.ts) 的幂等 `ensureForkSchema` 中（同时兼容清理早期 `v0.1.16` 遗留的 `136..138` 迁移记录），彻底避免追上游时撞号。
 
 ---
 
@@ -110,6 +111,32 @@ git diff v0.1.16..HEAD --stat
     - `fork/node-modules/patch-pierre-trees.mjs`（扩展 `@pierre/trees` 支持 `<img src>` 图标与 `byFolderName` / `byFolderNameExpanded`）
     - `nix/material-icons.nix`（构建期拉取 `material-icon-theme` tarball 并生成 `apps/web/public/material-icons/` 与 `apps/web/src/material-icon-manifest.json`，不提交上千个 SVG 到 Git）
 
+### 7. 聊天文件链接、内联 Diff 与阅读体验增强
+
+- **目的**：
+  - 聊天中展开文件变更时直接内联展示 diff，支持行范围/多行列表文件链接与 `?view=diff` 跳转；
+  - 为较长的助手回复提供吸顶目录（sticky TOC）；
+  - Diff 面板支持渲染态 Markdown 预览与文件树 `+/-` 行数统计；
+  - 右栏拖拽宽度延迟至释放时提交，避免拖拽期频繁重排；
+  - Markdown 文档选区评论复用与引用弹框一致的 `SelectionCommentEditor`。
+
+### 8. Pull Request 意图分组与草稿评论列表
+
+- **目的**：
+  - 按改动意图将 PR 文件分组并以主标签页 + 作用域目录树呈现，输出语言自动跟随 UI locale；
+  - PR 评审表单新增可编辑的草稿评论列表，支持无需本地检出即通过 MCP 工具 `read_pull_request_intentions` / `generate_pull_request_intentions` 读写分组结果；
+  - 缓存表 `pull_request_intentions` 由 `ensureForkSchema` 独立维护。
+
+### 9. 只读 LSP 代码导航
+
+- **目的**：在文件预览、Diff 面板与 MCP 工具中提供只读 LSP 悬停（Hover）、跳转定义/引用、文档与工作区符号检索，并在 Settings → Tools 中提供语言服务器开关与自定义配置。
+
+### 10. ACP / Antigravity 运行时优化
+
+- **目的**：
+  - 同线程 Checkpoint 回滚时保留 ACP 进程与终端，将新建 native session 延迟到下一次发送（`packages/provider-acp/src/server/adapter.ts`）；
+  - Antigravity 超过 8 KiB 或多分块编辑时完整保留文件变更 diff。
+
 ---
 
 ## 三、Nix Flake 打包与运维脚本
@@ -136,16 +163,16 @@ git diff v0.1.16..HEAD --stat
 
 ## 四、日常更新流程
 
-### 追上游新稳定版（如 `v0.1.16`）
+### 追上游新稳定版（如 `v0.1.17`）
 
 ```bash
 # 1. 检查上游最新稳定版
 ./scripts/fork/sync-upstream.sh
 
 # 2. 拉取、预检打包风险并合并
-./scripts/fork/sync-upstream.sh v0.1.16
+./scripts/fork/sync-upstream.sh v0.1.17
 
-# 3. 更新 nix/version.nix 的 upstreamTag 与 version（如 0.1.16-wox.1）
+# 3. 更新 nix/version.nix 的 upstreamTag 与 version（如 0.1.17-wox.1）
 #    若 pnpm-lock.yaml 有变化，刷新 pnpmDepsHash：
 ./scripts/fork/update-pnpm-hash.sh
 
@@ -153,7 +180,7 @@ git diff v0.1.16..HEAD --stat
 nix build --no-link .#t3code .#t3code-desktop
 
 # 5. 提交、打 tag 并推送
-git tag v0.1.16-wox.1
+git tag v0.1.17-wox.1
 git push origin main --tags
 ```
 

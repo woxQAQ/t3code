@@ -1,5 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 const [manifestPath, iconsDir, outputPath] = process.argv.slice(2);
 if (!manifestPath || !iconsDir || !outputPath) {
@@ -7,11 +7,10 @@ if (!manifestPath || !iconsDir || !outputPath) {
   process.exit(1);
 }
 
-const raw = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+const raw = JSON.parse(NodeFS.readFileSync(manifestPath, "utf8"));
 
 const availableIcons = new Set(
-  fs
-    .readdirSync(iconsDir)
+  NodeFS.readdirSync(iconsDir)
     .filter((file) => file.endsWith(".svg"))
     .map((file) => file.slice(0, -4)),
 );
@@ -20,7 +19,7 @@ const iconIdToStem = new Map();
 for (const [id, def] of Object.entries(raw.iconDefinitions ?? {})) {
   const iconPath = def?.iconPath;
   if (typeof iconPath !== "string") continue;
-  const stem = path.basename(iconPath, ".svg");
+  const stem = NodePath.basename(iconPath, ".svg");
   if (availableIcons.has(stem)) {
     iconIdToStem.set(id, stem);
   }
@@ -108,7 +107,7 @@ for (const stem of referenced) {
   }
 }
 
-fs.writeFileSync(outputPath, JSON.stringify(result));
+NodeFS.writeFileSync(outputPath, JSON.stringify(result));
 console.log(
   `Generated Material Icon manifest (${referenced.size} icons, ${Object.keys(fileNames).length} fileNames, ${Object.keys(fileExtensions).length} fileExtensions, ${Object.keys(folderNames).length} folderNames)`,
 );

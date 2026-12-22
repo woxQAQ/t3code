@@ -1,18 +1,18 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 function writeReplacingLink(filePath, content) {
   try {
-    fs.unlinkSync(filePath);
+    NodeFS.unlinkSync(filePath);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  fs.writeFileSync(filePath, content, "utf8");
+  NodeFS.writeFileSync(filePath, content, "utf8");
 }
 
 function replaceExact(filePath, target, replacement) {
-  const original = fs.readFileSync(filePath, "utf8");
+  const original = NodeFS.readFileSync(filePath, "utf8");
   const occurrences = original.split(target).length - 1;
   if (occurrences !== 1) {
     throw new Error(
@@ -24,19 +24,19 @@ function replaceExact(filePath, target, replacement) {
 
 function findPierreTreesDirs(rootDir) {
   const found = new Set();
-  const pnpmDir = path.join(rootDir, "node_modules", ".pnpm");
-  if (fs.existsSync(pnpmDir)) {
-    for (const entry of fs.readdirSync(pnpmDir)) {
+  const pnpmDir = NodePath.join(rootDir, "node_modules", ".pnpm");
+  if (NodeFS.existsSync(pnpmDir)) {
+    for (const entry of NodeFS.readdirSync(pnpmDir)) {
       if (!entry.startsWith("@pierre+trees@")) continue;
-      const candidate = path.join(pnpmDir, entry, "node_modules", "@pierre", "trees");
-      if (fs.existsSync(path.join(candidate, "dist", "render", "FileTreeView.js"))) {
-        found.add(fs.realpathSync(candidate));
+      const candidate = NodePath.join(pnpmDir, entry, "node_modules", "@pierre", "trees");
+      if (NodeFS.existsSync(NodePath.join(candidate, "dist", "render", "FileTreeView.js"))) {
+        found.add(NodeFS.realpathSync(candidate));
       }
     }
   }
-  const direct = path.join(rootDir, "apps", "web", "node_modules", "@pierre", "trees");
-  if (fs.existsSync(path.join(direct, "dist", "render", "FileTreeView.js"))) {
-    found.add(fs.realpathSync(direct));
+  const direct = NodePath.join(rootDir, "apps", "web", "node_modules", "@pierre", "trees");
+  if (NodeFS.existsSync(NodePath.join(direct, "dist", "render", "FileTreeView.js"))) {
+    found.add(NodeFS.realpathSync(direct));
   }
   return [...found];
 }
@@ -48,11 +48,11 @@ export function patchPierreTrees(rootDir = process.cwd()) {
   }
 
   for (const dir of dirs) {
-    const iconJs = path.join(dir, "dist", "components", "Icon.js");
-    const fileTreeViewJs = path.join(dir, "dist", "render", "FileTreeView.js");
+    const iconJs = NodePath.join(dir, "dist", "components", "Icon.js");
+    const fileTreeViewJs = NodePath.join(dir, "dist", "render", "FileTreeView.js");
     if (
-      fs.readFileSync(iconJs, "utf8").includes("if (src != null)") &&
-      fs.readFileSync(fileTreeViewJs, "utf8").includes('"folder-icon"')
+      NodeFS.readFileSync(iconJs, "utf8").includes("if (src != null)") &&
+      NodeFS.readFileSync(fileTreeViewJs, "utf8").includes('"folder-icon"')
     ) {
       continue;
     }
@@ -102,7 +102,7 @@ export function patchPierreTrees(rootDir = process.cwd()) {
     );
 
     replaceExact(
-      path.join(dir, "dist", "render", "iconResolver.js"),
+      NodePath.join(dir, "dist", "render", "iconResolver.js"),
       `const getBaseFileName = (path) => {
 \treturn path.split("/").at(-1) ?? path;
 };`,
@@ -116,7 +116,7 @@ const getBaseFolderName = (path) => {
     );
 
     replaceExact(
-      path.join(dir, "dist", "render", "iconResolver.js"),
+      NodePath.join(dir, "dist", "render", "iconResolver.js"),
       `\tconst iconByFileNameContains = Object.entries(normalizedIcons.byFileNameContains ?? {}).map(([needle, icon]) => [needle.toLowerCase(), icon]);
 \tconst resolveIcon = (name, filePath) => {`,
       `\tconst iconByFileNameContains = Object.entries(normalizedIcons.byFileNameContains ?? {}).map(([needle, icon]) => [needle.toLowerCase(), icon]);
@@ -135,7 +135,7 @@ const getBaseFolderName = (path) => {
     );
 
     replaceExact(
-      path.join(dir, "dist", "render", "FileTreeView.js"),
+      NodePath.join(dir, "dist", "render", "FileTreeView.js"),
       `\t\t/* @__PURE__ */ jsx("div", {
 \t\t\t"data-item-section": "icon",
 \t\t\tchildren: row.kind === "directory" ? /* @__PURE__ */ jsx(Icon, { ...resolveIcon("file-tree-icon-chevron") }) : /* @__PURE__ */ jsx(Icon, { ...resolveIcon("file-tree-icon-file", targetPath) })
@@ -150,8 +150,8 @@ const getBaseFolderName = (path) => {
 \t\t}) : null,`,
     );
 
-    const iconConfigDts = path.join(dir, "dist", "iconConfig.d.ts");
-    if (fs.existsSync(iconConfigDts)) {
+    const iconConfigDts = NodePath.join(dir, "dist", "iconConfig.d.ts");
+    if (NodeFS.existsSync(iconConfigDts)) {
       replaceExact(
         iconConfigDts,
         `type RemappedIcon = string | {
@@ -184,6 +184,9 @@ const getBaseFolderName = (path) => {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  NodePath.resolve(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url)
+) {
   patchPierreTrees(process.argv[2] ?? process.cwd());
 }
